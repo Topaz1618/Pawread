@@ -23,7 +23,7 @@ from typing import Any, Dict
 
 import tornado.web
 
-from . import api, handlers
+from . import api, auth, handlers
 from .jobs import QUEUE
 from .state import migrate_manifest
 
@@ -43,6 +43,9 @@ def make_app() -> tornado.web.Application:
         (r"/", handlers.IngestHandler),
         (r"/library", handlers.LibraryHandler),
         (r"/read/([^/]+)", handlers.ReaderHandler),
+        (r"/login", handlers.LoginHandler),
+        (r"/user/callback", handlers.CallbackHandler),
+        (r"/user/logout", handlers.LogoutHandler),
         (r"/api/ingest", api.IngestHandler),
         (r"/api/jobs", api.JobsHandler),
         (r"/api/books", api.BooksHandler),
@@ -57,6 +60,7 @@ def make_app() -> tornado.web.Application:
         template_path=template_dir,
         static_path=static_dir,
         static_url_prefix="/static/",
+        cookie_secret=auth.cookie_secret(),
         default_handler_class=handlers.NotFoundHandler,
         debug=False,
         autoreload=False,

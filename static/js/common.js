@@ -93,3 +93,45 @@ function subscribeJobs(onSnapshot, onJob) {
 
   connect();
 }
+
+/* ---------------------------------------------------------------- 账号下拉 */
+
+/**
+ * 绑定顶栏账号头像下拉菜单。
+ *
+ * 未登录时页面上没有这个按钮，函数直接返回。
+ */
+function bindUserMenu() {
+  const btn = document.getElementById('userMenuButton');
+  const menu = document.getElementById('userMenu');
+  if (!btn || !menu) return;
+
+  function open() {
+    menu.style.display = 'block';
+    btn.setAttribute('aria-expanded', 'true');
+  }
+  function close() {
+    menu.style.display = 'none';
+    btn.setAttribute('aria-expanded', 'false');
+  }
+  function toggle() {
+    menu.style.display === 'block' ? close() : open();
+  }
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggle();
+  });
+  document.addEventListener('click', (e) => {
+    if (!btn.contains(e.target) && !menu.contains(e.target)) close();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close();
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bindUserMenu);
+} else {
+  bindUserMenu();
+}

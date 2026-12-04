@@ -3,3 +3,7 @@ requests>=2.28
 
 # Web UI
 tornado>=6.1
+
+# Database (user accounts)
+SQLAlchemy>=1.4
+PyMySQL>=1.0

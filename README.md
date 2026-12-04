@@ -42,6 +42,36 @@ Notes land in `notes/<Title>.md`.
 
 ---
 
+## Sign-in
+
+The web UI supports Google sign-in. The header shows a **Login** button when
+signed out and the account menu when signed in.
+
+Set these in `config/env.local` (or `config/env.prod`):
+
+| Variable | Meaning |
+|---|---|
+| `PAWREAD_GOOGLE_CLIENT_ID` | Google OAuth client id. Falls back to `GOOGLE_CLIENT_ID`. |
+| `PAWREAD_GOOGLE_CLIENT_SECRET` | Google OAuth client secret. Falls back to `GOOGLE_SECRET`. |
+| `PAWREAD_GOOGLE_REDIRECT_URI` | Must match the callback registered in Google Cloud Console. Falls back to `PAWREAD_REDIRECT_URI`. |
+| `PAWREAD_COOKIE_SECRET` | Signs the session cookie. **Set a fixed value** — otherwise a restart invalidates every session. |
+| `PAWREAD_DATABASE_URL` | MySQL connection URL. Falls back to the `DATABASE_*` variables. |
+
+Local development points at `http://127.0.0.1:8026/user/callback`; production
+uses `https://book.codepaw.cloud/user/callback`.
+
+User records live in the `user` table of the `pawread` database — the same
+table shape the other codepaw services use. Create it with:
+
+```bash
+mysql -h 127.0.0.1 -u root pawread < data/schema.sql
+```
+
+The session cookie holds only the user id; the name and avatar are read from
+the database on every request.
+
+---
+
 ## Usage
 
 ```bash
@@ -83,8 +113,21 @@ python3 tools/demo_read.py --book "Thinking in Systems" --chapters 3
 
 ## Requirements
 
-Python 3.9+, `requests`, `tornado` (web UI only), and the poppler tools
-`pdftotext` / `pdfinfo` / `pdftoppm` plus `tesseract` for image-scanned PDFs.
+Python 3.9+, `requests`, `tornado` (web UI only), `SQLAlchemy` + `PyMySQL`
+(sign-in only), and the poppler tools `pdftotext` / `pdfinfo` / `pdftoppm`
+plus `tesseract` for image-scanned PDFs.
+
+---
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The sign-in tests stub Google and the database, so they never touch the real
+`pawread` database. The database tests run against a temporary `pawread_test`
+database and drop it afterwards; they skip if MySQL is unreachable.
 
 ---
 

@@ -7,7 +7,7 @@
 <!-- 侧边栏：结构直接照搬 templates/chat2.html 的 aside -->
 <aside class="fixed left-0 top-0 h-full w-72 bg-surface-container-lowest/80 backdrop-blur-2xl shadow-[0_16px_40px_-12px_rgba(244,162,140,0.18)] z-50 flex flex-col p-space-md">
   <div class="flex items-center justify-between pb-space-md">
-    <div class="flex items-center gap-space-sm">
+    <a class="flex items-center gap-space-sm" href="/" aria-label="Pawread 首页">
       <div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center">
         <span class="material-symbols-outlined text-on-surface text-[20px]">pets</span>
       </div>
@@ -15,7 +15,7 @@
         <span class="font-headline-sm text-headline-sm tracking-tight text-on-surface">Pawread</span>
         <span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-widest" data-i18n="reader.shelf"></span>
       </div>
-    </div>
+    </a>
     <button class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-all">
       <span class="material-symbols-outlined text-[20px]">dock_to_right</span>
     </button>
@@ -71,9 +71,36 @@
           <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="es" type="button">ES</button>
           <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="de" type="button">DE</button>
         </div>
-        <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
-          <span class="material-symbols-outlined text-on-primary text-[18px]">person</span>
+        <!-- 账号区：与 templates_pawread/base.html 顶栏一致 -->
+        {% if user %}
+        <div class="relative" id="userMenuWrap">
+          <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
+                  aria-label="{{ user['name'] }}" aria-haspopup="true" aria-expanded="false">
+            {% if user['picture'] %}
+            <img src="{{ user['picture'] }}" alt="{{ user['name'] }}"
+                 class="w-8 h-8 rounded-full object-cover" referrerpolicy="no-referrer"/>
+            {% else %}
+            <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
+                 style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</div>
+            {% end %}
+          </button>
+          <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
+            <div class="user-dropdown-item" style="display: inline-block; cursor: default;">
+              <span class="user-menu-avatar"
+                    style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+              <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
+            </div>
+            <div class="user-dropdown-divider"></div>
+            <a class="user-dropdown-item" href="/user/logout">
+              <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
+              <span data-i18n="auth.signout"></span>
+            </a>
+          </div>
         </div>
+        {% else %}
+        <a class="inline-flex items-center justify-center px-5 py-2 rounded-full font-label-md text-label-md transition-all bg-white/80 text-on-surface hover:bg-white shadow-sm whitespace-nowrap"
+           href="/login?next={{ request.uri }}" data-i18n="auth.login"></a>
+        {% end %}
       </div>
     </div>
   </header>

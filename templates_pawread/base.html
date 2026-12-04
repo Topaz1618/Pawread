@@ -47,6 +47,53 @@
 .md hr { border: none; border-top: 1px solid #fce7f3; margin: 1.5rem 0; }
 .md strong { font-weight: 700; }
 .md a { color: #db2777; }
+
+/* 顶栏账号下拉菜单 */
+.user-dropdown-menu {
+  min-width: 260px;
+  display: none;
+  position: absolute;
+  background-color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.16);
+  padding: 10px 0;
+  border-radius: 12px;
+  right: 0;
+  z-index: 1000;
+  margin-top: 12px;
+}
+.user-dropdown-item {
+  margin-top: 6px;
+  padding: 10px 20px;
+  display: block;
+  width: 100%;
+  clear: both;
+  font-weight: 400;
+  color: #161c27;
+  text-align: left;
+  text-decoration: none;
+  text-wrap-mode: nowrap;
+  font-size: 13px;
+}
+.user-dropdown-item:hover { background: rgba(244, 114, 182, 0.08); }
+.user-dropdown-divider {
+  height: 1px;
+  margin: 0.5rem 0;
+  overflow: hidden;
+  background-color: #e9ecef;
+}
+.user-menu-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-block;
+  vertical-align: middle;
+  text-align: center;
+  line-height: 22px;
+  font-size: 11px;
+  font-weight: 700;
+}
 </style>
 </head>
 <body class="pawrune-sanctuary-bg min-h-screen font-body-md text-body-md text-on-surface antialiased selection:bg-[#fce7f3] selection:text-[#000000]">
@@ -55,15 +102,15 @@
 <!-- 顶栏：与 templates/report.html 一致 -->
 <header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl ">
   <div class="h-20 w-full px-6 lg:px-margin flex items-center justify-between gap-4">
-    <div class="flex items-center gap-3 shrink-0">
-      <div class="w-10 h-10 rounded-full bg-white flex items-center justify-center ">
+    <a class="flex items-center gap-3 shrink-0 group" href="/" aria-label="Pawread 首页">
+      <div class="w-10 h-10 rounded-full bg-white flex items-center justify-center transition-transform group-hover:scale-105">
         <span class="material-symbols-outlined text-[#000000] text-[22px]">pets</span>
       </div>
       <div class="flex flex-col">
         <span class="font-headline-sm text-headline-sm tracking-tight text-on-surface font-semibold">Pawread</span>
         {# <span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider uppercase">Get 10× More from Every Book</span> #}
       </div>
-    </div>
+    </a>
 
     <nav class="hidden xl:flex items-center gap-1.5 bg-white/60 p-1.5 rounded-full backdrop-blur-md shadow-[0_2px_8px_rgba(167,139,250,0.04)] ml-auto">
       {% for item in nav %}
@@ -81,9 +128,40 @@
         <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="es" type="button">ES</button>
         <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="de" type="button">DE</button>
       </div>
-      <div class="w-8 h-8 rounded-full bg-[#000000] flex items-center justify-center shadow-sm">
-        <span class="material-symbols-outlined text-white text-[18px]">person</span>
-      </div>
+
+      {# 账号区：未登录显示 Login 按钮，已登录显示头像下拉。
+         样式沿用 Pawrune 的 _header_foxgody.html。 #}
+      {% if user %}
+        <div class="relative" id="userMenuWrap">
+          <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
+                  aria-label="{{ user['name'] }}" aria-haspopup="true" aria-expanded="false">
+            {% if user['picture'] %}
+            <img src="{{ user['picture'] }}" alt="{{ user['name'] }}"
+                 class="w-9 h-9 rounded-full object-cover shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+                 referrerpolicy="no-referrer"/>
+            {% else %}
+            <div class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+                 style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</div>
+            {% end %}
+          </button>
+
+          <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
+            <div class="user-dropdown-item" style="display: inline-block; cursor: default;">
+              <span class="user-menu-avatar"
+                    style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+              <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
+            </div>
+            <div class="user-dropdown-divider"></div>
+            <a class="user-dropdown-item" href="/user/logout">
+              <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
+              <span data-i18n="auth.signout"></span>
+            </a>
+          </div>
+        </div>
+      {% else %}
+        <a class="inline-flex items-center justify-center px-6 py-2.5 rounded-full font-label-lg text-label-lg transition-all bg-white/80 text-on-surface hover:bg-white shadow-[0_8px_22px_-8px_rgba(0,0,0,0.18)] hover:shadow-[0_10px_24px_-8px_rgba(0,0,0,0.24)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+           href="/login?next={{ request.uri }}" data-i18n="auth.login"></a>
+      {% end %}
     </div>
   </div>
 </header>

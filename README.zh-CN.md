@@ -40,6 +40,33 @@ python3 server.py                               # 网页界面
 
 ---
 
+## 登录
+
+网页界面支持 Google 登录。未登录时顶栏显示 **登录** 按钮，已登录时显示头像菜单。
+
+在 `config/env.local`（或 `config/env.prod`）里配这几项：
+
+| 变量 | 含义 |
+|---|---|
+| `PAWREAD_GOOGLE_CLIENT_ID` | Google OAuth 客户端 ID。没配时回退到 `GOOGLE_CLIENT_ID`。 |
+| `PAWREAD_GOOGLE_CLIENT_SECRET` | Google OAuth 客户端密钥。没配时回退到 `GOOGLE_SECRET`。 |
+| `PAWREAD_GOOGLE_REDIRECT_URI` | 必须与 Google Cloud Console 登记的回调地址一致。没配时回退到 `PAWREAD_REDIRECT_URI`。 |
+| `PAWREAD_COOKIE_SECRET` | 会话 cookie 的签名密钥。**请填固定值** —— 留空的话服务重启会让所有已登录会话失效。 |
+| `PAWREAD_DATABASE_URL` | MySQL 连接地址。没配时用 `DATABASE_*` 那几个变量拼。 |
+
+本地开发指向 `http://127.0.0.1:8026/user/callback`，生产环境用
+`https://book.codepaw.cloud/user/callback`。
+
+用户记录存在 `pawread` 库的 `user` 表里 —— 与 codepaw 家族其它服务同构。建表：
+
+```bash
+mysql -h 127.0.0.1 -u root pawread < data/schema.sql
+```
+
+会话 cookie 里只存用户 id，昵称与头像每次请求都从库里读。
+
+---
+
 ## 用法
 
 ```bash
@@ -81,8 +108,21 @@ python3 tools/demo_read.py --book "Thinking in Systems" --chapters 3
 
 ## 依赖
 
-Python 3.9+、`requests`、`tornado`（仅网页界面需要），以及 poppler 的
-`pdftotext` / `pdfinfo` / `pdftoppm`，图像扫描件还需要 `tesseract`。
+Python 3.9+、`requests`、`tornado`（仅网页界面需要）、`SQLAlchemy` + `PyMySQL`
+（仅登录需要），以及 poppler 的 `pdftotext` / `pdfinfo` / `pdftoppm`，
+图像扫描件还需要 `tesseract`。
+
+---
+
+## 测试
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+登录相关测试把 Google 与数据库都打了桩，不会碰真实的 `pawread` 库。
+数据库层的测试跑在临时库 `pawread_test` 上，跑完自动删除；
+MySQL 连不上时整组跳过（不算失败）。
 
 ---
 

@@ -17,6 +17,12 @@
       'nav.ingest': '操作',
       'nav.library': '书单',
       'nav.reader': '阅读',
+      'auth.login': '登录',
+      'auth.signout': '退出登录',
+      'auth.notConfigured': '登录尚未启用，请先配置 Google OAuth。',
+      'auth.stateMismatch': '登录校验失败，请重试。',
+      'auth.denied': '你取消了授权。',
+      'auth.failed': '登录失败，请重试。',
       'ingest.title': '一本书，一份详尽笔记',
       'ingest.desc': '贴上书名，Pawread 找回原书、逐章读完，产出带目录与原文引句的详尽笔记。中文、西语、德语书名自动归一到英文原标题再检索。',
       'ingest.label': '书名清单',
@@ -93,6 +99,12 @@
       'nav.ingest': 'Ingest',
       'nav.library': 'Library',
       'nav.reader': 'Read',
+      'auth.login': 'Login',
+      'auth.signout': 'Sign out',
+      'auth.notConfigured': 'Sign-in is not enabled yet. Configure Google OAuth first.',
+      'auth.stateMismatch': 'Sign-in verification failed. Please try again.',
+      'auth.denied': 'You cancelled the authorisation.',
+      'auth.failed': 'Sign-in failed. Please try again.',
       'ingest.title': 'Read Less, know More.',
       'ingest.desc': 'Pawread uses LLMs to summarize your ebooks into concise reading notes, extracting key concepts, important ideas, practical methods, and actionable takeaways. Get the knowledge that matters without reading every page.',
       'ingest.label': 'Book titles',
@@ -170,6 +182,12 @@
       'nav.ingest': 'Ingesta',
       'nav.library': 'Biblioteca',
       'nav.reader': 'Leer',
+      'auth.login': 'Iniciar sesión',
+      'auth.signout': 'Cerrar sesión',
+      'auth.notConfigured': 'El inicio de sesión aún no está habilitado. Configura primero OAuth de Google.',
+      'auth.stateMismatch': 'La verificación del inicio de sesión falló. Inténtalo de nuevo.',
+      'auth.denied': 'Cancelaste la autorización.',
+      'auth.failed': 'Error al iniciar sesión. Inténtalo de nuevo.',
       'ingest.title': 'Un libro, un conjunto completo de notas',
       'ingest.desc': 'Pega un título y Pawread encuentra el libro, lee cada capítulo y redacta notas detalladas con índice y citas textuales. Los títulos chinos, españoles y alemanes se normalizan al original en inglés antes de buscar.',
       'ingest.label': 'Títulos de libros',
@@ -247,6 +265,12 @@
       'nav.ingest': 'Eingabe',
       'nav.library': 'Bibliothek',
       'nav.reader': 'Lesen',
+      'auth.login': 'Anmelden',
+      'auth.signout': 'Abmelden',
+      'auth.notConfigured': 'Die Anmeldung ist noch nicht aktiviert. Richte zuerst Google OAuth ein.',
+      'auth.stateMismatch': 'Die Anmeldeprüfung ist fehlgeschlagen. Bitte erneut versuchen.',
+      'auth.denied': 'Du hast die Autorisierung abgebrochen.',
+      'auth.failed': 'Anmeldung fehlgeschlagen. Bitte erneut versuchen.',
       'ingest.title': 'Ein Buch, ein vollständiger Satz Notizen',
       'ingest.desc': 'Titel einfügen und Pawread findet das Buch, liest jedes Kapitel und schreibt ausführliche Notizen mit Inhaltsverzeichnis und wörtlichen Zitaten. Chinesische, spanische und deutsche Titel werden vor der Suche ins englische Original normalisiert.',
       'ingest.label': 'Buchtitel',
@@ -414,6 +438,33 @@
     paintLangButtons(current);
 
     applyDom();
+    reportLoginResult();
+  }
+
+  /** 登录结果提示。
+   *
+   * 后端在登录出错时用 `?login=<原因>` 跳回首页，这里翻译成对应文案并弹出。
+   * 提示过后把参数从地址栏去掉，避免刷新时重复弹出。
+   */
+  function reportLoginResult() {
+    const params = new URLSearchParams(location.search);
+    const reason = params.get('login');
+    if (!reason) return;
+
+    const table = {
+      not_configured: 'auth.notConfigured',
+      state_mismatch: 'auth.stateMismatch',
+      denied: 'auth.denied',
+      failed: 'auth.failed',
+    };
+    const key = table[reason] || 'auth.failed';
+
+    params.delete('login');
+    params.delete('reason');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
+
+    if (typeof toast === 'function') toast(t(key), true);
   }
 
   window.PawreadI18n = { t, setLang, getLang, applyDom };
