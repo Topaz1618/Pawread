@@ -190,7 +190,7 @@
 
       return `
       <div class="order-card p-space-lg rounded-lg bg-surface-container-lowest/80 backdrop-blur-2xl border border-pink-100/80 shadow-[0_12px_32px_-8px_rgba(244,162,140,0.08)] hover:shadow-[0_18px_40px_-10px_rgba(244,162,140,0.16)] transition-all flex flex-col xl:flex-row xl:items-center justify-between gap-space-lg group"
-           data-href="/read/${encodeURIComponent(b.id)}">
+           data-href="/pawnotes/${encodeURIComponent(b.id)}">
         <div class="flex items-start sm:items-center gap-space-md flex-wrap sm:flex-nowrap">
           <div class="w-12 h-12 rounded-full ${iconCls} flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
             <span class="material-symbols-outlined text-[24px]">${iconName}</span>
@@ -213,12 +213,12 @@
           </div>
           <div class="flex items-center gap-space-xs shrink-0 flex-wrap sm:flex-nowrap">
             <a class="px-space-md py-2 rounded-full bg-white/90 border border-pink-200/80 hover:bg-pink-50/50 text-on-surface font-label-md text-label-md transition-all flex items-center gap-1 shadow-sm"
-               href="/read/${encodeURIComponent(b.id)}">
+               href="/pawnotes/${encodeURIComponent(b.id)}">
               <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">download</span>
               <span class="hidden sm:inline">${esc(t('lib.read'))}</span>
             </a>
             <a class="px-space-md py-2 rounded-full bg-[#000000] text-white hover:bg-[#1f2937] font-label-md text-label-md transition-all flex items-center gap-1 shadow-sm"
-               href="/read/${encodeURIComponent(b.id)}">
+               href="/pawnotes/${encodeURIComponent(b.id)}">
               <span>${esc(t('lib.read'))}</span>
               <span class="material-symbols-outlined text-[14px]">north_east</span>
             </a>

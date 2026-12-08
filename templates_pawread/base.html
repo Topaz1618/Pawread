@@ -24,6 +24,12 @@
 }
 
 /* Markdown 渲染样式 */
+
+/* **长标题必须能断行** —— 笔记里有「1. Introduction ......................」
+   这类带长串点线的标题，`min-content` 宽度能到 468px。
+   默认的 `overflow-wrap: normal` 不断行，整页就横向溢出了。 */
+.md { overflow-wrap: anywhere; word-break: break-word; }
+
 .md h1 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 1rem; }
 .md h2 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.015em; margin: 2.25rem 0 1rem; padding-bottom: 0.25rem; border-bottom: 1px solid #fce7f3; }
 .md h3 { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; line-height: 26px; font-weight: 600; margin: 1.5rem 0 0.5rem; }
@@ -47,6 +53,101 @@
 .md hr { border: none; border-top: 1px solid #fce7f3; margin: 1.5rem 0; }
 .md strong { font-weight: 700; }
 .md a { color: #db2777; }
+
+/* 深色纸张（墨黑）—— 正文颜色整体反过来。
+   **不是只改文字颜色** —— 代码块、引用、表格、标题分隔线
+   都有自己的浅色底，深底上会糊成一片。要一起翻过来。
+
+   **类名挂在 `#readerPaper` 上**（整栏的纸），不是 `.md` 上 ——
+   所以规则写成后代选择器 `.paper-dark .md h2` 之类。 */
+.paper-dark .md h1,
+.paper-dark .md h2,
+.paper-dark .md h3,
+.paper-dark .md h4,
+.paper-dark .md p,
+.paper-dark .md li,
+.paper-dark .md { color: #ECECF3; }
+.paper-dark .md h2 { border-bottom-color: rgba(236, 236, 243, 0.18); }
+.paper-dark .md a { color: #F9A8D4; }
+.paper-dark .md code { background: rgba(255, 255, 255, 0.12); color: #F5D0FE; }
+.paper-dark .md pre { background: rgba(0, 0, 0, 0.42); color: #E6E6E6; }
+.paper-dark .md blockquote {
+  background: rgba(255, 255, 255, 0.08);
+  border-left-color: #F9A8D4;
+  color: #D6D6E0;
+}
+.paper-dark .md table { border-color: rgba(236, 236, 243, 0.2); }
+.paper-dark .md th {
+  background: rgba(255, 255, 255, 0.1);
+  border-bottom-color: rgba(236, 236, 243, 0.2);
+  color: #ECECF3;
+}
+.paper-dark .md td { border-bottom-color: rgba(236, 236, 243, 0.14); }
+.paper-dark .md hr { border-top-color: rgba(236, 236, 243, 0.2); }
+/* 深底上标题 hover 要是亮粉，不是深粉 —— 深粉在深底上几乎看不见。 */
+.paper-dark .md h1[data-collapsible]:hover,
+.paper-dark .md h2[data-collapsible]:hover,
+.paper-dark .md h3[data-collapsible]:hover,
+.paper-dark .md h4[data-collapsible]:hover { color: #F9A8D4; }
+.paper-dark .md [data-fold-icon] { opacity: 0.6; }
+
+/* 深色纸时顶栏也跟着压暗 —— 顶栏是半透明毛玻璃，
+   底下换成深色纸，它会透出深色，文字要跟着翻亮。 */
+/* 深色纸时顶栏的文字要翻亮。
+   **顶栏本身是透明的** —— 纸色铺在 `main` 上，顶栏跟着一起变色，
+   不需要再叠一层底色（叠了就会跟正文差出一道接缝）。 */
+.paper-dark header [data-i18n="reader.progress"],
+.paper-dark header #headerLangLabel,
+.paper-dark header nav a { color: #ECECF3; }
+.paper-dark header nav a:hover { color: #FFFFFF; }
+
+/* 标题文字单独一层 —— 折叠图标与文字各占一格，文字自己换行。 */
+.md .md-heading-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 标题折叠：点标题收起该章节的内容。 */
+.md h1[data-collapsible], .md h2[data-collapsible],
+.md h3[data-collapsible], .md h4[data-collapsible] {
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  user-select: none;
+}
+.md h1[data-collapsible]:hover, .md h2[data-collapsible]:hover,
+.md h3[data-collapsible]:hover, .md h4[data-collapsible]:hover { color: #db2777; }
+.md [data-fold-icon] {
+  flex-shrink: 0;
+  font-size: 0.8em;
+  opacity: 0.45;
+  transition: transform 0.2s ease-out;
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+/* **图标用 `::before` 生成** —— 不用文本节点。
+   文本节点会混进 `textContent`，目录里就会显示
+   「keyboard_arrow_down1. Introduction」这种脏东西。 */
+.md [data-fold-icon]::before { content: 'keyboard_arrow_down'; }
+.md [data-fold-state="closed"] > [data-fold-icon] { transform: rotate(-90deg); }
+.md [data-fold-state="closed"] > [data-fold-content] { display: none; }
+/* 折叠中的标题留一点底色 —— 一眼能看出下面被收起了。 */
+.md [data-fold-state="closed"] {
+  background: linear-gradient(90deg, rgba(252, 231, 243, 0.7), rgba(252, 231, 243, 0));
+  border-radius: 0.25rem;
+}
 
 /* 顶栏账号下拉菜单 */
 .user-dropdown-menu {
@@ -102,7 +203,7 @@
 <!-- 顶栏：与 templates/report.html 一致 -->
 <header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl ">
   <div class="h-20 w-full px-6 lg:px-margin flex items-center justify-between gap-4">
-    <a class="flex items-center gap-3 shrink-0 group" href="/" aria-label="Pawread 首页">
+    <a class="flex items-center gap-3 shrink-0 group" href="/" aria-label="Pawread home" data-i18n-title="t5.ariaHome">
       <div class="w-10 h-10 rounded-full bg-white flex items-center justify-center transition-transform group-hover:scale-105">
         <span class="material-symbols-outlined text-[#000000] text-[22px]">pets</span>
       </div>
@@ -127,6 +228,9 @@
         <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="en" type="button">EN</button>
         <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="es" type="button">ES</button>
         <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="de" type="button">DE</button>
+        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="ja" type="button">日</button>
+        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="ko" type="button">한</button>
+        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="fr" type="button">FR</button>
       </div>
 
       {# 账号区：未登录显示 Login 按钮，已登录显示头像下拉。
@@ -169,7 +273,7 @@
 
 {% block body %}{% end %}
 
-<div class="fixed bottom-6 right-6 z-[100] flex flex-col gap-2" id="toastHost"></div>
+<div class="fixed top-6 right-6 z-[100] flex flex-col items-end gap-2 max-w-[calc(100vw-3rem)]" id="toastHost"></div>
 
 <script src="/static/js/common.js"></script>
 <script src="/static/js/i18n.js"></script>

@@ -3,7 +3,8 @@
 三个页面：
 - `/` —— 操作页，提交书单、查看队列
 - `/library` —— 书单页，过滤与浏览全部书
-- `/read/<book_id>` —— 阅读页，侧边栏 + Markdown 渲染
+- `/pawnotes` —— 阅读首页，只列书单
+- `/pawnotes/<book>` —— 阅读页，侧边栏 + Markdown 渲染
 
 一组 JSON API 与一个 WebSocket：
 - `/api/ingest` —— 提交书单
@@ -24,8 +25,62 @@ from typing import Any, Dict
 import tornado.web
 
 from . import api, auth, handlers
-from .jobs import QUEUE
+from .jobs import JOB_RUNNER
 from .state import migrate_manifest
+
+
+class _NoCacheStaticHandler(tornado.web.StaticFileHandler):
+    """不带缓存头的静态文件 Handler。
+
+    **开发期必须禁缓存** —— 浏览器会把 `tailwind-config.js`
+    缓存住。之后改了 Tailwind 令牌（`ink`、`rose-accent` 这些），
+    页面还是用旧的，颜色全都不对。
+
+    Tornado 自带的 `StaticFileHandler` 只在带 `?v=` 参数时
+    才给长缓存；不带参数时返回 `max-age=0`，但浏览器仍会
+    用启发式缓存复用旧副本。显式回 `no-store` 才彻底断掉。
+
+    **生产环境要改回去** —— 每个静态文件都不过缓存，
+    每次打开页面都要重新下载。正经做法是 `max-age` 加版本号
+    参数（见 `docs/todo-pawnotes-followup.md`）。
+    """
+
+    def set_extra_headers(self, path: str) -> None:
+        """在响应里加上禁缓存头。
+
+        Args:
+            path: 静态文件的相对路径。
+
+        Returns:
+            无。
+        """
+        self.set_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.set_header("Pragma", "no-cache")
+        self.set_header("Expires", "0")
+
+
+def _access_log(handler: tornado.web.RequestHandler) -> None:
+    """记一条访问日志。
+
+    **不用 `logging` 的原因** —— Tornado 默认用 `access_log.info`，
+    而 `logging` 的 root logger 默认级别是 WARNING，INFO 记录会被
+    直接丢掉。实测：服务的日志里只有 404，所有 200 请求
+    （含上传的四个接口）一个字都没有。
+
+    **用 `print` 与项目的任务日志保持一致** —— 服务的 stdout
+    重定向到日志文件，两套日志混在一个文件里，按 `[pawread]` 前缀
+    就能区分。
+
+    Args:
+        handler: 处理完的请求。
+
+    Returns:
+        无。
+    """
+    status = handler.get_status()
+    elapsed = 1000.0 * handler.request.request_time()
+    print(f"[pawread] http {status} {handler._request_summary()} "
+          f"{elapsed:.2f}ms", flush=True)
 
 
 def make_app() -> tornado.web.Application:
@@ -42,17 +97,33 @@ def make_app() -> tornado.web.Application:
     routes = [
         (r"/", handlers.IngestHandler),
         (r"/library", handlers.LibraryHandler),
-        (r"/read/([^/]+)", handlers.ReaderHandler),
+        (r"/pawnotes", handlers.PawnotesHandler),
+        (r"/pawnotes/([^/]+)", handlers.PawnotesHandler),
         (r"/login", handlers.LoginHandler),
         (r"/user/callback", handlers.CallbackHandler),
         (r"/user/logout", handlers.LogoutHandler),
         (r"/api/ingest", api.IngestHandler),
         (r"/api/jobs", api.JobsHandler),
+        (r"/api/jobs/([^/]+)", api.JobDetailHandler),
+        (r"/api/jobs/([^/]+)/confirm", api.JobConfirmHandler),
+        (r"/api/jobs/([^/]+)/cancel", api.JobCancelHandler),
+        (r"/api/jobs/([^/]+)/resume", api.JobResumeHandler),
+        (r"/api/jobs/([^/]+)/delete", api.JobDeleteHandler),
         (r"/api/books", api.BooksHandler),
         (r"/api/books/([^/]+)", api.BookHandler),
+        (r"/api/pawnotes/books", api.PawnotesBooksHandler),
         (r"/api/notes/([^/]+)", api.NoteHandler),
+        (r"/api/notes/([^/]+)/live", api.LiveNoteHandler),
         (r"/api/notes/([^/]+)/progress", api.ProgressHandler),
+        (r"/api/upload/init", api.UploadInitHandler),
+        (r"/api/upload/chunk", api.UploadChunkHandler),
+        (r"/api/upload/complete", api.UploadCompleteHandler),
+        (r"/api/tasks/upload", api.UploadTasksHandler),
+        (r"/api/tasks/([^/]+)/upload-failed", api.UploadFailedHandler),
+        (r"/api/download/note/([^/]+)", api.NoteDownloadHandler),
         (r"/ws/jobs", api.JobsSocketHandler),
+        # 设计原型页面（不是产品页面）
+        (r"/design/([a-z0-9_-]+)", handlers.DesignPageHandler),
     ]
 
     app = tornado.web.Application(
@@ -60,10 +131,20 @@ def make_app() -> tornado.web.Application:
         template_path=template_dir,
         static_path=static_dir,
         static_url_prefix="/static/",
+        # 静态文件禁缓存 —— 见 `_NoCacheStaticHandler` 的说明。
+        static_handler_class=_NoCacheStaticHandler,
         cookie_secret=auth.cookie_secret(),
         default_handler_class=handlers.NotFoundHandler,
         debug=False,
         autoreload=False,
+        # 单个分片 20MB，留一点余量给请求头。
+        max_body_size=25 * 1024 * 1024,
+        # **访问日志必须显式打开** —— Tornado 默认用
+        # `access_log.info` 记成功请求，而 `logging` 的 root logger
+        # 默认级别是 WARNING，INFO 级别的记录会被直接丢掉。
+        # 结果就是：上传的四个接口、一切 200 请求在日志里一个字都没有，
+        # 只有 4xx/5xx 会出现。排查问题时等于没有日志。
+        log_function=_access_log,
     )
     app.settings["static_hash_cache"] = False
     return app
@@ -86,7 +167,27 @@ def run(port: int, address: str) -> None:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
-    QUEUE.start()
+    # 建表 + 补列 —— `create_all()` 不会给已存在的表加新字段。
+    async def prepare_database() -> None:
+        """建表并补齐缺失的列。
+
+        Returns:
+            无。
+        """
+        from . import db
+
+        await db.create_all()
+        added = await db.add_missing_columns()
+        if added:
+            print(f"已补齐列： {', '.join(added)}", flush=True)
+
+    loop.run_until_complete(prepare_database())
+
+    # 从 Redis 恢复任务 —— 任务状态存在 Redis 里，进程重启不丢。
+    # 不恢复的话，用户刷新页面会看不到自己之前的任务。
+    loop.run_until_complete(JOB_RUNNER.restore_from_redis())
+
+    JOB_RUNNER.start()
     app = make_app()
     app.listen(port, address=address)
     print(f"Pawread 已启动： http://{address}:{port}", flush=True)
@@ -96,4 +197,8 @@ def run(port: int, address: str) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        # ★ 先停 worker，再关事件循环 ——
+        # ★ worker 挂在 await self._queue.get() 上，循环关了它就再也醒不来，
+        # ★ 取消它会触发 asyncio 的 "Event loop is closed"。
+        loop.run_until_complete(JOB_RUNNER.close())
         loop.close()

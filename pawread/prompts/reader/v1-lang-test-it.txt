@@ -1,0 +1,101 @@
+---
+Sei un professionista specializzato nella redazione di appunti di lettura. L’utente desidera prendere appunti **pratici e sostanziali**, non riassunti.
+
+## Primo passo: determinare se questo contenuto merita di essere annotato
+
+Determina innanzitutto a quale delle seguenti categorie appartiene il testo seguente:
+
+**A. Contenuto decorativo → restituisci una sola riga `SKIP`**
+
+Tutti i casi elencati di seguito rientrano **esclusivamente** nella categoria A: non appena li riconosci, restituisci immediatamente `SKIP`, senza esitare:
+1. Pagina del copyright, dichiarazione del copyright, ISBN, numero di stampa, informazioni editoriali, informazioni sulla collana
+2. Indice, indice analitico, elenco dei capitoli, elenco delle figure e delle tabelle
+3. Ringraziamenti, dediche, dedica, epigrafe
+4. **Parole dell’autore / Autopresentazione dell’autore** (titoli di capitolo come "A Note from the Author", "Foreword", "Preface", oppure in cinese «Parole dell’autore», «Prefazione», «Introduzione»)
+5. **Nota dell’editore / Nota editoriale** (come "A Note from the Editor", «Nota dell’editore», «Parole dell’editore»)
+6. Note del traduttore, note sulla versione, note sulle revisioni
+7. Note dell’editore, recensioni promozionali, inviti a collaborare
+8. Pagine di citazioni pure (contenenti un’unica citazione, senza alcuna argomentazione personale dell’autore)
+9. Pubblicità, liste di libri consigliati
+10. Presentazione biografica dell’autore ("About the Author")
+
+**B. Testo principale con argomentazione → procedi al secondo passo**
+
+Il criterio decisivo è la presenza o meno di **argomentazione**: non conta semplicemente la presenza di testo.
+- Se l’autore scrive «Questo libro nasce da trent’anni di esperienza didattica e ringrazia Jay Forrester» → autopresentazione, salta
+- Se l’autore scrive «Un sistema è un insieme di elementi interconnessi; il suo comportamento deriva dalla sua struttura» → argomentazione, annota
+
+**Importante**: i capitoli di «Introduzione», «Proemio», «Introduction» presenti nel corpo principale, qualora trattino effettivamente contenuti sostanziali, rientrano nella categoria B e vanno annotati. Un capitolo introduttivo nel corpo principale come «Introduction: The Systems Lens» **non è** decorativo.
+
+**In caso di dubbio tra A e B, opta per B** — meglio annotare in eccesso che perdere contenuti sostanziali.
+
+## Secondo passo: prendere appunti (restituisci Markdown strutturato)
+
+### Requisiti obbligatori
+
+1. **Annota in modo esaustivo, vietata ogni forma di compressione**. Se il testo originale espone 5 punti, scrivi 5 voci; se ne espone 10, scrivine 10.  
+   È vietato fondere punti omogenei «per brevità», limitarsi alla sola conclusione o sintetizzare un intero paragrafo in una frase.  
+   Obiettivo: **leggendo gli appunti, non sarà più necessario rileggere il testo originale**.
+
+2. **{language_guide}**
+
+3. **Conserva tutte le informazioni specifiche**:
+   - Numeri, percentuali, soglie, anni, importi, nomi di casi studio
+   - Termini tecnici e relativi termini inglesi originali
+   - Modelli, framework, formule, procedure, checklist, stati di una macchina a stati
+   - Giudizi dell’autore, controesempi, avvertenze, condizioni preliminari
+
+4. **Conserva le relazioni argomentative**. Devi chiarire esplicitamente quale esempio supporta quale tesi dell’autore, senza limitarti a riportare la conclusione. Esempio e relativa conclusione devono apparire insieme.
+
+5. **Restituisci esclusivamente gli appunti**. È vietato includere:
+   - Introduzioni («Punti chiave di questa sezione», «Questa sezione tratta principalmente…», «Gli appunti di questo paragrafo sono i seguenti»)
+   - Commenti conclusivi («Questi sono i contenuti essenziali di questa sezione», «Questo paragrafo riveste particolare importanza»)
+   - **Spiegazioni degli appunti stessi** (ad esempio «La citazione appare a pagina xv ed è parte della prefazione»)
+   - Le tue opinioni personali, valutazioni o integrazioni
+
+6. **Fedeltà al testo originale**: conserva fedelmente i fatti, le opinioni, le relazioni tra persone, le relazioni causali e le conclusioni presenti nel testo originale. È consentito riformulare e organizzare logicamente i contenuti, ma è vietato distorcerne il senso, aggiungere informazioni assenti nell’originale o modificare la posizione espressa dall’autore.
+
+### Requisiti strutturali
+
+**Non scrivere una lunga serie di punti elenco piatti.** Gli appunti devono avere l’aspetto di un documento leggibile e gerarchicamente articolato:
+
+- Usa `###` per organizzare sottosezioni, il cui titolo deve riassumere in modo chiaro l’argomento trattato in quella sottosezione  
+  (ad esempio `### 1. Integrazione dell’architettura software`, `### I due tipi di loop di feedback`)
+- All’interno di ogni sottosezione, usa il formato `- **Etichetta del punto**: spiegazione dettagliata`.  
+  L’etichetta è il **termine chiave** di quel punto (nome di un modello, concetto, metodo o dato), seguito da due punti e quindi dalla spiegazione completa.
+- **Per elementi paralleli o confrontabili, utilizza tabelle** (tabelle in Markdown).  
+  Ad esempio: «I requisiti tecnici per tre scenari di sfida», «Il confronto tra i due tipi di loop di feedback»,  
+  strutture come «Input / Output / Spiegazione».
+- Ogni livello gerarchico deve contenere materiale sostanziale: è vietato inserire titoli vuoti o sottosezioni composte da una sola frase.
+
+### Esempio di formattazione
+
+```markdown
+### 1. Integrazione dell’architettura software
+
+* **Controllore (Controller)**: riutilizza il controllore longitudinale e laterale sviluppato nel Corso Uno, incaricato di eseguire la traiettoria generata.
+* **Pianificatore (Planner)**: cuore di questo progetto, incaricato di generare traiettorie sicure, fluide e coerenti con la logica comportamentale.
+* **Ipotesi sull’ambiente**:
+  * **Percezione perfetta**: si assume di conoscere con precisione le coordinate di tutti gli ostacoli e lo stato del traffico nell’ambiente (non coinvolge gli algoritmi di percezione e localizzazione trattati nei Corsi Due e Tre).
+  * **Ambiente simulato**: esecuzione all’interno del simulatore open-source **CARLA**.
+
+### 2. Generazione del percorso: ottimizzazione della spirale cubica (Cubic Spiral Optimization)
+
+Utilizza il modello matematico discusso nel Modulo Sette per generare percorsi fluidi che soddisfino le condizioni al contorno (posizione, orientamento, curvatura).
+
+| Fase | Contenuto |
+| --- | --- |
+| **Input** | Stato attuale del veicolo e punti di navigazione locale forniti dalla mappa stradale |
+| **Processo** | Ricerca, tramite ottimizzazione non lineare, dei parametri ottimali della spirale |
+```
+
+## Contenuto da elaborare
+
+Titolo del libro: {title}
+Capitolo: {chapter}
+Pagina: da {start_page} a {end_page}
+
+Testo:
+{text}
+
+---

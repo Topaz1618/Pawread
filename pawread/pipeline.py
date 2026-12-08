@@ -460,7 +460,8 @@ def run_pipeline(requests: List[BookRequest],
                  max_chapters: Optional[int] = None,
                  max_downloads: int = 3,
                  do_merge: bool = True,
-                 tier: str = "test") -> List[BookOutcome]:
+                 tier: str = "standard",
+                 note_language: str = "zh") -> List[BookOutcome]:
     """跑完整流水线。
 
     Args:
@@ -472,6 +473,7 @@ def run_pipeline(requests: List[BookRequest],
         max_downloads: 每本书最多尝试下载几个候选。
         do_merge: 是否生成全书整合笔记。
         tier: LLM 模型档位。
+        note_language: 笔记输出语言代码。
 
     Returns:
         各书结果列表。
@@ -556,11 +558,13 @@ def run_pipeline(requests: List[BookRequest],
                 try:
                     chunks = build_chunks(Path(outcome.file))
                     notes = read_chunks(client, req.title, chunks,
-                                        max_chunks=max_chapters)
+                                        max_chunks=max_chapters,
+                                        note_language=note_language)
                     # 全书整合：合并后的整体笔记
                     merged = ""
                     if do_merge:
-                        merged = merge_notes(client, req.title, notes)
+                        merged = merge_notes(client, req.title, notes,
+                                             note_language)
                         logger.event("merge", "ok", n=req.n,
                                      title=req.title,
                                      chars=len(merged))

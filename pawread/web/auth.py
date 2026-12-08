@@ -22,6 +22,7 @@ cookie_secret 来自环境变量 `PAWREAD_COOKIE_SECRET`；
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import secrets
 import urllib.parse
@@ -32,7 +33,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from ..env import get_str
 from . import db
-
 #: Google 授权端点。
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 
@@ -160,8 +160,11 @@ def build_authorize_url(state: str, next_url: str = "/") -> str:
     return AUTHORIZE_URL + "?" + urllib.parse.urlencode(params)
 
 
-def exchange_code(code: str, state: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+async def exchange_code(code: str, state: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
     """用授权码换用户信息。
+
+    **异步实现**：`requests` 是同步库，直接在 handler 里调用会阻塞
+    事件循环。这里把两次网络请求丢到线程池里跑。
 
     Args:
         code: Google 回带的授权码。
@@ -176,6 +179,26 @@ def exchange_code(code: str, state: str) -> Tuple[bool, str, Optional[Dict[str, 
     if not all(cfg[k] for k in ("client_id", "client_secret", "redirect_uri")):
         return False, "oauth_not_configured", None
 
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        None, _exchange_code_blocking, code, state, cfg)
+
+
+def _exchange_code_blocking(
+        code: str,
+        state: str,
+        cfg: Dict[str, str]
+) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    """用授权码换用户信息（同步实现，跑在线程池里）。
+
+    Args:
+        code: Google 回带的授权码。
+        state: Google 回带的 state。
+        cfg: OAuth 配置。
+
+    Returns:
+        `(是否成功, 错误信息, 用户信息)`。
+    """
     try:
         resp = requests.post(
             TOKEN_URL,
@@ -260,7 +283,7 @@ def sign_out(handler) -> None:
     handler.clear_cookie(SESSION_COOKIE)
 
 
-def current_user(handler) -> Optional[Dict[str, Any]]:
+async def current_user(handler) -> Optional[Dict[str, Any]]:
     """取当前登录用户。
 
     Args:
@@ -279,7 +302,7 @@ def current_user(handler) -> Optional[Dict[str, Any]]:
         return None
 
     try:
-        record = db.fetch_user_by_id(user_id)
+        record = await db.fetch_user_by_id(user_id)
     except SQLAlchemyError:
         # 数据库不可用时按未登录处理 —— 不能让一个查询失败把整个页面打挂。
         return None

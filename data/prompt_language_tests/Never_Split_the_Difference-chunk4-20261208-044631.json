@@ -1,0 +1,44 @@
+{
+  "book": "Never_Split_the_Difference",
+  "chunk_index": 4,
+  "chapter": "Then a series of hostage disasters forced us to change.",
+  "pages": [
+    9,
+    9
+  ],
+  "model": "qwen-plus-latest",
+  "results": [
+    {
+      "chars": 1476,
+      "sections": 4,
+      "bullets": 10,
+      "table_rows": 0,
+      "source_line_overlap": 0.0,
+      "latin_char_ratio": 0.4173,
+      "han_chars": 641,
+      "kana_chars": 0,
+      "hangul_chars": 0,
+      "language": "zh",
+      "language_name": "中文（简体）",
+      "model": "qwen-plus-latest",
+      "elapsed_sec": 17.1,
+      "text": "```markdown\n### 1. 三起关键人质危机事件及其后果\n\n- **1971年阿提卡监狱暴动（Attica prison riots）**：1971年，纽约州上州阿提卡监狱发生暴动，警方动用枪械强行处置，导致39名人质死亡。\n- **1972年慕尼黑奥运会劫持事件（Munich Olympics hostage crisis）**：1972年，巴勒斯坦武装分子劫持11名以色列运动员及教练，德国警方营救行动失败，全部人质遇害。\n- **1971年杰克逊维尔机场劫机案（Jacksonville airport hijacking）**：1971年10月4日，乔治·吉夫 Jr.（George Giffe Jr.）在纳什维尔劫持一架包机，意图飞往巴哈马；飞机在佛罗里达州杰克逊维尔机场加油时，吉夫已杀害其分居妻子与飞行员，并最终自杀。\n\n### 2. 杰克逊维尔劫机案的关键过程细节\n\n- **两名人质成功脱险**：在杰克逊维尔机场停靠期间，两名人质（吉夫的前妻与另一名乘客）成功说服吉夫允许他们下机，安全离开飞机。\n- **FBI现场干预失误**：FBI特工失去耐心，在未获授权、未评估后果的情况下，向飞机发动机开枪射击。\n- **升级为致命结局**：发动机被毁直接触发吉夫采取“终极手段”（nuclear option），即杀害剩余人质并自杀；最终共造成3人死亡（两名人质+吉夫本人）。\n\n### 3. Downs v. United States 案（1975）判决核心内容\n\n- **诉讼主体**：飞行员遗孀与吉夫之女共同提起过失致死诉讼（wrongful death suit），指控FBI存在重大疏忽（FBI negligence）。\n- **法院认定**：美国联邦上诉法院在1975年里程碑式判决中明确认定：\n  - “存在更适宜保护人质福祉的替代方案”（there was a better suited alternative to protecting the hostages’ well-being）；\n  - FBI将原本成功的“等待博弈”（waiting game）——该阶段已有两人安全离机——单方面转变为“枪战模式”（shooting match），致使三人死亡；\n  - “在实施战术干预前，必须进行合理程度的谈判尝试”（a reasonable attempt at negotiations must be made prior to a tactical intervention）。\n\n### 4. 判决引发的制度性变革\n\n- **Downs劫机案成为反面范本**：该案被正式确立为危机处置中“一切不应为之举”的典型（epitomize everything not to do in a crisis situation）。\n- **直接催生现代人质谈判体系**：该案判决成为推动力，促成美国执法机构系统性发展出今日通行的三大支柱：\n  - **理论基础**（theories）：以沟通主导、时间优先、情绪降级为核心的危机干预模型；\n  - **标准化培训**（training）：覆盖全国FBI人质谈判课程（HNTC）及地方执法单位的强制认证体系；\n  - **实操技术规范**（techniques）：包括主动倾听（active listening）、标注（labeling）、镜像（mirroring）、校准问题（calibrated questions）等可训练、可复现的对话技术。\n```"
+    },
+    {
+      "chars": 2731,
+      "sections": 4,
+      "bullets": 12,
+      "table_rows": 0,
+      "source_line_overlap": 0.0,
+      "latin_char_ratio": 1.0,
+      "han_chars": 0,
+      "kana_chars": 0,
+      "hangul_chars": 0,
+      "language": "en",
+      "language_name": "English",
+      "model": "qwen-plus-latest",
+      "elapsed_sec": 12.9,
+      "text": "```markdown\n### 1. Three Critical Hostage Incidents That Forced Institutional Change\n\n- **1971 Attica Prison Riot (New York)**: Thirty-nine hostages were killed when police used firearms to resolve the uprising at Attica Correctional Facility in upstate New York.\n\n- **1972 Munich Olympics Massacre (Germany)**: Eleven Israeli athletes and coaches were killed by Palestinian captors (Black September) after a failed German police rescue attempt.\n\n- **1971 Jacksonville Airport Hijacking (Florida, October 4)**: George Giffe Jr., an “unhinged” man, hijacked a chartered plane departing from Nashville, Tennessee, intending to fly to the Bahamas; during refueling on the tarmac in Jacksonville, he murdered two hostages—his estranged wife and the pilot—and then died by suicide.\n\n### 2. FBI’s Tactical Failure and Its Immediate Consequences\n\n- **Hostage Release Before Intervention**: Two hostages successfully persuaded Giffe to release them on the Jacksonville tarmac prior to any tactical action.\n\n- **FBI’s Premature Action**: FBI agents grew impatient and shot out one of the plane’s engines—triggering Giffe’s escalation to lethal violence.\n\n- **Direct Causal Link**: The engine shooting directly precipitated Giffe’s “nuclear option”—the murders and suicide—transforming a de-escalating situation into a fatal confrontation.\n\n### 3. Legal Accountability: Downs v. United States (1975)\n\n- **Plaintiffs**: The pilot’s wife and George Giffe Jr.’s daughter filed a wrongful death suit alleging FBI negligence.\n\n- **Court Ruling (U.S. Court of Appeals)**: The court found the FBI liable and held that “there was a better suited alternative to protecting the hostages’ well-being.”\n\n- **Key Judicial Finding**: The court explicitly characterized the pre-intervention phase as “a successful ‘waiting game,’ during which two persons safely left the plane,” and condemned the FBI for turning it into “a ‘shooting match’ that left three persons dead.”\n\n- **Mandatory Procedural Requirement**: The court concluded that “a reasonable attempt at negotiations must be made prior to a tactical intervention”—establishing a binding legal standard for law enforcement crisis response.\n\n### 4. Doctrinal Impact of the Downs Case\n\n- **Negative Archetype**: The Downs hijacking became the definitive case study of *what not to do* in crisis negotiation—taught across U.S. law enforcement academies as a foundational failure.\n\n- **Catalyst for Modern Framework**: This case directly inspired the development of contemporary hostage negotiation theories, standardized training curricula, and field techniques—including the core principle that negotiation is not optional but a legally and operationally required prerequisite to tactical action.\n```"
+    }
+  ]
+}

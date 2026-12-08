@@ -33,6 +33,14 @@ books/verify_report.json
 data/state/
 logs/
 
+# Uploaded books and their temporary slices. User-supplied files are large
+# binaries; the slices are transient and regenerated on every upload.
+data/uploads/
+
+# Generated notes. They are derived from the book files and the LLM output;
+# regenerate them instead of tracking them.
+notes/
+
 # ---------------------------------------------------------------------------
 # Personal data
 # ---------------------------------------------------------------------------

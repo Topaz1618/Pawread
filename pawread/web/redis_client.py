@@ -1,0 +1,502 @@
+"""Redis 客户端（异步单例）。
+
+**职责**：提供 Redis 连接、任务状态读写、上传分片登记。
+
+**为什么用 `redis.asyncio` 而不是 `aioredis`**：`aioredis` 在 Python 3.11 上
+导入即报错（`duplicate base class TimeoutError` —— 它与 3.11 内置的
+`TimeoutError` 冲突）。`redis` 4.2 起自带 `redis.asyncio`，少一个依赖。
+
+**Redis 在本项目里存什么**：
+- 任务运行时状态（阶段、进度、错误）—— 高频写
+- 上传分片的登记信息
+
+**Redis 不存什么**：笔记正文。笔记是产物，应该在磁盘上 ——
+一块笔记几千字，一本书两百块，放内存里既浪费又不便于人工检查。
+块级断点载体是 `data/state/notes/{task_id}/chunk-XXXX.json`。
+
+**任务状态的权威来源是 MySQL 的 `task` 表**。Redis 被清空或重启后，
+任务状态从 MySQL 恢复。这里存的是运行时缓存。
+
+**上游**：`pawread/web/jobs.py`、`pawread/web/api.py`。
+**下游**：本机 Redis 实例。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+
+from ..env import get_int, get_str
+
+#: Redis 默认地址。
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 6379
+
+#: 键前缀。所有键都带这个前缀，避免与同机其他项目冲突。
+KEY_PREFIX = "pawread"
+
+#: 任务状态的存活时间（秒）。7 天。
+TASK_TTL = 7 * 24 * 3600
+
+#: 任务进度字段的存活时间（秒）。1 小时。
+#:
+#: 进度是高频写字段，任务结束后没人会读它。
+#: 任务活跃时每次写状态都会刷新这个 TTL。
+PROGRESS_TTL = 3600
+
+#: 上传分片登记的存活时间（秒）。24 小时。
+#:
+#: 用户可能隔一天再补传中断的那一片。
+UPLOAD_TTL = 24 * 3600
+
+#: Redis 客户端单例。
+_redis: Optional[Redis] = None
+
+
+def redis_host() -> str:
+    """取 Redis 主机。
+
+    Returns:
+        主机名或 IP。
+    """
+    return get_str("PAWREAD_REDIS_HOST", "") or get_str(
+        "REDIS_HOST", DEFAULT_HOST)
+
+
+def redis_port() -> int:
+    """取 Redis 端口。
+
+    Returns:
+        端口号。
+    """
+    explicit = get_int("PAWREAD_REDIS_PORT", 0)
+    if explicit:
+        return explicit
+    return get_int("REDIS_PORT", DEFAULT_PORT)
+
+
+def redis_url() -> str:
+    """取 Redis 连接 URL。
+
+    Returns:
+        `redis://host:port` 形式的 URL。
+    """
+    explicit = get_str("PAWREAD_REDIS_URL", "")
+    if explicit:
+        return explicit
+    return f"redis://{redis_host()}:{redis_port()}"
+
+
+def get_redis() -> Redis:
+    """取 Redis 客户端（进程内单例）。
+
+    **懒连接**：这里只构造客户端对象，真正的连接在第一次命令时建立。
+    Redis 不可用时不会在导入阶段炸掉。
+
+    Returns:
+        Redis 异步客户端。
+    """
+    global _redis
+    if _redis is None:
+        _redis = Redis.from_url(
+            redis_url(),
+            encoding="utf-8",
+            decode_responses=True,
+            socket_connect_timeout=5,
+            socket_timeout=5,
+            health_check_interval=30,
+        )
+    return _redis
+
+
+async def close_redis() -> None:
+    """关闭 Redis 连接。
+
+    **用 `disconnect()` 而不是 `aclose()`** —— `aclose()` 会
+    释放连接池里的连接，而释放动作要在事件循环里做。
+    事件循环已经关掉时（比如单元测试的 `asyncTearDown`
+    跑在循环关闭之后）会抛 `RuntimeError: Event loop is closed`。
+    `disconnect()` 直接断连接，不走那条路径。
+
+    Returns:
+        无。
+    """
+    global _redis
+    if _redis is not None:
+        try:
+            _redis.disconnect()
+        except Exception:  # noqa: BLE001 - 关连接失败不影响主流程
+            pass
+        _redis = None
+
+
+async def ping() -> bool:
+    """探测 Redis 连通性。
+
+    Returns:
+        能连上返回 True。
+    """
+    try:
+        return bool(await get_redis().ping())
+    except RedisError:
+        return False
+
+
+# ------------------------------------------------------------------ 键名
+
+def task_key(task_id: str) -> str:
+    """任务状态键。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}"
+
+
+def task_progress_key(task_id: str) -> str:
+    """任务进度键。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}:progress"
+
+
+def stage1_progress_key(task_id: str) -> str:
+    """阶段一（获取资源）进度键。
+
+    **两个阶段的进度要分开存** —— 阶段二跑到 30% 时，
+    阶段一早已是 100%。共用一个键的话，卡片上两条进度条
+    会显示同一个数字。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}:stage1_progress"
+
+
+def stage2_progress_key(task_id: str) -> str:
+    """阶段二（生成笔记）进度键。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}:stage2_progress"
+
+
+def cancel_key(task_id: str) -> str:
+    """任务中止标记键。
+
+    **单独一个键** —— 正在跑的 worker 每次处理一块前查这个键，
+    有标记就停下来。放 Redis 而不是内存，
+    是为了让中止请求在进程重启后依然有效。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}:cancel"
+
+
+def upload_key(upload_id: str) -> str:
+    """上传登记键。
+
+    Args:
+        upload_id: 上传 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:upload:{upload_id}"
+
+
+def upload_slices_key(upload_id: str) -> str:
+    """上传分片索引键。
+
+    Args:
+        upload_id: 上传 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:upload:{upload_id}:slices"
+
+
+def pending_queue_key() -> str:
+    """待处理任务队列键。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:queue:pending"
+
+
+# -------------------------------------------------------------- 任务状态
+
+async def write_task_state(task_id: str, fields: Dict[str, Any]) -> bool:
+    """写任务状态。
+
+    同时刷新存活时间 —— 任务在跑的时候状态不该过期。
+
+    Args:
+        task_id: 任务 id。
+        fields: 要写的字段。
+
+    Returns:
+        写入成功返回 True；Redis 不可用返回 False。
+    """
+    if not fields:
+        return False
+    try:
+        client = get_redis()
+        key = task_key(task_id)
+        await client.hset(key, mapping={
+            k: ("" if v is None else str(v)) for k, v in fields.items()
+        })
+        await client.expire(key, TASK_TTL)
+        return True
+    except RedisError:
+        return False
+
+
+async def read_task_state(task_id: str) -> Optional[Dict[str, str]]:
+    """读任务状态。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        字段字典；任务不存在或 Redis 不可用时返回 None。
+    """
+    try:
+        data = await get_redis().hgetall(task_key(task_id))
+        return data or None
+    except RedisError:
+        return None
+
+
+async def write_task_progress(task_id: str, progress: int) -> bool:
+    """写任务进度。
+
+    进度是高频写字段，单独放一个键 —— 更新它不会牵动其他字段。
+
+    Args:
+        task_id: 任务 id。
+        progress: 进度百分比，0 到 100。
+
+    Returns:
+        写入成功返回 True；Redis 不可用返回 False。
+    """
+    try:
+        client = get_redis()
+        key = task_progress_key(task_id)
+        await client.set(key, str(max(0, min(100, int(progress)))))
+        await client.expire(key, PROGRESS_TTL)
+        return True
+    except RedisError:
+        return False
+
+
+async def read_task_progress(task_id: str) -> Optional[int]:
+    """读任务进度。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        进度百分比；没有记录时返回 None。
+    """
+    try:
+        raw = await get_redis().get(task_progress_key(task_id))
+        return int(raw) if raw is not None else None
+    except (RedisError, ValueError):
+        return None
+
+
+async def delete_task_state(task_id: str) -> None:
+    """删除任务状态。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        无。
+    """
+    try:
+        client = get_redis()
+        await client.delete(task_key(task_id),
+                           task_progress_key(task_id))
+    except RedisError:
+        pass
+
+
+# ---------------------------------------------------------------- 队列
+
+async def enqueue_task(task_id: str) -> bool:
+    """把任务放进待处理队列。
+
+    用 `LPUSH` + `BRPOP` —— 先进先出。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        入队成功返回 True。
+    """
+    try:
+        await get_redis().lpush(pending_queue_key(), task_id)
+        return True
+    except RedisError:
+        return False
+
+
+async def dequeue_task(timeout: int = 0) -> Optional[str]:
+    """从队列取一个任务。
+
+    Args:
+        timeout: 阻塞等待秒数。`0` 表示一直等。
+
+    Returns:
+        任务 id；超时或队列为空时返回 None。
+    """
+    try:
+        result = await get_redis().brpop(pending_queue_key(), timeout=timeout)
+        return result[1] if result else None
+    except RedisError:
+        return None
+
+
+async def queue_length() -> int:
+    """队列里待处理的任务数。
+
+    Returns:
+        队列长度；Redis 不可用时返回 0。
+    """
+    try:
+        return int(await get_redis().llen(pending_queue_key()))
+    except RedisError:
+        return 0
+
+
+async def list_pending_task_ids() -> List[str]:
+    """列出队列里全部待处理的任务 id。
+
+    Args:
+        无。
+
+    Returns:
+        任务 id 列表；Redis 不可用时返回空列表。
+    """
+    try:
+        return await get_redis().lrange(pending_queue_key(), 0, -1)
+    except RedisError:
+        return []
+
+
+# ------------------------------------------------------------ 上传登记
+
+async def write_upload_state(upload_id: str,
+                             fields: Dict[str, Any]) -> bool:
+    """写上传登记信息。
+
+    Args:
+        upload_id: 上传 id。
+        fields: 要写的字段。
+
+    Returns:
+        写入成功返回 True。
+    """
+    try:
+        client = get_redis()
+        key = upload_key(upload_id)
+        await client.hset(key, mapping={
+            k: ("" if v is None else str(v)) for k, v in fields.items()
+        })
+        await client.expire(key, UPLOAD_TTL)
+        return True
+    except RedisError:
+        return False
+
+
+async def read_upload_state(upload_id: str) -> Optional[Dict[str, str]]:
+    """读上传登记信息。
+
+    Args:
+        upload_id: 上传 id。
+
+    Returns:
+        字段字典；不存在时返回 None。
+    """
+    try:
+        data = await get_redis().hgetall(upload_key(upload_id))
+        return data or None
+    except RedisError:
+        return None
+
+
+async def mark_upload_slice(upload_id: str, slice_index: int) -> None:
+    """登记一个已收到的分片。
+
+    Args:
+        upload_id: 上传 id。
+        slice_index: 分片序号。
+
+    Returns:
+        无。
+    """
+    try:
+        client = get_redis()
+        key = upload_slices_key(upload_id)
+        await client.sadd(key, str(slice_index))
+        await client.expire(key, UPLOAD_TTL)
+    except RedisError:
+        pass
+
+
+async def list_upload_slices(upload_id: str) -> List[int]:
+    """列出已收到的分片序号。
+
+    Args:
+        upload_id: 上传 id。
+
+    Returns:
+        升序的分片序号列表。
+    """
+    try:
+        raw = await get_redis().smembers(upload_slices_key(upload_id))
+        return sorted(int(item) for item in raw)
+    except (RedisError, ValueError):
+        return []
+
+
+async def clear_upload_state(upload_id: str) -> None:
+    """清掉上传登记信息。
+
+    Args:
+        upload_id: 上传 id。
+
+    Returns:
+        无。
+    """
+    try:
+        client = get_redis()
+        await client.delete(upload_key(upload_id),
+                           upload_slices_key(upload_id))
+    except RedisError:
+        pass

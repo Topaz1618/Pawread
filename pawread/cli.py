@@ -54,7 +54,7 @@ def main() -> None:
                     help="只处理指定序号的条目")
     ap.add_argument("--max-chapters", type=int, default=None,
                     help="每本书最多读几章")
-    ap.add_argument("--tier", default="test",
+    ap.add_argument("--tier", default="standard",
                     help="LLM 模型档位：test / standard / quality / max")
     args = ap.parse_args()
 

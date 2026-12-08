@@ -1,9 +1,27 @@
--- Pawread 用户表
+-- Pawread 数据表
 --
--- 结构与 codepaw 家族共用的 `user` 表保持一致（见 codepaw/models/common.py
--- 与 Pawrune/app/models/user.py），这样同一套 Google OAuth 账号体系
--- 在各项目间通用。Pawread 目前只用到其中一部分字段。
+-- 四张表：
+--   user  —— 用户账号（与 codepaw 家族共用同一套 Google OAuth 账号体系）
+--   book  —— 书籍实体。一本书的"作品"信息，不含具体文件
+--   book_version —— 书籍的具体版本（不同的文件、不同的翻译、不同的版次）
+--   note  —— 某版本的某语言笔记。外键指向 book_version
 --
+-- **为什么要拆成三张**：
+--   一本书（如《系统之美》）可以有多个版本 —— 中译本、原版 PDF、
+--   不同出版社的排版。每个版本的页码、章节划分、文件都不同，
+--   所以**笔记必须挂在版本上**，不能挂在书上。
+--   每个版本可以有多种语言的笔记 —— 同一本英文原版可以出中文笔记、
+--   日文笔记。每个版本 + 每种语言 = 一份笔记。
+--
+--   book          1 ──< book_version 1 ──< note
+--
+-- 运维说明：这些表由 `pawread/web/orm.py` 的 ORM 定义同步维护
+--（`db.create_all()`），本文件是给人看的结构说明与部署时的建表依据。
+-- 两者字段必须保持一致。
+
+-- ---------------------------------------------------------------------------
+-- user
+-- ---------------------------------------------------------------------------
 -- `login_service` 记录账号是从哪个服务登录的，这里固定为 'Pawread'。
 
 CREATE TABLE IF NOT EXISTS `user` (
@@ -29,4 +47,135 @@ CREATE TABLE IF NOT EXISTS `user` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`),
   KEY `idx_login_service` (`login_service`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- book
+-- ---------------------------------------------------------------------------
+-- 一行 = 一个"作品"（抽象的书），与具体文件无关。
+--
+-- `owner_id = 0` 表示系统公共库。**不能用 NULL** ——
+-- MySQL 的唯一索引里 NULL 不参与唯一性判断，用 NULL 会让
+-- `owner_title` 唯一键失效，同一本书能被重复插入。
+--
+-- `book_language` 是书籍本身的语言，与 `note.language` 是两回事：
+--   book_language  —— 书籍本身的语言（英文原书是 en，中文原书是 zh）
+--   note.language  —— 笔记输出的语言（同一本英文书可以出中文笔记）
+--
+-- `normalized_title` 是归一后的标题（去副标题、连字符、空白、统一大小写），
+-- 检索时用它做模糊匹配。
+
+CREATE TABLE IF NOT EXISTS `book` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `owner_id` int NOT NULL DEFAULT 0 COMMENT '所有者 id；0 表示系统公共库',
+  `title` varchar(255) NOT NULL COMMENT '原始书名',
+  `normalized_title` varchar(255) NOT NULL DEFAULT '' COMMENT '归一后的标题，检索用',
+  `author` varchar(255) NOT NULL DEFAULT '' COMMENT '作者',
+  `book_language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '书籍本身的语言',
+  `visibility` enum('private','public') NOT NULL DEFAULT 'private' COMMENT '可见性',
+  `description` text COMMENT '简介',
+  `uploader_id` int NOT NULL DEFAULT 0 COMMENT '首次上传者 id；0 表示非上传来源',
+  `uploaded_time` datetime DEFAULT NULL COMMENT '首次上传时间',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `owner_title` (`owner_id`, `normalized_title`),
+  KEY `idx_visibility_title` (`visibility`, `normalized_title`),
+  KEY `idx_owner` (`owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- book_version
+-- ---------------------------------------------------------------------------
+-- 一行 = 一本书的一个具体版本（一个具体的文件）。
+--
+-- **为什么要单独一张表**：同一本书可能有多个版本 ——
+-- 中译本、原版扫描件、不同出版社的排版版次。它们的页码、章节划分、
+-- 文件大小、校验和全都不同。笔记必须挂在版本上，因为「第 42 块对应
+-- 原文第 187 到 203 页」这种定位只在具体版本里才有意义。
+--
+-- `version_label` 是版本的可读标识，例如「中译本」「第 3 版」「英文原版」。
+-- `isbn` 来自书籍元数据；`page_count` 与 `file_sha256` 是本项目
+-- 在解析文件时自己算出来的，用来区分两个内容相同但文件名不同的副本。
+--
+-- `user_verified` 标记**用户是否确认过这个源可用**。检索到的源默认是 0 ——
+-- 系统找到不等于用户认可。用户点「✓ 确认」之后才置 1。下次检索同一本书时
+-- 优先复用 `user_verified = 1` 的版本，不再重新去找。
+--
+-- `owner_id` 与 `book.owner_id` 保持一致 —— 私有书的版本只对主人可见。
+-- `source_type` 记录这个文件怎么来的：
+--   uploaded   —— 用户上传
+--   downloaded —— 外网检索后下载
+--   public     —— 从公共库复用（文件本身在公共库，本行只是引用）
+
+CREATE TABLE IF NOT EXISTS `book_version` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `book_id` int NOT NULL COMMENT '所属书籍 id',
+  `owner_id` int NOT NULL DEFAULT 0 COMMENT '所有者 id；0 表示系统公共库',
+  `version_label` varchar(128) NOT NULL DEFAULT '' COMMENT '版本标识，如「中译本」「第 3 版」',
+  `source_type` enum('uploaded','downloaded','public') NOT NULL DEFAULT 'uploaded' COMMENT '文件来源',
+  `file_path` varchar(512) NOT NULL DEFAULT '' COMMENT '文件在磁盘上的路径',
+  `file_bytes` bigint NOT NULL DEFAULT 0 COMMENT '文件字节数',
+  `file_sha256` char(64) DEFAULT NULL COMMENT '文件校验和',
+  `file_format` varchar(16) NOT NULL DEFAULT '' COMMENT '文件格式：pdf / epub / txt / md',
+  `language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '这个版本的语言',
+  `isbn` varchar(32) DEFAULT NULL COMMENT 'ISBN',
+  `page_count` int NOT NULL DEFAULT 0 COMMENT '总页数；0 表示未知',
+  `source` varchar(64) NOT NULL DEFAULT '' COMMENT '来源站点',
+  `source_url` varchar(512) NOT NULL DEFAULT '' COMMENT '来源地址',
+  `license` varchar(64) NOT NULL DEFAULT '' COMMENT '许可协议',
+  `uploader_id` int NOT NULL DEFAULT 0 COMMENT '上传者 id；0 表示非上传来源',
+  `user_verified` tinyint(1) NOT NULL DEFAULT 0 COMMENT '用户是否确认过这个源可用',
+  `uploaded_time` datetime DEFAULT NULL COMMENT '上传时间',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_book` (`book_id`),
+  KEY `idx_owner` (`owner_id`),
+  KEY `idx_sha256` (`file_sha256`),
+  KEY `idx_lookup` (`owner_id`, `language`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- note
+-- ---------------------------------------------------------------------------
+-- 一行 = 某个版本的一种语言笔记。
+--
+-- **唯一键 `version_language` 就是「每个版本每种语言只有一份笔记」**。
+-- 换句话说：一个版本可以有多份笔记（不同语言），
+-- 一份笔记只属于一个版本、一种语言。
+--
+-- `status` 三态：
+--   none     —— 还没开始生成
+--   partial  —— 生成到一半中断了，可以续传
+--   complete —— 已完成，可直接复用
+--
+-- `contributor_id` 是生成这份笔记的人。它与 `book_version.uploader_id`
+-- 是两个人 —— 用户 A 上传了书，用户 B 在公共库生成了一份中文笔记，
+-- 那份笔记的贡献者是 B。
+--
+-- `prompt_version` 记录用的是哪版提示词。提示词升级后旧笔记要标记失效，
+-- 所以这个字段参与查询。
+
+CREATE TABLE IF NOT EXISTS `note` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `book_version_id` int NOT NULL COMMENT '所属版本 id',
+  `book_id` int NOT NULL COMMENT '冗余的书籍 id，便于按书查',
+  `language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '笔记输出的语言',
+  `status` enum('none','partial','complete') NOT NULL DEFAULT 'none' COMMENT '笔记完成度',
+  `file_path` varchar(512) DEFAULT NULL COMMENT '笔记 Markdown 的磁盘路径',
+  `file_bytes` bigint NOT NULL DEFAULT 0 COMMENT '笔记字节数',
+  `chunk_total` int NOT NULL DEFAULT 0 COMMENT '总块数',
+  `chunk_done` int NOT NULL DEFAULT 0 COMMENT '已完成块数',
+  `prompt_version` varchar(16) NOT NULL DEFAULT 'v3' COMMENT '生成用的提示词版本',
+  `contributor_id` int DEFAULT NULL COMMENT '笔记贡献者 id',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '笔记开始生成的时间',
+  `completed_time` datetime DEFAULT NULL COMMENT '笔记完成时间',
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `version_language` (`book_version_id`, `language`),
+  KEY `idx_book` (`book_id`),
+  KEY `idx_book_language` (`book_id`, `language`),
+  KEY `idx_status` (`status`),
+  KEY `idx_contributor` (`contributor_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

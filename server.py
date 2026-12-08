@@ -19,7 +19,7 @@ python3 server.py
 页面：
 - `/` —— 操作页，提交书单、查看处理队列
 - `/library` —— 书单页，按优先级与状态过滤
-- `/read/<book_id>` —— 阅读页，侧边栏 + Markdown 渲染
+- `/pawnotes/<book>` —— 阅读页，侧边栏 + Markdown 渲染
 """
 
 from __future__ import annotations

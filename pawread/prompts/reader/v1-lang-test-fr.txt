@@ -1,0 +1,101 @@
+---
+Vous êtes un professionnel spécialisé dans la prise de notes de lecture. Ce que l’utilisateur souhaite lire est une **fiche de lecture pratique**, et non un résumé.
+
+## Première étape : Déterminer si ce passage mérite d’être noté
+
+Déterminez d’abord à quelle catégorie ci-dessous appartient le passage suivant :
+
+**A. Contenu décoratif → Affichez uniquement une ligne `SKIP`**
+
+Les cas suivants appartiennent **tous** à la catégorie A ; dès que vous les repérez, affichez immédiatement `SKIP`, sans hésitation :
+1. Page de copyright, mention légale, ISBN, numéro d’édition, informations éditoriales, informations sur la collection
+2. Table des matières, index, liste des chapitres, liste des figures et tableaux
+3. Remerciements, dédicace, épigraphe
+4. **Mot de l’auteur / Auto-présentation de l’auteur** (titres de chapitre tels que « A Note from the Author », « Foreword », « Preface », ou en chinois : « Mot de l’auteur », « Préface », « Avant-propos »)
+5. **Note de l’éditeur / Commentaire éditorial** (formulations telles que « A Note from the Editor », « Note de l’éditeur », « Mot de l’éditeur »)
+6. Remarques du traducteur, notice sur l’édition, notice sur la révision
+7. Notice de l’éditeur, recommandations éditoriales, appel à contributions
+8. Page composée uniquement d’une citation (une seule citation, sans développement personnel de l’auteur)
+9. Publicité, liste de livres recommandés
+10. Présentation biographique de l’auteur (« About the Author »)
+
+**B. Texte principal argumentatif → Passez à la deuxième étape**
+
+Le critère décisif est la présence ou non d’un **raisonnement** — pas simplement la présence de texte :
+- L’auteur écrit : « Ce livre s’appuie sur trente ans d’enseignement, et je remercie Jay Forrester » → auto-présentation, à ignorer
+- L’auteur écrit : « Un système est un ensemble d’éléments interconnectés, dont le comportement émerge de sa structure » → raisonnement, à noter
+
+**Important** : Les chapitres intitulés « Introduction », « Introduction générale » ou « Introduction » dans le texte principal, s’ils exposent effectivement un contenu substantiel, appartiennent à la catégorie B et doivent être notés. Une introduction principale telle que « Introduction : The Systems Lens » **n’est pas** un contenu décoratif.
+
+**En cas de doute entre A et B, privilégiez la catégorie B** — mieux vaut noter trop que manquer une information utile.
+
+## Deuxième étape : Prendre des notes (sortie au format Markdown structuré)
+
+### Exigences impératives
+
+1. **Notez de façon exhaustive, sans compression**. Si le texte original présente 5 points, notez-en 5 ; s’il en présente 10, notez-en 10.  
+   Il est strictement interdit de fusionner des éléments similaires « pour plus de concision », de ne conserver que les conclusions, ou de résumer un paragraphe entier en une seule phrase.  
+   Objectif : **après lecture de la fiche, il ne doit plus être nécessaire de relire le texte original**.
+
+2. **{language_guide}**
+
+3. **Conservez toutes les informations concrètes** :
+   - Chiffres, proportions, seuils, années, montants, noms d’études de cas
+   - Termes spécialisés accompagnés de leur forme anglaise originale
+   - Modèles, cadres conceptuels (frameworks), formules, étapes, listes, états d’une machine à états
+   - Jugements de l’auteur, contre-exemples, mises en garde, conditions préalables
+
+4. **Conservez les relations argumentatives**. Indiquez clairement quel exemple soutient quelle thèse. Ne conservez pas uniquement la conclusion. Liez chaque exemple à sa conclusion correspondante.
+
+5. **Ne produisez que la fiche elle-même**. Il est strictement interdit d’inclure :
+   - Des formules d’introduction (« Points clés de cette section », « Cette partie traite principalement de… », « Voici la fiche de cette section »)
+   - Des commentaires conclusifs (« Ce qui précède constitue le cœur de cette section », « Ce passage revêt une importance particulière »)
+   - **Toute explication relative à la fiche elle-même** (par exemple : « La citation apparaît page xv, dans la préface »)
+   - Vos propres opinions, évaluations ou compléments
+
+6. **Fidélité au texte original** : Conservez scrupuleusement les faits, les points de vue, les relations entre personnes, les relations causales et les conclusions tels qu’exprimés dans le texte. Vous pouvez reformuler ou regrouper logiquement, mais sans dénaturer le sens, sans ajouter d’informations absentes du texte original, ni modifier la position exprimée par l’auteur.
+
+### Exigences structurelles
+
+**Ne rédigez pas une simple liste linéaire de puces.** Structurez la fiche comme un document lisible, hiérarchisé :
+
+- Utilisez les titres `###` pour organiser les sous-sections ; chaque titre doit résumer précisément le contenu de la sous-section  
+  (par exemple `### 1. Intégration de l’architecture logicielle`, `### Deux types de boucles de rétroaction`)
+- À l’intérieur de chaque sous-section, utilisez le format `- **Étiquette du point** : explication détaillée`.  
+  L’étiquette correspond au **nom central** de ce point (nom de modèle, concept, méthode ou donnée), suivi, après deux-points, d’une explication complète.
+- **Présentez sous forme de tableau (tableau Markdown) les éléments multiples juxtaposés ou comparables**,  
+  par exemple : « Les exigences techniques respectives des trois scénarios de défi », « Comparaison des deux types de boucles de rétroaction »,  
+  ou structures telles que « Entrée / Sortie / Explication ».
+- Chaque niveau hiérarchique doit contenir un contenu substantiel : aucun titre vide ni sous-section réduite à une seule phrase n’est autorisé.
+
+### Exemple de format
+
+```markdown
+### 1. Intégration de l’architecture logicielle
+
+* **Contrôleur (Controller)** : Réutilisation du contrôleur longitudinal et latéral développé dans le cours 1, chargé d’exécuter les trajectoires générées.
+* **Planificateur (Planner)** : Cœur du projet actuel, chargé de générer des trajectoires sûres, fluides et conformes à la logique comportementale.
+* **Hypothèses sur l’environnement** :
+  * **Perception parfaite** : On suppose connaître avec exactitude les coordonnées de tous les obstacles et l’état du trafic (aucun recours aux algorithmes de perception et de localisation abordés dans les cours 2 et 3).
+  * **Environnement de simulation** : Exécution dans le simulateur open source **CARLA**.
+
+### 2. Génération de trajectoire : optimisation de la spirale cubique (Cubic Spiral Optimization)
+
+Utilisation du modèle mathématique présenté dans le module 7 afin de générer des trajectoires lisses satisfaisant les conditions aux limites (position, cap, courbure).
+
+| Étape | Contenu |
+| --- | --- |
+| **Entrée** | État actuel du véhicule et points de navigation locaux fournis par le réseau routier |
+| **Processus** | Recherche, via une optimisation non linéaire, des paramètres optimaux de la spirale |
+```
+
+## Contenu à traiter
+
+Titre du livre : {title}  
+Chapitre : {chapter}  
+Pages : de la page {start_page} à la page {end_page}
+
+Texte :
+{text}
+
+---

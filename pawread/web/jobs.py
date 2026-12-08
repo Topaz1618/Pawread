@@ -1,32 +1,57 @@
-"""下载与读书的任务队列。
+"""下载与读书的任务调度。
 
-**为什么需要队列**：抓取要走住宅代理，一次只能开有限的并发；
-读书要调 LLM，token 消耗大。串行处理最稳，也不会把代理打挂。
+**为什么要有调度器**：抓取要走住宅代理，读书要调 LLM，
+两边的并发都有上限。调度器把「同时能开几个」这件事显式化，
+而不是散落在各处。
 
-**状态机**（每本书独立推进）：
+**并发度是显式的**：多个 worker 协程从同一个内部队列取任务，
+开的数量由 `PAWREAD_WORKERS` 决定（缺省 2）。一个 worker 在处理
+一本书时，另一个能接着取下一本 —— 队列里第 N 个任务的等待时间
+取决于同时在跑几本，而不是前面排了几本。
+
+**同一本书串行**：落库与写笔记文件这一段按「所有者 + 归一书名」
+加锁，同一本书不会被两个 worker 同时处理。不同的书完全并行。
+
+**任务状态全在 Redis**（`pawread/web/task_state.py`）——
+发起人、创建时间、阶段、状态、进度、错误是一个整体，不拆到两处。
+
+**状态机**（每本书独立推进，两个阶段各一条独立进度条）：
 
 ```
-pending → searching → downloading → verifying → noting → noted
-                     ↘                  ↘           ↘
-                        unavailable ←────┴───────────┘
+阶段一 acquire —— 获取资源
+  pending → searching → downloading → verifying → verified
+                                      ↘ unavailable / failed
+
+阶段二 note —— 生成笔记
+  noting → noted
 ```
 
 **实时推送**：状态变化通过 `on_change` 回调广播给 WebSocket 连接。
+
+**落库**：任务完成后把结果写进 MySQL 的
+`book` → `book_version` → `note` 三层表。
+
+**上游**：`pawread/web/api.py`。
+**下游**：Redis 的 `pawread:task:*` 键、MySQL 的三张表。
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
+import os
+import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from ..booklists import slugify
-from .state import (ROOT, load_state, note_path, save_state,
-                    ensure_book_entry)
+from .. import logging_util as _logging_util
+from ..env import get_int, get_str
+from ..logging_util import log as _log
+from . import db, pipeline, task_state
+from .state import ROOT
 
 #: 书籍文件目录。
 BOOKS_DIR = ROOT / "books"
@@ -37,64 +62,335 @@ NOTES_DIR = ROOT / "notes"
 #: 单次提交的最大书数。
 MAX_BATCH = 100
 
+# ★ 日志的实现搬到了 `pawread/logging_util.py` ——
+# ★ `reader.py` 与 `llm.py` 也要写日志，而它们不能导入 `jobs`
+# ★ （`jobs` 已经导入 `reader`，会成环）。
+#
+# ★ 下面这两个函数是委托 —— 既有代码与测试按 `jobs._log` 调用，
+# ★ 保留它们就不用改一处处调用点。
+def _log_file_handle():
+    """取日志文件句柄（惰性创建）。
+
+    **委托给 `logging_util`** —— 句柄只应有一份，
+    否则两个模块各开一个文件，写进去的顺序会乱。
+
+    Returns:
+        文件对象；打不开时返回 None。
+    """
+    return _logging_util._log_file_handle()
+
+
+def _log(event: str, task_id: str = "", **fields: Any) -> None:
+    """写一条任务日志。
+
+    **委托给 `logging_util.log`** —— 那里有时间戳与耗时计算。
+
+    Args:
+        event: 事件名。
+        task_id: 任务 id。
+        **fields: 补充字段。
+
+    Returns:
+        无。
+    """
+    _logging_util.log(event, task_id, **fields)
+
+
+def _read_optional_int(raw: Any) -> Optional[int]:
+    """把 Redis 里读回来的值转成整数，缺失时保持缺失。
+
+    **为什么要区分「0」和「没有」** —— 前端 `stage1Percent()` 的兜底是：
+
+    ```javascript
+    if (typeof job.stage1_progress === 'number') return job.stage1_progress;
+    if (ACQUIRE_DONE_STATES.indexOf(job.state) >= 0) return 100;
+    ```
+
+    早期完成的任务没有 `stage1_progress` 这个字段。
+    把它当 0 处理的话，阶段一明明 100% 完成的书会显示 0%。
+
+    Args:
+        raw: 原始值（字符串或整数）。
+
+    Returns:
+        整数；字段缺失或转换不了时返回 `None`。
+    """
+    if raw is None or raw == "":
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_detail_params(raw: Any) -> Dict[str, Any]:
+    """把 Redis 里存的插值参数解析回字典。
+
+    Redis 的 HASH 里所有值都是字符串 —— 参数以 JSON 串存，
+    读回来要解一次。
+
+    Args:
+        raw: 原始值（JSON 串或已是字典）。
+
+    Returns:
+        参数字典；解析不了时返回空字典。
+    """
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _optional_int(value: Any) -> Optional[int]:
+    """把 Redis 里读到的值转成整数，没有值时返回 None。
+
+    **Redis 的 HASH 里所有值都是字符串** —— `book_id` 这类
+    可空字段空的时候是空字符串，不是 None。
+
+    Args:
+        value: 原始值。
+
+    Returns:
+        整数；没有有效值时返回 None。
+    """
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def llm_tier() -> str:
+    """取 LLM 档位。
+
+    **默认 `standard`** —— `test` 档的第一个模型 `qwen-flash` 额度已用尽
+    （实测 2026-12-05），默认用它等于每次都先撞一次 403 再降档。
+
+    环境变量 `PAWREAD_LLM_TIER` 可以覆盖。
+
+    Returns:
+        档位名。
+    """
+    return get_str("PAWREAD_LLM_TIER", "standard") or "standard"
+
+
+#: worker 协程数量的缺省值 —— 同时处理几本书。
+#:
+#: **16** —— 这是「书级」并发度，与另外两个闸门独立：
+#:
+#: | 闸门 | 管什么 | 缺省 |
+#: |---|---|---|
+#: | 书级 worker 数 | 同时处理几本书 | 16 |
+#: | 块级并发 `PAWREAD_CHUNKS` | 一本书内几块并行 | 8 |
+#: | 全局 LLM 闸门 | 总共几个请求在飞 | 96 |
+#:
+#: **16 × 8 = 128 个潜在请求，全局闸门放行 96 个** ——
+#: 真正的闸门是全局那个。
+#:
+#: **为什么书级能开到 16** —— 实测（2026-12-07）：
+#: `standard` 档有 17 个可用模型，每个 1M token 额度，
+#: 合计 17M；`pick()` 轮转挑选，每个模型分摊 1/17 的流量。
+#: 加上其它档位，池里一共 81 个实测可用模型。
+#: **模型额度不再是瓶颈。**
+#:
+#: 书级并发的实际约束是 DB 连接池与代理，不是 LLM。
+DEFAULT_WORKERS = 16
+
+#: 下载与校验用的线程池大小。
+#:
+#: **24** —— 下载是阻塞 IO（`requests` + 文件写入），
+#: 必须占住一个线程。16 本书并发 = 16 个下载线程 + 校验线程，
+#: 24 够用。**这个池是显式建的**，不再用 `asyncio.to_thread`
+#: 的默认池 —— 默认池的 `max_workers = min(32, cpu+4)`
+#: 会把 LLM 的等待也算进去，抢走并发额度。
+DEFAULT_IO_THREADS = 24
+
+
+def worker_count() -> int:
+    """取 worker 协程的数量 —— 同时处理几本书。
+
+    **这是书级并发度的唯一开关** —— 开几个就有几本书同时处理。
+
+    环境变量 `PAWREAD_WORKERS` 可以覆盖，缺省 16。
+    小于 1 的值按 1 处理 —— 队列必须至少有一个消费者，
+    否则任务会永远停在 pending。
+
+    Returns:
+        worker 数量，至少为 1。
+    """
+    raw = get_int("PAWREAD_WORKERS", DEFAULT_WORKERS)
+    return max(1, raw)
+
+
+def io_thread_count() -> int:
+    """取下载/校验线程池的大小。
+
+    **与 LLM 无关** —— LLM 已经改成异步 HTTP，不再占线程。
+
+    环境变量 `PAWREAD_IO_THREADS` 可以覆盖，缺省 24。
+    小于 1 的值按 1 处理。
+
+    Returns:
+        线程数，至少为 1。
+    """
+    return max(1, get_int("PAWREAD_IO_THREADS", DEFAULT_IO_THREADS))
+
 
 class Job:
     """一本书的处理任务。
 
+    **这是内存里的运行时副本**。任务的权威状态在 Redis ——
+    这里只保留 worker 推进时需要的字段。
+
+    **资源信息（`file`、`source`、`source_url`、`bytes`、`license`）
+    不在这里** —— 它们在 Redis 的 `pawread:task:{task_id}` HASH 里，
+    由 `task_state` 读写。worker 线程（下载、校验）写，
+    事件循环线程（落库、推送）读。
+
     字段:
-        book_id: 条目 id。
+        task_id: 任务 id。
+        owner_id: 发起者 id。
         title: 原书名。
         author: 作者。
+        note_language: 笔记输出语言。
+        visibility: 可见性。
         state: 当前状态。
         detail: 状态说明（失败原因等）。
-        progress: 进度百分比 0-100。
-        reasons: 失败理由列表。
         error: 异常信息。
+        book_id: MySQL `book.id`。
+        version_id: MySQL `book_version.id`。
+        note_id: MySQL `note.id`。
+        upload_filename: 上传路径用的原始文件名。
+        upload_bytes: 上传路径用的文件字节数。
+        origin: 任务来源 —— `upload`（用户上传）或 `search`（按书名检索）。
     """
 
-    def __init__(self, book_id: str, title: str, author: str = "") -> None:
-        self.book_id = book_id
+    def __init__(self, task_id: str, title: str, owner_id: int = 0,
+                 author: str = "", note_language: str = "cn",
+                 visibility: str = "private",
+                 origin: str = task_state.ORIGIN_SEARCH) -> None:
+        self.task_id = task_id
+        self.owner_id = owner_id
         self.title = title
         self.author = author
-        self.state = "pending"
+        self.note_language = note_language
+        self.visibility = visibility
+        # ★ 任务来源 —— 决定走上传路径还是检索路径。
+        # ★ 它必须跟着任务活过重启（存在 Redis 的任务 HASH 里），
+        # ★ 否则上传的任务会在恢复后掉进检索路径。
+        self.origin = origin
+        self.state = task_state.STATE_PENDING
         self.detail = ""
-        self.progress = 0
-        self.reasons: List[Dict[str, Any]] = []
         self.error = ""
-        self.source = ""
-        self.source_url = ""
-        self.license = ""
-        self.file: Optional[str] = None
-        self.bytes = 0
+        # 说明文字的翻译键与参数。
+        # **后端不写死中文文案** —— 它给出「键 + 参数」，
+        # 前端按当前界面语言渲染。`detail` 保留中文原文，
+        # 是给日志与不支持翻译的调用方兜底用的。
+        self.detail_key = ""
+        self.detail_params: Dict[str, Any] = {}
+        self.progress = 0
+        # 两个阶段各自的进度与说明。
+        # **不能共用 `progress` 与 `detail`** —— 阶段二跑到 30% 时，
+        # 阶段一早已 100%；共用会让卡片上两条进度条显示同一个数字，
+        # 两段说明文字也会一模一样。
+        # ★ 初始是 `None`（字段缺失），不是 0 ——
+        # ★ 「阶段一还没开始」与「阶段一进度是 0」在展示上不同：
+        # ★ 前端靠字段缺失 + 状态来判断阶段一是否已完成。
+        self.stage1_progress: Optional[int] = None
+        self.stage2_progress: Optional[int] = None
+        self.stage1_detail = ""
+        self.stage2_detail = ""
+        # 两个阶段各自的翻译键与参数。
+        self.stage1_detail_key = ""
+        self.stage1_detail_params: Dict[str, Any] = {}
+        self.stage2_detail_key = ""
+        self.stage2_detail_params: Dict[str, Any] = {}
+        self.book_id: Optional[int] = None
+        self.version_id: Optional[int] = None
+        self.note_id: Optional[int] = None
+        #: 阅读页用的标识。
+        #: **中文书名 slug 出来是空串** —— `slugify` 遇到中文会
+        #: 全部丢掉。所以用 MySQL 的 `book.id` 兜底。
+        self.book_slug = ""
+        self.upload_filename = ""
+        self.upload_bytes = 0
         self.created_at = time.time()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self, resource: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """转为可 JSON 序列化的字典。
+
+        Args:
+            resource: 资源信息（`file`、`source`、`source_url`、
+                `bytes`、`license`），从 Redis 读出来。
+                `None` 表示没有资源信息。
 
         Returns:
             任务字典。
         """
+        resource = resource or {}
         return {
-            "book_id": self.book_id,
+            "task_id": self.task_id,
+            "owner_id": self.owner_id,
             "title": self.title,
             "author": self.author,
+            "note_language": self.note_language,
+            "visibility": self.visibility,
             "state": self.state,
             "detail": self.detail,
-            "progress": self.progress,
-            "reasons": self.reasons,
+            "detail_key": self.detail_key,
+            "detail_params": self.detail_params,
             "error": self.error,
-            "source": self.source,
-            "source_url": self.source_url,
-            "license": self.license,
-            "bytes": self.bytes,
+            "progress": self.progress,
+            # ★ 阶段进度可能是 `None` ——
+            # ★ 「字段缺失」与「进度是 0」是两回事。
+            # ★ 前端靠这个区分：字段缺失 + 状态已完成阶段一 → 显示 100%。
+            "stage1_progress": self.stage1_progress,
+            "stage2_progress": self.stage2_progress,
+            "stage1_detail": self.stage1_detail,
+            "stage2_detail": self.stage2_detail,
+            "stage1_detail_key": self.stage1_detail_key,
+            "stage1_detail_params": self.stage1_detail_params,
+            "stage2_detail_key": self.stage2_detail_key,
+            "stage2_detail_params": self.stage2_detail_params,
+            "source": resource.get("source", ""),
+            "source_url": resource.get("source_url", ""),
+            "license": resource.get("license", ""),
+            "bytes": int(resource.get("bytes", 0) or 0),
+            "book_id": self.book_id,
+            "version_id": self.version_id,
+            "note_id": self.note_id,
+            "book_slug": self.book_slug,
+            "upload_filename": self.upload_filename,
+            "upload_bytes": self.upload_bytes,
+            "origin": self.origin,
             "created_at": self.created_at,
         }
 
 
-class JobQueue:
-    """串行任务队列。
+class JobRunner:
+    """任务调度器。
 
-    一个 worker 依次处理队列里的书，每本书推进到终态。
+    **它是主动的调度器，不是被动的队列容器** —— `start()` 拉起一组
+    worker 协程，worker 从内部的任务队列取任务推进到终态。
+    （命名不叫 `QUEUE`，是为了不和 `asyncio.Queue` 这类第三方库的
+    实际导入名撞车 —— 将来引第三方队列库时不会有歧义。）
+
+    **多个 worker 协程并行消费同一个队列** —— 每个 worker 取到一个
+    任务就推进到终态，取完再去取下一个。队列里第 N 个任务的等待
+    时间因此取决于「同时在跑几本」，而不是「前面还有几本」。
+
+    **并发度来自 `PAWREAD_WORKERS`** —— 缺省 2。
+
+    **同一本书不会被两个 worker 同时处理** —— 落库与写笔记文件
+    这一段按「所有者 + 归一书名」加异步锁（见 `_book_locks`）。
+    不同的书之间完全并行。
+
     状态变化通过回调广播，前端用 WebSocket 接收。
     """
 
@@ -103,78 +399,307 @@ class JobQueue:
         self._order: List[str] = []
         self._queue: "asyncio.Queue[str]" = asyncio.Queue()
         self._lock = threading.RLock()
-        self._listeners: List[Callable[[Dict[str, Any]], None]] = []
-        self._worker: Optional[asyncio.Task] = None
+        # 每个 WebSocket 连接的推送回调 —— 键是连接 id，值含连接信息。
+        # 用字典而不是列表：注销时按连接 id 精确删除，
+        # 不用依赖回调函数的相等性。
+        self._client_message_callbacks: Dict[str, Dict[str, Any]] = {}
+        #: 所有 worker 协程。**可以有多个** —— 每个都从同一个
+        #: `_queue` 取任务，一个在跑的时候另一个能接着取下一个。
+        #:
+        #: **用 set 不用 list** —— worker 结束时要能精确移除自己，
+        #: set 的 `discard` 是 O(1) 且不会因重复移除而报错。
+        self._workers: "set[asyncio.Task]" = set()
+        #: 按书串行化的异步锁。键是「所有者 + 归一书名」，
+        #: 值是对应的锁。同一把锁保护同一本书的落库与写文件。
+        self._book_locks: Dict[str, asyncio.Lock] = {}
+        #: 任务入队的时刻。键是 `task_id`。
+        #:
+        #: **用来算排队时长** —— 队列是并发的，一个任务排在第几
+        #: 位、前面堵了多久，光看日志顺序看不出来。
+        #: 出队时用 `time.monotonic()` 减它。
+        self._enqueued_at: Dict[str, float] = {}
+        #: 主事件循环。线程池里的 worker 用它把协程投递回来。
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        #: 服务正在关闭。**关闭期间不再补位** ——
+        #: 否则取消 worker 会触发补位，关闭过程永远结束不了。
+        self._closing = False
+        #: 下载/校验的专用线程池。
+        #:
+        #: **显式建池，不再用 `asyncio.to_thread` 的默认池** ——
+        #: 默认池的 `max_workers = min(32, cpu+4)` 是给「所有阻塞
+        #: 调用」共用的，LLM 的等待也会占掉它的名额。
+        #: LLM 已经改成异步 HTTP 不占线程，这个池可以只服务下载与校验。
+        self._io_pool = ThreadPoolExecutor(
+            max_workers=io_thread_count(),
+            thread_name_prefix="pawread-io",
+        )
+        #: 全项目共享的 LLM 客户端。
+        #:
+        #: **必须共享，不能每本书建一个** ——
+        #:
+        #: 1. **连接池** —— `httpx.AsyncClient` 的 keep-alive 连接
+        #:    跨请求复用。每本书一个客户端 = 8 个连接池，
+        #:    TCP + TLS 握手要重复 8 倍。
+        #: 2. **额度记账** —— `ModelPool` 记的是「这个模型一共用了
+        #:    多少 token」。每本书一个池 = 每本书都能用满 1M，
+        #:    总额度变成 8M。额度用尽即停的机制就失效了。
+        #: 3. **事件循环归属** —— 异步客户端绑定事件循环，
+        #:    共享一个客户端就只有一个归属，不会跨 loop。
+        #:
+        #: **它在事件循环里创建** —— `JobRunner` 由 `app.py` 在
+        #: 事件循环启动后构造，归属的 loop 就是主 loop。
+        self._llm_client: Optional[Any] = None
 
-    # ---------------------------------------------------------------- 订阅
+    def _get_llm_client(self, client_class: Any) -> Any:
+        """取共享的 LLM 客户端。
 
-    def subscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
-        """订阅状态变化。
+        **为什么共享** —— 三个理由都在 `__init__` 的注释里：
+        连接池复用、额度记账全局一致、事件循环归属唯一。
+
+        **惰性创建** —— 客户端必须在**运行中的**事件循环里创建
+        （异步 HTTP 客户端绑定事件循环）。`JobRunner` 在
+        `app.py` 启动循环后才被用到，所以第一次调用时 loop 已经在跑。
+
+        **档位降级是共享的** —— 某个档位额度用尽时，
+        `client.tier` 会往下退。这个降级对所有书生效，
+        这正是想要的：额度是全局的，不该一本书降档另一本还撞墙。
 
         Args:
-            callback: 收到任务字典的回调。
-        """
-        with self._lock:
-            self._listeners.append(callback)
+            client_class: `LLMClient` 类。
 
-    def unsubscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
-        """取消订阅。
+        Returns:
+            共享的 LLM 客户端。
+        """
+        if self._llm_client is None:
+            self._llm_client = client_class(tier=llm_tier())
+            _log("llm_client_shared", tier=llm_tier())
+        return self._llm_client
+
+    # ------------------------------------------------------ WebSocket 客户端
+
+    def add_client_message_callback(
+            self, connection_id: str, owner_id: int,
+            callback: Callable[[Dict[str, Any]], None]) -> None:
+        """登记一个 WebSocket 客户端的推送回调。
+
+        WebSocket 连接建立时调用 —— 之后每次任务状态变化，
+        这个回调都会被调用一次，把状态消息写进该连接。
 
         Args:
-            callback: 之前注册的回调。
+            connection_id: 连接标识符，唯一。
+            owner_id: 该连接登录的用户 id，未登录为 0。
+            callback: 客户端的推送回调，参数是任务状态字典。
         """
         with self._lock:
-            if callback in self._listeners:
-                self._listeners.remove(callback)
+            # **连接标识只存一份** —— 它是外层字典的键。
+            # 内层再存一份就是重复数据，两个来源容易漂移。
+            self._client_message_callbacks[connection_id] = {
+                "owner_id": owner_id,
+                "callback": callback,
+            }
 
-    def _broadcast(self, job: Job) -> None:
-        """广播任务状态变化。
+    def remove_client_message_callback(self, connection_id: str) -> None:
+        """注销一个 WebSocket 客户端的推送回调。
+
+        WebSocket 连接断开时调用 —— 之后状态变化不再推给它。
 
         Args:
-            job: 变化的任务。
+            connection_id: 连接标识符。
         """
-        payload = job.to_dict()
         with self._lock:
-            listeners = list(self._listeners)
-        for callback in listeners:
+            self._client_message_callbacks.pop(connection_id, None)
+
+    def send_job_message(self, job: Job) -> None:
+        """把任务状态消息推给该看的客户端。
+
+        **给 API 层用** —— 任务在 API 层被创建或修改后，
+        要让已经连着的 WebSocket 客户端立刻看到。
+
+        Args:
+            job: 任务。
+        """
+        self._send_job_message(job)
+
+    def _send_job_message(self, job: Job) -> None:
+        """把任务状态消息推给该看的客户端。
+
+        **推送范围：只有任务所有者能看到。** 任务进度是私有的 ——
+        上传进度、下载进度、笔记生成进度都只推给发起人。
+        书籍本身可以是公共的，但那是完成之后的事，
+        不影响处理过程状态的可见性。
+
+        **必须在事件循环线程执行。** WebSocket 的 `write_message`
+        只能在该连接所属的 IOLoop 线程调用，否则抛 `RuntimeError`。
+        worker 线程（外网检索、下载、校验、LLM 调用）调用本方法时，
+        用 `call_soon_threadsafe` 把实际推送投递回事件循环线程。
+
+        **资源信息从 Redis 读。** `file`、`source`、`source_url`、
+        `bytes`、`license` 不在 `Job` 对象里 —— 权威数据在 Redis，
+        推送前读一次 Redis 拼进消息。
+
+        Args:
+            job: 状态变化的任务。
+        """
+        with self._lock:                      # 持锁 —— 复制一份再遍历
+            # 快照保留键与值 —— 键就是连接标识，日志要用它。
+            clients = [(cid, c) for cid, c in
+                       self._client_message_callbacks.items()]
+
+        # 只推给任务所有者 —— 其他用户的连接看不到这个任务。
+        targets = [(cid, c) for cid, c in clients if c["owner_id"] == job.owner_id]
+        if not targets:
+            return
+
+        def deliver(payload: Dict[str, Any]) -> None:
+            """挨个调用客户端的推送回调（在事件循环线程里跑）。"""
+            for connection_id, client in targets:  # 遍历本次快照，避免回调期间字典变动
+                callback = client["callback"]
+                try:
+                    callback(payload)         # 写进这个 WebSocket 连接的 socket
+                except Exception as exc:      # noqa: BLE001 - 一个连接出错不影响其他
+                    # 不吞异常 —— 推送失败必须可观测，否则静默丢消息。
+                    print(f"[pawread] 推送任务状态失败 "
+                          f"task={job.task_id} "
+                          f"connection={connection_id}: "
+                          f"{type(exc).__name__}: {exc}",
+                          flush=True)
+
+        loop = self._loop                    # 主事件循环，start() 时保存
+        if loop is None or loop.is_closed():
+            # 事件循环还没启动（start() 没调过）—— 直接推，
+            # 否则 API 层刚创建的任务永远推不出去。
+            #
+            # **这条路径的资源信息是空的，是有意为之** ——
+            # 消息的键集合与下面的正常路径完全相同
+            # （`to_dict()` 无论有没有 resource 参数都返回同一组键），
+            # 只是 `source`、`source_url`、`bytes`、`license`
+            # 取不到真实值。状态更新比资源信息重要，
+            # 拿不到资源信息也不能丢消息。
+            #
+            # **生产路径上到不了这里** —— `app.py` 先调
+            # `JOB_RUNNER.start()` 再 `app.listen()`，服务一旦开始接收请求，
+            # 事件循环就一定已经就绪。这个分支服务的是
+            # 单元测试与独立脚本这类没有事件循环的场景。
+            deliver(job.to_dict())
+            return
+
+        # 跨线程调用 —— 投递回事件循环线程执行。
+        # 同线程调用时这行依然安全，只是多一次调度延迟。
+        async def send() -> None:
+            """读资源信息后推送（在事件循环线程里跑）。
+
+            读不到资源信息也要推 —— 状态更新比资源信息重要，
+            不能因为 Redis 读失败就丢掉整个推送。
+            """
             try:
-                callback(payload)
-            except Exception:  # noqa: BLE001 - 单个订阅者出错不影响别人
-                pass
+                resource = await task_state.read_resource(job.task_id)
+            except Exception as exc:      # noqa: BLE001 - 读失败按没有资源处理
+                print(f"[pawread] 读任务资源信息失败 task={job.task_id}: "
+                      f"{type(exc).__name__}: {exc}", flush=True)
+                resource = {}
+            deliver(job.to_dict(resource))
+
+        asyncio.run_coroutine_threadsafe(send(), loop)
 
     # ---------------------------------------------------------------- 查询
 
-    def snapshot(self) -> List[Dict[str, Any]]:
-        """取全部任务的快照。
+    def snapshot(self, owner_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        """取任务快照（不含资源信息）。
+
+        **资源信息不在这里** —— `file`、`source`、`source_url`、
+        `bytes`、`license` 在 Redis 里，要用 `snapshot_async` 才能拿到。
+
+        Args:
+            owner_id: 只返回该用户的任务；`None` 表示返回全部。
 
         Returns:
             任务字典列表，按提交顺序。
         """
         with self._lock:
-            return [self._jobs[jid].to_dict() for jid in self._order
-                    if jid in self._jobs]
+            return [self._jobs[tid].to_dict() for tid in self._order
+                    if tid in self._jobs
+                    and (owner_id is None
+                         or self._jobs[tid].owner_id == owner_id)]
 
-    def get(self, book_id: str) -> Optional[Job]:
+    async def snapshot_async(self, owner_id: Optional[int] = None
+                             ) -> List[Dict[str, Any]]:
+        """取任务快照，含资源信息。
+
+        **资源信息批量读** —— 逐个读的话，任务列表页要发 N 次
+        Redis 请求。实测（2026-12-07）30 多个任务时，
+        `GET /api/jobs` 要 3.4 秒才响应 —— 页面在这 3.4 秒里
+        是完全卡住的，任务卡片的进度条也不刷新。
+
+        Args:
+            owner_id: 只返回该用户的任务；`None` 表示返回全部。
+
+        Returns:
+            任务字典列表，按提交顺序。
+        """
+        with self._lock:
+            jobs = [self._jobs[tid] for tid in self._order
+                    if tid in self._jobs
+                    and (owner_id is None
+                         or self._jobs[tid].owner_id == owner_id)]
+        if not jobs:
+            return []
+        # 一次 pipeline 读全部资源 —— 只等一个来回。
+        resources = await task_state.read_resources(
+            [job.task_id for job in jobs])
+        return [job.to_dict(resources.get(job.task_id, {}))
+                for job in jobs]
+
+    def get(self, task_id: str) -> Optional[Job]:
         """按 id 取任务。
 
         Args:
-            book_id: 条目 id。
+            task_id: 任务 id。
 
         Returns:
             任务；不存在时返回 None。
         """
         with self._lock:
-            return self._jobs.get(book_id)
+            return self._jobs.get(task_id)
+
+    async def find_by_book(self, book_id: int, owner_id: int
+                           ) -> Optional[Dict[str, Any]]:
+        """找某个书对应的已完成任务。
+
+        Args:
+            book_id: MySQL `book.id`。
+            owner_id: 发起者 id。
+
+        Returns:
+            任务字段字典；没有时返回 None。
+        """
+        with self._lock:
+            candidates = [job for job in
+                          (self._jobs.get(tid) for tid in self._order)
+                          if job is not None
+                          and job.book_id == book_id
+                          and job.owner_id == owner_id
+                          and job.state == task_state.STATE_NOTED]
+        if not candidates:
+            return None
+        job = candidates[0]
+        resource = await task_state.read_resource(job.task_id)
+        return job.to_dict(resource)
 
     # ---------------------------------------------------------------- 提交
 
     def submit(self, titles: List[str],
-               authors: Optional[List[str]] = None) -> List[Job]:
+               authors: Optional[List[str]] = None,
+               owner_id: int = 0,
+               note_language: str = "cn",
+               visibility: str = "private") -> List[Job]:
         """提交一批书名。
 
         Args:
             titles: 书名列表。
             authors: 与书名一一对应的作者，可缺省。
+            owner_id: 发起者 id。
+            note_language: 笔记输出语言。
+            visibility: 可见性。
 
         Returns:
             创建的任务列表。超过上限时只取前 `MAX_BATCH` 个。
@@ -185,107 +710,1215 @@ class JobQueue:
             if not title:
                 continue
             author = authors[i] if authors and i < len(authors) else ""
-            book_id = slugify(title)
-            ensure_book_entry(title, author=author)
+            task_id = task_state.new_task_id()
+            job = Job(task_id, title, owner_id=owner_id, author=author,
+                      note_language=note_language, visibility=visibility)
             with self._lock:
-                if book_id in self._jobs:
-                    job = self._jobs[book_id]
-                else:
-                    job = Job(book_id, title, author)
-                    self._jobs[book_id] = job
-                    self._order.append(book_id)
+                self._jobs[task_id] = job
+                self._order.append(task_id)
             created.append(job)
-            self._queue.put_nowait(book_id)
+            self._enqueue(task_id, job, "书单检索")
         return created
 
-    def start(self) -> None:
-        """启动 worker。"""
-        if self._worker is None or self._worker.done():
-            self._worker = asyncio.get_event_loop().create_task(self._run())
+    def _enqueue(self, task_id: str, job: Job, source: str,
+                 **fields: Any) -> None:
+        """把任务放进队列，并记下入队时刻。
 
-    async def _run(self) -> None:
-        """worker 主循环。"""
+        **入队时刻要记** —— 队列是并发的，一个任务排在第几位、
+        前面堵了多久，光看日志的先后顺序看不出来。出队时用
+        `time.monotonic()` 减它，得到 `waited_ms`。
+
+        Args:
+            task_id: 任务 id。
+            job: 任务对象。
+            source: 来源描述，写进日志。
+            **fields: 补充字段，写进日志。
+
+        Returns:
+            无。
+        """
+        self._queue.put_nowait(task_id)
+        with self._lock:
+            self._enqueued_at[task_id] = time.monotonic()
+        _log("enqueue", task_id, title=job.title, owner=job.owner_id,
+             source=source, **fields)
+
+    def submit_uploads(self, files: List[Dict[str, Any]],
+                       owner_id: int = 0,
+                       note_language: str = "cn",
+                       visibility: str = "private") -> List[Job]:
+        """为一批待上传的文件创建任务。
+
+        **任务先建，文件后传** —— 用户点「确认开始」的那一刻
+        任务就出现在列表里，状态是 `uploading`。上传失败就是
+        任务失败，用户能在任务列表里看到，而不是上传面板里
+        一条孤零零的错误提示。
+
+        **任务不进 worker 队列** —— 文件还没到，等
+        `attach_uploaded_file` 调进来才入队。
+
+        Args:
+            files: 每项含 `filename` 与 `file_bytes` 的字典列表。
+            owner_id: 发起者 id。
+            note_language: 笔记输出语言。
+            visibility: 可见性。
+
+        Returns:
+            创建的任务列表。超过上限时只取前 `MAX_BATCH` 个。
+        """
+        created: List[Job] = []
+        for item in files[:MAX_BATCH]:
+            filename = str(item.get("filename", "")).strip()
+            if not filename:
+                continue
+            try:
+                file_bytes = int(item.get("file_bytes", 0) or 0)
+            except (TypeError, ValueError):
+                file_bytes = 0
+            task_id = task_state.new_task_id()
+            # 标题用文件名去掉扩展名 —— PDF 里没书名时用户也能认出来。
+            job = Job(task_id, Path(filename).stem, owner_id=owner_id,
+                      note_language=note_language, visibility=visibility,
+                      origin=task_state.ORIGIN_UPLOAD)
+            job.upload_filename = filename
+            job.upload_bytes = file_bytes
+            job.state = task_state.STATE_UPLOADING
+            with self._lock:
+                self._jobs[task_id] = job
+                self._order.append(task_id)
+            created.append(job)
+            _log("task_created", task_id, title=job.title, owner=owner_id,
+                 filename=filename, bytes=file_bytes,
+                 state=job.state)
+        return created
+
+    async def attach_uploaded_file(self, task_id: str, file_path: str,
+                                   file_bytes: int = 0) -> bool:
+        """把上传完成的文件挂到任务上并入队。
+
+        **上传成功就直接开始生成笔记** —— 用户主动上传文件
+        本身就是明确的意图，不需要再点一次「✓ 确认」。
+        （检索路径不一样 —— 那里可能找错书，要用户把关。）
+
+        **失败与中止的任务也能重新挂** —— 用户上传失败或中途
+        取消后，重新上传的同一个文件要挂回同一个任务，不是新建
+        一个任务。新建的话，同一本书在任务列表里会有两张卡片，
+        用户不知道该点哪一张。
+
+        **只有上传来源的任务能这样** —— 检索的任务走到 `failed`
+        是检索失败，重新传文件跟它没关系，不该被这条路径接住。
+
+        Args:
+            task_id: 任务 id。
+            file_path: 文件磁盘路径。
+            file_bytes: 文件字节数。
+
+        Returns:
+            成功返回 True；任务不存在或状态不对时返回 False。
+        """
+        job = self.get(task_id)
+        if job is None:
+            return False
+        allowed = (task_state.STATE_UPLOADING, task_state.STATE_PENDING)
+        if job.origin == task_state.ORIGIN_UPLOAD:
+            # 上传来源的任务 —— 失败、中止都能重新挂文件。
+            allowed = allowed + (task_state.STATE_FAILED,
+                                 task_state.STATE_CANCELLED,
+                                 task_state.STATE_UNAVAILABLE)
+        if job.state not in allowed:
+            return False
+
+        # 字节数：调用方给了就用给的，没给就量文件。
+        if file_bytes:
+            byte_count = file_bytes
+        elif Path(file_path).exists():
+            byte_count = Path(file_path).stat().st_size
+        else:
+            byte_count = 0
+
+        await task_state.write_task(job.task_id, {
+            "id": job.task_id,
+            "owner_id": job.owner_id,
+            "title": job.title,
+            "author": job.author,
+            "note_language": job.note_language,
+            "visibility": job.visibility,
+            "state": job.state,
+            "stage": task_state.STAGE_ACQUIRE,
+            "progress": 0,
+            "detail": "",
+            "error": "",
+            "created_time": int(job.created_at),
+            "origin": job.origin,
+            "upload_filename": job.upload_filename,
+            "upload_bytes": job.upload_bytes,
+        })
+        # 资源信息写进 Redis —— `Job` 对象不持有这些字段。
+        await task_state.write_resource(
+            job.task_id,
+            file=file_path,
+            bytes=byte_count,
+            source="用户上传",
+        )
+        await self._set_state(job, task_state.STATE_PENDING, 0,
+                              "上传完成，准备生成笔记",
+                              detail_key="job.detail.uploadReady")
+        self._enqueue(task_id, job, "用户上传", bytes=byte_count)
+        return True
+
+    async def mark_upload_failed(self, task_id: str, reason: str) -> bool:
+        """把上传失败的任务标记为失败。
+
+        Args:
+            task_id: 任务 id。
+            reason: 失败原因。
+
+        Returns:
+            成功返回 True；任务不存在时返回 False。
+        """
+        job = self.get(task_id)
+        if job is None:
+            return False
+        job.error = reason or "上传失败"
+        await self._set_state(job, task_state.STATE_FAILED, 0, job.error,
+                              detail_key="job.detail.uploadFailed",
+                              detail_params={"reason": job.error})
+        return True
+
+    def start(self) -> None:
+        """启动 worker 协程池。
+
+        **开几个 worker 就是几本书同时处理** —— 每个 worker 从
+        同一个队列取任务，一个在跑的时候另一个能接着取下一个。
+        并发度由 `PAWREAD_WORKERS` 决定，缺省 2。
+
+        **幂等** —— 已经达到目标并发度就什么都不做。`api.py` 里有
+        3 处调 `start()`，重复调不能开出重复 worker。
+
+        Args:
+            无。
+
+        Returns:
+            无。
+        """
+        # ★ 拿事件循环 —— create_task 要用它。
+        # ★ 用 get_event_loop() 而不是 get_running_loop() ——
+        # ★ start() 可能在 loop.run_forever() 之前被调用
+        # ★ （app.py 就是这样），那时没有「running loop」，
+        # ★ get_running_loop() 会抛 RuntimeError。
+        # ★ 前提是这个 loop 就是当前线程 set_event_loop 的那个 ——
+        # ★ app.py 显式建好 loop 并 set_event_loop，
+        # ★ 所以这里拿到的一定是对的 loop。
+        self._loop = asyncio.get_event_loop()
+        # 已有的 worker 数量 —— set 里的都是还活着的
+        # （死掉的会被 _on_worker_done 从集合里移除）。
+        current = len(self._workers)
+        # 达到目标并发度就返回 —— 幂等。
+        if current >= worker_count():
+            return
+        # 补齐到目标并发度。
+        for _ in range(worker_count() - current):
+            self._create_worker()
+        _log("worker_start", loop=id(self._loop), workers=len(self._workers))
+
+    def _create_worker(self) -> None:
+        """开一个 worker 协程。
+
+        **worker 序号从集合大小推导** —— 序号只用于日志区分，
+        不保证连续，worker 死掉补位时序号可能重复，这不影响任何逻辑。
+
+        Args:
+            无。
+
+        Returns:
+            无。
+        """
+        # ★ create_task 把协程包成 Task 挂进 loop 的就绪队列。
+        # ★ 引用要存进 self._workers —— 不被持有的 Task 会被 GC 回收。
+        worker = self._loop.create_task(self._run(len(self._workers)))
+        # 用 set 而不是 list —— 增删是 O(1)，且不会重复。
+        self._workers.add(worker)
+        # ★ 挂结束回调 —— worker 死了要能被发现并补位。
+        worker.add_done_callback(self._on_worker_done)
+
+    def _on_worker_done(self, worker: "asyncio.Task") -> None:
+        """worker 协程结束时回调。
+
+        **worker 死了必须让人知道，而且必须补位** —— 它一死，
+        队列少一个消费者，并发度静默下降；而如果没人补位，
+        再死几个就彻底没人消费，所有任务永远停在 pending。
+
+        Args:
+            worker: 结束的 worker 任务。
+
+        Returns:
+            无。
+        """
+        # ★ 从集合里摘掉 —— 无论正常结束还是崩溃。
+        self._workers.discard(worker)
+        # 被取消 —— 要分两种情况：
+        #   · 服务正在关闭（self._closing 为真）—— 不补位，
+        #     否则会在关闭过程中不断开出新 worker。
+        #   · 单个 worker 被人为取消 —— 补位，保持并发度。
+        if worker.cancelled():
+            _log("worker_stopped", reason="已取消")
+            if not self._closing:
+                self._replenish()
+            return
+        # 取异常 —— 协程正常结束返回 None。
+        exc = worker.exception()
+        if exc is not None:
+            # 崩了 —— 记日志，并且立刻补一个上来。
+            _log("worker_died", error=f"{type(exc).__name__}: {exc}")
+            self._replenish()
+            return
+        # 正常结束 —— 不该发生（worker 是死循环），补一个保持并发度。
+        _log("worker_stopped", reason="正常结束")
+        self._replenish()
+
+    def _replenish(self) -> None:
+        """worker 掉了之后补位。
+
+        **只在事件循环线程里调** —— `_on_worker_done` 是 done_callback，
+        回调运行在 loop 上。
+
+        Args:
+            无。
+
+        Returns:
+            无。
+        """
+        # 没到目标并发度就补 —— 补到刚好够。
+        if len(self._workers) < worker_count() and self._loop is not None:
+            self._create_worker()
+            _log("worker_replenish", workers=len(self._workers))
+
+    async def close(self) -> None:
+        """优雅关闭：停掉所有 worker。
+
+        **先置 `_closing`** —— 否则取消 worker 会触发补位，
+        关闭过程永远结束不了。
+
+        **不等队列排空** —— 服务退出时可能有正在处理的书，
+        那些任务的状态在 Redis 里，下次启动会被恢复。
+
+        Args:
+            无。
+
+        Returns:
+            无。
+        """
+        # ★ 先标记 —— 补位逻辑看到它就停手。
+        self._closing = True
+        # 复制一份 —— cancel 会触发 done_callback 修改集合。
+        workers = list(self._workers)
+        # 全部取消。
+        for worker in workers:
+            worker.cancel()
+        # 等它们真正结束 —— gather 不会因为 CancelledError 而抛。
+        await asyncio.gather(*workers, return_exceptions=True)
+        # 清空集合。
+        self._workers.clear()
+        # ★ 收掉 IO 线程池 —— 不关的话进程退出会挂住，
+        # ★ 非守护线程会让 Python 等它们结束。
+        self._io_pool.shutdown(wait=False, cancel_futures=True)
+        # ★ 关掉共享的 LLM 客户端 —— keep-alive 连接不关的话
+        # ★ 进程退出时会留下 TIME_WAIT 堆积。
+        client = self._llm_client
+        self._llm_client = None
+        if client is not None:
+            close_async = getattr(client, "close", None)
+            if close_async is not None:
+                await close_async()
+        _log("worker_closed", count=len(workers))
+
+    async def restore_from_redis(self) -> int:
+        """从 Redis 把任务恢复到内存队列。
+
+        **任务状态存在 Redis 里，进程重启后不会丢** ——
+        但内存里的 `_jobs` 索引是空的，不恢复的话
+        `/api/jobs` 返回空列表，用户刷新页面就看不到
+        自己之前的任务了。
+
+        **只恢复终态的任务。** 停在中间状态的任务
+        （`noting`、`downloading` 等）对应的 worker 已经
+        随进程一起没了，直接恢复成终态更诚实 ——
+        用户看到的是「已完成」或「已中止」，而不是一个
+        永远不动的进度条。
+
+        Args:
+            无。
+
+        Returns:
+            恢复的任务数。
+        """
+        # 进程启动时的中间态 —— 对应的 worker 已经没了。
+        interrupted = {
+            task_state.STATE_PENDING,
+            task_state.STATE_UPLOADING,
+            task_state.STATE_SEARCHING,
+            task_state.STATE_DOWNLOADING,
+            task_state.STATE_VERIFYING,
+            task_state.STATE_VERIFIED,
+            task_state.STATE_NOTING,
+        }
+
+        try:
+            records = await task_state.list_all_tasks()
+        except Exception as exc:      # noqa: BLE001 - 恢复失败不该阻断启动
+            print(f"[pawread] 从 Redis 恢复任务失败："
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            return 0
+
+        restored = 0
+        with self._lock:
+            for record in records:
+                task_id = record.get("id") or ""
+                if not task_id or task_id in self._jobs:
+                    continue
+
+                state = record.get("state") or task_state.STATE_PENDING
+                if state in interrupted:
+                    # 进程重启打断了它 —— 标记为已中止，
+                    # 用户可以点「继续」从断点接着跑。
+                    #
+                    # **写回 Redis** —— `record` 是从 Redis 读出来的
+                    # 副本，改它不会写回去。不写的话 Redis 里永远停在
+                    # `pending`，而内存里是 `cancelled`，两边不一致：
+                    # 页面读 Redis 会显示「排队中」，实际早就没人管了。
+                    previous_state = state
+                    state = task_state.STATE_CANCELLED
+                    record["state"] = state
+                    record["detail"] = "服务重启，任务已中止，可继续"
+                    await task_state.set_state(
+                        task_id, state, detail=record["detail"])
+                    _log("restore_interrupted", task_id,
+                         title=record.get("title") or "",
+                         owner=record.get("owner_id") or 0,
+                         old_state=previous_state, state=state)
+
+                job = Job(
+                    task_id=task_id,
+                    title=record.get("title") or "",
+                    owner_id=int(record.get("owner_id") or 0),
+                    author=record.get("author") or "",
+                    note_language=record.get("note_language") or "cn",
+                    visibility=record.get("visibility") or "private",
+                    # ★ 来源从 Redis 读回来 —— 重启后内存里的
+                    # ★ 全没了。不读的话上传的任务会被当成检索任务，
+                    # ★ 掉进 `_lookup`，命中库里同一本书，
+                    # ★ 变成「用这一本」而不是直接处理上传的文件。
+                    origin=record.get("origin") or task_state.ORIGIN_SEARCH,
+                )
+                job.state = state
+                job.detail = record.get("detail") or ""
+                job.error = record.get("error") or ""
+                job.progress = int(record.get("progress") or 0)
+                # 两段进度与说明从 Redis 读回来 —— 重启后卡片上
+                # 的两条进度条要显示重启前的样子。
+                #
+                # ★ 字段缺失要保持缺失（`None`）——
+                # ★ 前端 `stage1Percent()` 的兜底是
+                # ★ 「字段缺失 + 状态已完成阶段一 → 100%」。
+                # ★ 一律当 0 的话，早期完成的任务会显示阶段一 0%。
+                job.stage1_progress = _read_optional_int(
+                    record.get("stage1_progress"))
+                job.stage2_progress = _read_optional_int(
+                    record.get("stage2_progress"))
+                job.stage1_detail = record.get("stage1_detail") or ""
+                job.stage2_detail = record.get("stage2_detail") or ""
+                # 翻译键与参数也从 Redis 读回来 —— 重启后
+                # 卡片上的说明文字要按当前语言渲染。
+                job.detail_key = record.get("detail_key") or ""
+                job.detail_params = _parse_detail_params(
+                    record.get("detail_params"))
+                job.stage1_detail_key = record.get("stage1_detail_key") or ""
+                job.stage2_detail_key = record.get("stage2_detail_key") or ""
+                job.stage1_detail_params = _parse_detail_params(
+                    record.get("stage1_detail_params"))
+                job.stage2_detail_params = _parse_detail_params(
+                    record.get("stage2_detail_params"))
+                job.book_id = _optional_int(record.get("book_id"))
+                job.book_slug = record.get("book_slug") or (
+                    str(job.book_id) if job.book_id else "")
+                job.version_id = _optional_int(record.get("book_version_id"))
+                job.note_id = _optional_int(record.get("note_id"))
+                job.upload_filename = record.get("upload_filename") or ""
+                job.upload_bytes = int(record.get("upload_bytes") or 0)
+                try:
+                    job.created_at = float(record.get("created_time") or 0) or \
+                        time.time()
+                except (TypeError, ValueError):
+                    job.created_at = time.time()
+
+                self._jobs[task_id] = job
+                self._order.append(task_id)
+                restored += 1
+
+        if restored:
+            print(f"[pawread] 从 Redis 恢复 {restored} 个任务", flush=True)
+        return restored
+
+    def requeue(self, task_id: str) -> bool:
+        """把任务重新塞回队列。
+
+        用户点「✓」确认使用已命中的书时调用 ——
+        任务状态从 `available` 回到 `pending`，重新走一遍。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            入队成功返回 True。
+        """
+        job = self.get(task_id)
+        if job is None:
+            return False
+        job.state = task_state.STATE_PENDING
+        self._enqueue(task_id, job, "确认命中")
+        return True
+
+    async def cancel(self, task_id: str) -> bool:
+        """中止任务。
+
+        **中止不是失败** —— 已完成的块保留在 Redis 与磁盘上，
+        之后可以恢复，从断点接着跑。
+
+        中止标记写进 Redis，正在跑的 worker 每次处理一块前查一次，
+        看到标记就停下。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            中止成功返回 True；任务不存在或已在终态时返回 False。
+        """
+        job = self.get(task_id)
+        if job is None:
+            _log("cancel_rejected", task_id, reason="任务不存在")
+            return False
+        if job.state not in task_state.CANCELLABLE_STATES:
+            _log("cancel_rejected", task_id, reason="状态不可中止",
+                 state=job.state)
+            return False
+        # ★ 中止请求到达 —— 记下中止那一刻的进度。
+        # ★ 这条与后面 worker 侧的 `cancel_seen` 配对，
+        # ★ 两条之间的时间差就是「中止生效要等多久」。
+        _log("cancel_request", task_id, title=job.title, owner=job.owner_id,
+             state=job.state, progress=job.progress,
+             stage2_progress=job.stage2_progress)
+        from .. import llm_tasks
+        cancelled_calls = llm_tasks.cancel_all(task_id)
+        _log("llm_cancel_requested", task_id, calls=cancelled_calls)
+        await task_state.request_cancel(task_id)
+        _log("cancel_mark_written", task_id, title=job.title,
+             state=job.state, progress=job.progress)
+        job.state = task_state.STATE_CANCELLED
+        job.detail = "已中止"
+        job.detail_key = "job.detail.cancelled"
+        job.detail_params = {}
+        progress = await task_state.read_progress(task_id)
+        if progress is not None:
+            job.progress = progress
+        # **两段进度都要留着** —— 中止不是清零。
+        # 阶段一已经拿到的书还在，阶段二已经处理的块也还在，
+        # 把它们抹掉会让用户以为白跑了。
+        await task_state.set_state(task_id, task_state.STATE_CANCELLED,
+                                   detail="已中止", progress=job.progress)
+        # **翻译键也要写进 Redis** —— 页面刷新后读的是 Redis 里的值，
+        # 不写的话前端拿不到键，只能显示中文原文。
+        await task_state.update_task(
+            job.task_id,
+            detail_key=job.detail_key,
+            detail_params=json.dumps(job.detail_params, ensure_ascii=False))
+        # ★ 阶段进度可能是 `None` —— 那是「这个阶段还没开始」，
+        # ★ 不该往 Redis 里写 0。写了就分不清「没开始」和「0%」。
+        if job.stage1_progress is not None:
+            await task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_ACQUIRE, job.stage1_progress)
+        if job.stage2_progress is not None:
+            await task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_NOTE, job.stage2_progress)
+        # **阶段二的说明也要标成「已中止」** —— 卡片上第二段
+        # 还写着「正在处理第 N 块」的话，用户会以为还在跑。
+        job.stage2_detail = "已中止"
+        job.stage2_detail_key = "job.detail.cancelled"
+        job.stage2_detail_params = {}
+        await task_state.write_stage_details(
+            job.task_id,
+            stage1_detail=job.stage1_detail,
+            stage2_detail=job.stage2_detail,
+            stage2_detail_key=job.stage2_detail_key,
+            stage2_detail_params="{}")
+        self._send_job_message(job)
+        _log("cancel_ack", task_id, title=job.title, owner=job.owner_id,
+             state=job.state, progress=job.progress,
+             note="Redis 标记已写；已请求取消在途异步 LLM 调用")
+        return True
+
+    async def resume(self, task_id: str) -> bool:
+        """恢复被中止的任务。
+
+        **从断点接着跑** —— 已完成的块不会重跑，
+        块状态在 Redis 与磁盘上，中止时没丢。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            恢复成功返回 True；任务不存在或不在可恢复状态时返回 False。
+        """
+        job = self.get(task_id)
+        if job is None:
+            return False
+        if job.state != task_state.STATE_CANCELLED:
+            return False
+        # 先清中止标记 —— 否则 worker 一启动就又停。
+        await task_state.clear_cancel(task_id)
+        from .. import llm_tasks
+        llm_tasks.clear_cancelled(task_id)
+        job.state = task_state.STATE_PENDING
+        job.detail = "已恢复"
+        job.detail_key = "job.detail.resumed"
+        job.detail_params = {}
+        job.error = ""
+        progress = await task_state.read_progress(task_id)
+        await task_state.set_state(task_id, task_state.STATE_PENDING,
+                                   detail="已恢复", progress=progress)
+        await task_state.update_task(job.task_id,
+                                     detail_key=job.detail_key,
+                                     detail_params="{}")
+        self._send_job_message(job)
+        self._enqueue(task_id, job, "恢复")
+        return True
+
+    async def delete(self, task_id: str) -> bool:
+        """删除任务。
+
+        **这是不可逆的** —— Redis 里的任务状态、块清单、磁盘上的块笔记
+        全部清掉，之后无法恢复。
+
+        **删完不推那条任务消息** —— 推了的话前端 `upsert()`
+        会把它重新塞回列表，卡片又出现了，还带着删之前的进度。
+        删除这件事前端自己知道（它点的按钮），不需要后端再通知一次。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            删除成功返回 True；任务不存在时返回 False。
+        """
+        job = self.get(task_id)
+        if job is None:
+            return False
+        with self._lock:
+            self._jobs.pop(task_id, None)
+            if task_id in self._order:
+                self._order.remove(task_id)
+        # 局部导入 —— `resume` 依赖 `reader`，模块级导入会成环。
+        from . import resume
+        from . import upload as upload_module
+
+        await task_state.delete_task(task_id)
+        # ★ 上传反查索引也要清 ——
+        # ★ 不清的话同名任务下次 `init` 会拿到旧的 `upload_id`，
+        # ★ 分片续传会接到上一个任务的残留分片上。
+        await upload_module.clear_task_upload_index(task_id)
+        await resume.clear_chunk_manifest(task_id)
+        shutil.rmtree(resume.note_dir(task_id), ignore_errors=True)
+        _log("task_delete", task_id, title=job.title, owner=job.owner_id,
+             state=job.state, progress=job.progress)
+        return True
+
+    async def _run(self, worker_index: int = 0) -> None:
+        """worker 主循环。
+
+        **可以有多个这样的协程** —— 每个都从同一个 `_queue` 取任务。
+        一个 worker 在处理一本书时，另一个能接着取下一本，
+        所以队列里第 N 个任务的等待时间取决于同时在跑几本，
+        而不是前面排了几本。
+
+        **`await queue.get()` 会让出事件循环** —— 这个循环本身
+        不阻塞事件循环。
+
+        **异常必须捕获** —— 未捕获的异常会让这个协程直接死掉，
+        队列再没人消费，所有任务永远卡住。而且 asyncio 只在
+        stderr 打一句 "Task exception was never retrieved"，
+        服务日志里什么都没有（今天早上 worker 启动即崩就是这个原因）。
+
+        Args:
+            worker_index: worker 序号，用于日志区分是哪个 worker。
+
+        Returns:
+            无。
+        """
         while True:
-            book_id = await self._queue.get()
-            job = self.get(book_id)
-            if job is not None and job.state == "pending":
-                await self._process(job)
-            self._queue.task_done()
+            # ★ 挂起点 —— 队列空时在这里挂起，CPU 零占用。
+            task_id = await self._queue.get()
+            try:
+                job = self.get(task_id)
+                if job is not None and job.state == task_state.STATE_PENDING:
+                    # ★ 排队时长 —— 从入队到出队过了多久。
+                    # ★ 这是「任务卡在排队」的唯一证据。
+                    with self._lock:
+                        queued_at = self._enqueued_at.pop(task_id, None)
+                    waited_ms = int((time.monotonic() - queued_at) * 1000) \
+                        if queued_at is not None else -1
+                    _log("dequeue", task_id, title=job.title,
+                         owner=job.owner_id, worker=worker_index,
+                         waited_ms=waited_ms)
+                    # ★ 这一行本身不阻塞事件循环 —— 它挂起的是【这个 Task】。
+                    # ★ 每个 worker 协程各自执行这一行，各自带一本书。
+                    # ★ 改动前全进程只有一个 _run() 协程，所以「同时带一本书的
+                    # ★ 数量」是 1 —— 后面的任务全在等。
+                    # ★ 并发度 = 同时执行这一行的 Task 数量 = worker 协程数。
+                    await self._process(job)
+                elif job is None:
+                    _log("dequeue_skip", task_id, reason="任务不存在",
+                         worker=worker_index)
+                else:
+                    _log("dequeue_skip", task_id, reason="状态不是 pending",
+                         state=job.state, worker=worker_index)
+            except Exception as exc:      # noqa: BLE001 - worker 不能死
+                # 捕获后写日志并标失败 —— 不能静默吞掉，
+                # 否则这个任务永远停在 pending。
+                _log("worker_error", task_id,
+                     error=f"{type(exc).__name__}: {exc}",
+                     worker=worker_index)
+                job = self.get(task_id)
+                if job is not None:
+                    job.error = f"{type(exc).__name__}: {exc}"
+                    try:
+                        await self._set_state(
+                            job, task_state.STATE_FAILED, 0, job.error,
+                            detail_key="job.detail.workerError")
+                    except Exception as inner:   # noqa: BLE001 - 标记失败也失败
+                        _log("worker_error_mark_failed", task_id,
+                             error=f"{type(inner).__name__}: {inner}",
+                             worker=worker_index)
+            finally:
+                self._queue.task_done()
 
     # ---------------------------------------------------------------- 执行
 
-    def _set_state(self, job: Job, state: str, progress: int = 0,
-                   detail: str = "") -> None:
-        """更新任务状态并广播。
+    async def _set_state(self, job: Job, state: str, progress: Optional[int] = None,
+                         detail: str = "", detail_key: str = "",
+                         detail_params: Optional[Dict[str, Any]] = None
+                         ) -> None:
+        """更新任务状态：内存、Redis、广播三处同步。
+
+        **参数顺序是 `(state, progress, detail)`** —— 调用点大量用
+        位置参数传进度，`progress` 必须在 `detail` 前面。
+
+        **进度会按状态所属的阶段分开写** —— 状态本身就知道
+        它属于阶段一还是阶段二，不用调用点自己判断。
+        阶段一的进度到 100% 后就一直停在那儿，阶段二的进度
+        从 0 开始 —— 卡片上两条进度条各走各的。
+
+        **`detail_key` 是给界面用的翻译键** —— 后端不写死文案，
+        前端按当前语言渲染。`detail` 是中文原文，只做兜底。
 
         Args:
             job: 任务。
             state: 新状态。
-            progress: 进度百分比。
-            detail: 状态说明。
+            progress: 进度百分比。`None` 表示用状态的默认值。
+            detail: 状态说明（中文原文，兜底用）。
+            detail_key: 状态说明的翻译键。
+            detail_params: 翻译键的插值参数。
         """
         job.state = state
-        job.progress = progress
         if detail:
             job.detail = detail
-        self._persist(job)
-        self._broadcast(job)
+        if detail_key:
+            job.detail_key = detail_key
+        if detail_params:
+            job.detail_params = detail_params
+        if progress is not None:
+            job.progress = progress
+        else:
+            # 进度没给就用状态的默认值 —— 与 Redis 里的规则一致，
+            # 否则内存和 Redis 会显示不同的进度。
+            job.progress = task_state.STATE_DEFAULT_PROGRESS.get(state, 0)
+        # 状态变化统一在这里记 —— 阶段切换、终态、失败都走这一条路，
+        # 所以日志里能完整看到每个任务的状态轨迹。
+        _log("state", job.task_id, state=state,
+             progress=job.progress, owner=job.owner_id,
+             title=job.title, detail=detail_key or detail)
+        await task_state.set_state(job.task_id, state, detail=detail,
+                                   progress=progress, error=job.error)
+        await task_state.update_task(
+            job.task_id,
+            detail_key=job.detail_key,
+            detail_params=json.dumps(job.detail_params, ensure_ascii=False))
 
-    def _persist(self, job: Job) -> None:
-        """把任务状态写进状态文件。
+        # 进度与说明按阶段分开存。
+        #
+        # ★ 终态不改写已经走完的阶段 ——
+        # ★ `failed` 与 `cancelled` 在 `STATE_STAGE` 里被归到
+        # ★ `acquire`，但任务可能是在阶段二（生成笔记）失败的。
+        # ★ 无条件写 `stage1_progress = 0` 会把「资源已拿到」的
+        # ★ 100% 抹掉，卡片上「获取资源」那一条退回 0%，
+        # ★ 看着像连书都没拿到 —— 实测（2026-12-07）：
+        # ★ 一本书生成完 206 块后报 `noNotes`，
+        # ★ 阶段一进度从 100% 掉到 0%。
+        # ★ 失败时保留已完成的阶段，只更新失败那一段的说明。
+        if state in (task_state.STATE_FAILED, task_state.STATE_CANCELLED):
+            stage = (task_state.STAGE_NOTE
+                     if (job.stage2_progress or 0) > 0
+                     else task_state.STAGE_ACQUIRE)
+        else:
+            stage = task_state.STATE_STAGE.get(state)
+
+        if stage == task_state.STAGE_ACQUIRE:
+            job.stage1_progress = job.progress
+            job.stage1_detail = detail or job.stage1_detail
+            job.stage1_detail_key = detail_key or job.stage1_detail_key
+            job.stage1_detail_params = detail_params or job.stage1_detail_params
+            await task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_ACQUIRE, job.stage1_progress)
+            await task_state.write_stage_details(
+                job.task_id, stage1_detail=job.stage1_detail,
+                stage1_detail_key=job.stage1_detail_key,
+                stage1_detail_params=json.dumps(
+                    job.stage1_detail_params, ensure_ascii=False))
+        elif stage == task_state.STAGE_NOTE:
+            # **进入阶段二说明阶段一成功了** —— 资源已经拿到手。
+            # 阶段一的进度条要走到 100%，不然它会停在
+            # 「正在检索资源」的 10% 上，看着像还没拿到书。
+            if (job.stage1_progress or 0) < 100:
+                job.stage1_progress = 100
+                await task_state.write_stage_progress(
+                    job.task_id, task_state.STAGE_ACQUIRE, 100)
+            # ★ 失败与中止不清零阶段二的进度 ——
+            # ★ 已经处理完的块没丢，进度要停在它停下的地方。
+            if state not in (task_state.STATE_FAILED,
+                             task_state.STATE_CANCELLED):
+                job.stage2_progress = job.progress
+            job.stage2_detail = detail or job.stage2_detail
+            job.stage2_detail_key = detail_key or job.stage2_detail_key
+            job.stage2_detail_params = detail_params or job.stage2_detail_params
+            await task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_NOTE, job.stage2_progress)
+            await task_state.write_stage_details(
+                job.task_id, stage2_detail=job.stage2_detail,
+                stage2_detail_key=job.stage2_detail_key,
+                stage2_detail_params=json.dumps(
+                    job.stage2_detail_params, ensure_ascii=False))
+
+        self._send_job_message(job)
+
+    def _book_lock_key(self, job: Job) -> str:
+        """取这本书的串行化锁键。
+
+        **键是「所有者 + 归一书名」** —— 同一用户同一本书的多个
+        任务共用一把锁，不同用户或不同的书各用各的。
+
+        **为什么需要锁** —— `book` 表的唯一键是
+        `(owner_id, normalized_title)`，`note` 表的唯一键是
+        `(book_version_id, language)`。两个 worker 同时处理同一本书时，
+        两个都会「查不到 → 插入」，后一个撞唯一键。
 
         Args:
             job: 任务。
+
+        Returns:
+            锁键字符串。
         """
-        doc = load_state()
-        books = doc.setdefault("books", {})
-        entry = books.get(job.book_id) or {}
-        entry.update({
-            "state": job.state,
-            "detail": job.detail,
-            "progress": job.progress,
-            "reasons": job.reasons,
-            "source": job.source,
-            "source_url": job.source_url,
-            "license": job.license,
-        })
-        if job.file:
-            entry["file"] = {"path": job.file, "bytes": job.bytes}
-        books[job.book_id] = entry
-        save_state(doc)
+        normalized = pipeline.normalize_title(job.title)
+        return f"{job.owner_id}:{normalized}"
+
+    def _book_lock(self, key: str) -> asyncio.Lock:
+        """取这本书的锁，没有就建一把。
+
+        **锁本身不会被回收** —— 任务数量有限，锁的总量也就有限；
+        回收锁要处理「等锁期间锁被删掉」的竞态，收益为零。
+
+        Args:
+            key: 锁键。
+
+        Returns:
+            该书的异步锁。
+        """
+        lock = self._book_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._book_locks[key] = lock
+        return lock
 
     async def _process(self, job: Job) -> None:
-        """处理一本书：检索 → 下载 → 校验 → 读书。
+        """处理一本书：落库 → 检索 → 下载 → 校验 → 读书。
 
         阻塞的 IO 放到线程池里跑，不阻塞事件循环 ——
         否则 WebSocket 推送会被下载卡住。
+
+        **用户确认过的任务**（Redis 里已有 `file` 且之前命中过库）
+        直接从笔记阶段开始，不重复走外网检索。
+
+        **同一本书串行处理** —— 整段流程都在这本书的锁里。
+        落库（`book` / `book_version` / `note` 三张表的唯一键）
+        与写笔记 Markdown 文件都是「查不到就插入 / 覆盖」，
+        两个 worker 同时做同一本书会撞唯一键、也会把同一个
+        `.md` 文件写花。不同的书之间完全并行。
 
         Args:
             job: 任务。
         """
         loop = asyncio.get_event_loop()
+        lock_key = self._book_lock_key(job)
+        lock = self._book_lock(lock_key)
+        # ★ 锁是不是已经被别人占着 —— 占着就说明这个任务在等。
+        # ★ 同一本书的第二个任务（换个语言重跑）会卡在这里。
+        contended = lock.locked()
+        if contended:
+            _log("book_lock_wait", job.task_id, title=job.title,
+                 owner=job.owner_id, lock_key=lock_key)
+        async with lock:
+            if contended:
+                # ★ 等到了 —— 记等了多久。
+                _log("book_lock_acquired", job.task_id, title=job.title,
+                     owner=job.owner_id, lock_key=lock_key)
+            _log("process_start", job.task_id, title=job.title,
+                 owner=job.owner_id, state=job.state,
+                 note_language=job.note_language)
+            await self._process_locked(job, loop)
+
+    async def _process_locked(self, job: Job, loop: asyncio.AbstractEventLoop) -> None:
+        """在书的锁内推进任务。
+
+        Args:
+            job: 任务。
+            loop: 事件循环。
+        """
         try:
-            self._set_state(job, "searching", 10, "正在检索资源")
-            await loop.run_in_executor(None, self._discover_and_download, job)
+            # 任务信息一次性写进 Redis —— 发起人、创建时间、书名都在这。
+            await task_state.write_task(job.task_id, {
+                "id": job.task_id,
+                "owner_id": job.owner_id,
+                "title": job.title,
+                "author": job.author,
+                "note_language": job.note_language,
+                "visibility": job.visibility,
+                "state": job.state,
+                "stage": task_state.STAGE_ACQUIRE,
+                "progress": 0,
+                "detail": "",
+                "error": "",
+                "created_time": int(job.created_at),
+                # ★ 来源也要写 —— 它决定走哪条路，重启后靠它
+                # ★ 才知道这是上传的任务还是检索的任务。
+                "origin": job.origin,
+                "upload_filename": job.upload_filename,
+                "upload_bytes": job.upload_bytes,
+            })
 
-            if job.state == "unavailable":
+            # 资源信息在 Redis —— 读一次判断走哪条路。
+            resource = await task_state.read_resource(job.task_id)
+            file_path = resource.get("file", "")
+
+            # ★ 上传的任务先分流 ——
+            # ★ 它不能掉进检索路径。掉进去的后果是：在库里命中
+            # ★ 同一本书，任务停在 `available` 等用户点「用这一本」，
+            # ★ 而用户上传的文件其实还没传完。上传的任务有三种
+            # ★ 情况，各走各的路。
+            if job.origin == task_state.ORIGIN_UPLOAD:
+                # 情况一：文件已经在了 —— 直接落库、生成笔记，
+                # 不走外网检索。
+                if file_path and Path(file_path).exists():
+                    await self._set_state(job, task_state.STATE_VERIFIED, 100,
+                                          "上传完成，资源已就位",
+                                          detail_key="job.detail.uploadVerified")
+                    await self._persist_book(job)
+                    await self._set_state(job, task_state.STATE_NOTING, 0,
+                                          "正在生成笔记",
+                                          detail_key="job.detail.noting")
+                    await self._read(job)
+                    return
+
+                # 情况二：文件没在位 —— 上传还没传完，或传失败了。
+                #
+                # ★ 先查上传登记 —— 登记还在就说明分片还在磁盘上，
+                # ★ 用户可以断点续传，状态退回 `uploading`，
+                # ★ 前端重新拿起这个任务继续传。
+                # ★ 登记没了（过期 24 小时，或被清掉）就只剩
+                # ★ 重传一条路，状态置 `unavailable`，
+                # ★ 卡片上给「手动上传」按钮。
+                await self._resume_upload(job)
                 return
 
-            self._set_state(job, "verifying", 60, "正在校验内容")
-            await loop.run_in_executor(None, self._verify, job)
-            if job.state == "failed":
+            # 用户上传的文件 —— 文件已经在了，直接落库、生成笔记，
+            # 不走外网检索。
+            if file_path and not job.version_id:
+                await self._set_state(job, task_state.STATE_VERIFIED, 100,
+                                      "上传完成，资源已就位",
+                                      detail_key="job.detail.uploadVerified")
+                await self._persist_book(job)
+                await self._set_state(job, task_state.STATE_NOTING, 0,
+                                      "正在生成笔记",
+                                      detail_key="job.detail.noting")
+                await self._read(job)
                 return
 
-            self._set_state(job, "noting", 70, "正在生成笔记")
-            await loop.run_in_executor(None, self._read, job)
+            # 已经确认过并且文件在位 —— 直接进笔记阶段。
+            if file_path and job.version_id:
+                await self._set_state(job, task_state.STATE_VERIFIED, 100,
+                                      "使用已确认的文件",
+                                      detail_key="job.detail.usingConfirmed")
+                await self._persist_note(job)
+                await self._set_state(job, task_state.STATE_NOTING, 0,
+                                      "正在生成笔记",
+                                      detail_key="job.detail.noting")
+                await self._read(job)
+                return
+
+            await self._set_state(job, task_state.STATE_SEARCHING, 10,
+                                  "正在检索资源",
+                                  detail_key="job.detail.searching")
+
+            # 先查库 —— 公共库命中就不用走外网。
+            hit = await self._lookup(job)
+            if hit is not None:
+                return
+
+            # ★ 走专用的 IO 线程池 —— 不再用默认池。
+            # ★ 默认池的 max_workers = min(32, cpu+4) 是所有阻塞调用
+            # ★ 共用的；下载要占住线程整个时长，多个 worker 同时下载
+            # ★ 时会互相抢名额。
+            await loop.run_in_executor(self._io_pool,
+                                       self._discover_and_download, job)
+            if job.state in (task_state.STATE_UNAVAILABLE,
+                             task_state.STATE_FAILED):
+                return
+
+            await self._set_state(job, task_state.STATE_VERIFYING, 60,
+                                  "正在校验内容",
+                                  detail_key="job.detail.verifying")
+            await loop.run_in_executor(self._io_pool, self._verify, job)
+            if job.state == task_state.STATE_FAILED:
+                return
+
+            await self._set_state(job, task_state.STATE_VERIFIED, 100,
+                                  "校验通过，资源已就位",
+                                  detail_key="job.detail.verified")
+            await self._persist_book(job)
+
+            await self._set_state(job, task_state.STATE_NOTING, 0,
+                                  "正在生成笔记",
+                                  detail_key="job.detail.noting")
+            await self._read(job)
         except Exception as exc:  # noqa: BLE001 - 单本失败不阻断队列
             job.error = f"{type(exc).__name__}: {exc}"
-            job.reasons.append({"site": "-", "reason": "internal_error",
-                                 "detail": job.error})
-            self._set_state(job, "failed", 0, job.error)
+            await self._set_state(job, task_state.STATE_FAILED, 0, job.error)
+
+    async def _resume_upload(self, job: Job) -> None:
+        """恢复一个上传任务 —— 文件还没到位的那些。
+
+        **上传的任务有两条恢复路，取决于分片还在不在**：
+
+        | 情况 | 上传登记 | 结果 |
+        |---|---|---|
+        | 传了一半 | 还在（24 小时 TTL） | 状态退回 `uploading`，用户断点续传 |
+        | 传失败或过期 | 没了 | 状态置 `unavailable`，用户重新上传 |
+
+        **为什么不能掉进检索路径** —— 那是上一个 bug 的根因。
+        上传的任务掉进 `searching` → `_lookup`，会在公共库里
+        命中同一本书，任务停在 `available` 等用户点「用这一本」。
+        用户明明上传了文件，却要他在一个他没上传的候选上做选择，
+        而且点下去也不会处理他上传的文件。
+
+        **重新上传挂回同一个任务** —— 用户点「手动上传」时，
+        前端带着这个 `task_id` 重新走上传流程，`attach_uploaded_file`
+        把文件挂回这个任务，任务卡片还是那一张。不新建任务 ——
+        新建会让同一本书在列表里出现两张卡片，用户不知道该看哪张。
+
+        Args:
+            job: 任务。
+        """
+        from . import upload
+
+        pending = await upload.find_upload_by_task(job.task_id)
+        if pending is not None:
+            # 分片还在磁盘上 —— 用户可以接着传。
+            # 状态退回 `uploading`，前端看到这个状态就知道
+            # 该继续传，而不是等一个不会来的进度。
+            received = len(pending.get("received_slices") or [])
+            total = int(pending.get("total_slices") or 0)
+            await self._set_state(
+                job, task_state.STATE_UPLOADING, 0,
+                f"上传未完成，已收到 {received}/{total} 片，可继续上传",
+                detail_key="job.detail.uploadIncomplete",
+                detail_params={"received": received, "total": total})
+            _log("upload_resume", job.task_id,
+                 upload_id=pending.get("upload_id", ""),
+                 received=received, total=total)
+            return
+
+        # 登记没了 —— 只能整个重传。
+        await self._set_state(
+            job, task_state.STATE_UNAVAILABLE, 0,
+            "上传已中断，请重新上传文件",
+            detail_key="job.detail.uploadNeedReupload")
+        _log("upload_need_reupload", job.task_id, title=job.title)
+
+    def _set_book_slug(self, job: Job) -> None:
+        """设置阅读页用的书籍标识。
+
+        **规则与 `pipeline.book_reference` 一致** —— 英文书名用
+        slug，中文书名用 MySQL 的 `book.id`（`slugify` 遇到中文会
+        全部丢掉，没有标识就没法做链接）。
+
+        **只有一处定规则** —— 侧边栏链接与任务卡片上的「查看笔记」
+        必须指向同一个地址，规则写在两处就会漂移。
+
+        Args:
+            job: 任务。
+
+        Returns:
+            无。
+        """
+        job.book_slug = pipeline.book_reference({
+            "id": job.book_id,
+            "title": job.title,
+        })
+        if job.book_slug:
+            asyncio.ensure_future(task_state.update_task(
+                job.task_id, book_slug=job.book_slug))
+
+    async def _persist_note(self, job: Job) -> None:
+        """确保 `note` 记录存在。
+
+        用户确认使用已命中的书时走的路径 ——
+        `book` 与 `book_version` 已经在库里了，
+        这里只需要把 `note` 记录准备好（`status = none`）。
+
+        Args:
+            job: 任务。
+        """
+        if not job.book_id or not job.version_id:
+            return
+        note = await pipeline.ensure_note(
+            book_version_id=job.version_id,
+            book_id=job.book_id,
+            language=job.note_language,
+            contributor_id=job.owner_id or None,
+        )
+        job.note_id = note["id"]
+        await task_state.update_task(job.task_id, note_id=job.note_id)
+
+    async def _lookup(self, job: Job) -> Optional[Dict[str, Any]]:
+        """查库：公共库优先，其次用户自己的书。
+
+        **命中且当前语言的笔记已完成 → 直接复用，不调 LLM。**
+
+        命中但没有可用笔记 → 状态置 `available`，等用户确认。
+        命中可用笔记 → 状态置 `noted`，直接展示。
+
+        Args:
+            job: 任务。
+
+        Returns:
+            命中并处理完时返回字典；未命中返回 None（继续走外网检索）。
+        """
+        public = await pipeline.find_public_book(job.title)
+        own = await pipeline.find_own_book(job.title, job.owner_id)
+        target = public or own
+        if target is None:
+            return None
+
+        job.book_id = target["id"]
+        self._set_book_slug(job)
+        await task_state.update_task(job.task_id, book_id=target["id"])
+
+        reusable = await pipeline.find_reusable_note(
+            target["id"], job.note_language, job.owner_id)
+        if reusable is not None:
+            # 已有完成笔记 —— 直接复用。
+            job.version_id = reusable["version"]["id"]
+            job.note_id = reusable["note"]["id"]
+            await task_state.write_resource(
+                job.task_id,
+                file=reusable["version"].get("file_path") or "",
+            )
+            await task_state.update_task(
+                job.task_id,
+                book_version_id=job.version_id,
+                note_id=job.note_id,
+                reused=True,
+            )
+            await self._set_state(job, task_state.STATE_NOTED, 100,
+                                  "已复用现有笔记",
+                                  detail_key="job.detail.reused")
+            return {"reused": True}
+
+        # 命中书但没有可用笔记 —— 文件已就位，等用户确认。
+        versions = await db.list_book_versions(target["id"])
+        if versions:
+            job.version_id = versions[0]["id"]
+            await task_state.write_resource(
+                job.task_id, file=versions[0].get("file_path") or "")
+            await task_state.update_task(job.task_id,
+                                         book_version_id=job.version_id)
+        await self._set_state(job, task_state.STATE_AVAILABLE, 100,
+                              "找到这本书，点击确认后生成笔记",
+                              detail_key="job.detail.available")
+        return {"available": True}
+
+    async def _persist_book(self, job: Job) -> None:
+        """把文件落进 MySQL 三层表。
+
+        **上传的文件与检索下载的文件来源不同** —— 上传的是
+        `uploaded`，检索下载的是 `downloaded`。
+
+        Args:
+            job: 任务。
+        """
+        resource = await task_state.read_resource(job.task_id)
+        file_path = resource.get("file", "")
+        if not file_path:
+            return
+        uploaded = resource.get("source", "") == "用户上传"
+        book = await pipeline.ensure_book(
+            owner_id=job.owner_id,
+            title=job.title,
+            author=job.author,
+            visibility=job.visibility,
+        )
+        job.book_id = book["id"]
+        self._set_book_slug(job)
+
+        version = await pipeline.ensure_version(
+            book_id=book["id"],
+            owner_id=job.owner_id,
+            file_path=file_path,
+            language=job.author and "en" or "cn",
+            version_label=pipeline.version_label_for("en"),
+            source_type="uploaded" if uploaded else "downloaded",
+            source=resource.get("source", ""),
+            source_url=resource.get("source_url", ""),
+            license=resource.get("license", ""),
+            uploader_id=job.owner_id,
+        )
+        job.version_id = version["id"]
+
+        note = await pipeline.ensure_note(
+            book_version_id=version["id"],
+            book_id=book["id"],
+            language=job.note_language,
+            contributor_id=job.owner_id or None,
+        )
+        job.note_id = note["id"]
+
+        await task_state.update_task(
+            job.task_id,
+            book_id=job.book_id,
+            book_version_id=job.version_id,
+            note_id=job.note_id,
+        )
 
     def _discover_and_download(self, job: Job) -> None:
         """检索并下载。
+
+        **资源信息写进 Redis** —— `file`、`source`、`source_url`、
+        `bytes` 不在 `Job` 对象里。写完再读回来给后面的阶段用。
 
         Args:
             job: 任务。
@@ -297,40 +1930,55 @@ class JobQueue:
         session = make_session()
         existing = find_existing_file(job.title)
         if existing:
-            job.file = str(existing)
-            job.source = "本地已有"
-            job.bytes = existing.stat().st_size
-            self._set_state(job, "verifying", 60)
+            # 等写入落地 —— 下一阶段要读这个路径。
+            pending = self._write_resource_async(
+                job.task_id,
+                file=str(existing),
+                source="本地已有",
+                bytes=existing.stat().st_size,
+            )
+            if pending is not None:
+                pending.result(timeout=10)
             return
 
         found = discover(session, job.title, job.author, "")
-        job.reasons = (found.get("failures", [])
-                        + found.get("empty_sites", []))
         candidates = found.get("candidates", [])
         if not candidates:
             job.detail = "未找到可下载的完整文件"
-            self._set_state(job, "unavailable", 0, job.detail)
+            self._set_state_sync(job, task_state.STATE_UNAVAILABLE, 0,
+                                 job.detail,
+                                 detail_key="job.detail.noCandidate")
             return
 
         from ..logging_setup import RunLogger
         logger = RunLogger()
-        for cand in candidates[:3]:
+        for index, cand in enumerate(candidates[:3]):
+            # 下载阶段 20-55% —— 按候选逐个推进。
+            progress = 20 + int(35 * (index + 1) / 3)
+            self._set_state_sync(job, task_state.STATE_DOWNLOADING, progress,
+                                 f"正在下载候选 {index + 1}/{min(3, len(candidates))}",
+                                 detail_key="job.detail.downloadingCandidate",
+                                 detail_params={
+                                     "index": index + 1,
+                                     "total": min(3, len(candidates)),
+                                 })
             got = download_candidate(session, cand, job.title, job.author,
                                      BOOKS_DIR, logger)
             if got:
-                job.file = got.get("path")
-                job.source = got.get("source", "")
-                job.source_url = got.get("source_url", "")
-                job.bytes = int(got.get("bytes", 0) or 0)
-                self._set_state(job, "verifying", 60)
+                # 等写入落地 —— 下一阶段（校验、落库）要读这些字段。
+                pending = self._write_resource_async(
+                    job.task_id,
+                    file=got.get("path", ""),
+                    source=got.get("source", ""),
+                    source_url=got.get("source_url", ""),
+                    bytes=int(got.get("bytes", 0) or 0),
+                )
+                if pending is not None:
+                    pending.result(timeout=10)
                 return
-            job.reasons.append({
-                "site": cand.get("site"),
-                "reason": "verify_failed",
-                "detail": f"候选「{(cand.get('title') or '')[:40]}」下载或校验失败",
-            })
         job.detail = "所有候选都下载或校验失败"
-        self._set_state(job, "unavailable", 0, job.detail)
+        self._set_state_sync(job, task_state.STATE_UNAVAILABLE, 0, job.detail,
+                             detail_key="job.detail.allCandidatesFailed")
 
     def _verify(self, job: Job) -> None:
         """校验已下载的文件。
@@ -339,45 +1987,205 @@ class JobQueue:
             job: 任务。
         """
         from ..fetcher import verify_file
-        if not job.file:
+        resource = self._read_resource_sync(job.task_id)
+        file_path = resource.get("file", "")
+        if not file_path:
             job.detail = "没有文件可校验"
-            self._set_state(job, "failed", 0, job.detail)
+            self._set_state_sync(job, task_state.STATE_FAILED, 0, job.detail,
+                                 detail_key="job.detail.noFileToVerify")
             return
-        path = Path(job.file)
+        path = Path(file_path)
         result = verify_file(path, {"title": job.title,
                                     "author": job.author})
         status = result.get("status", "")
         if status not in ("ok", "correct", "match"):
             job.detail = result.get("detail", "内容校验不通过")
-            job.reasons.append({"site": job.source or "-",
-                                 "reason": "verify_failed",
-                                 "detail": job.detail})
-            self._set_state(job, "failed", 0, job.detail)
+            self._set_state_sync(job, task_state.STATE_FAILED, 0, job.detail,
+                                 detail_key="job.detail.verifyFailed")
             return
-        job.license = result.get("license", "")
-        self._set_state(job, "noting", 70)
+        # 等写入落地 —— 落库阶段要读 `license`。
+        pending = self._write_resource_async(
+            job.task_id, license=result.get("license", ""))
+        if pending is not None:
+            pending.result(timeout=10)
 
-    def _read(self, job: Job) -> None:
+    async def _read(self, job: Job) -> None:
         """生成笔记。
+
+        走断点续传的路径 —— 切片信息存 Redis，笔记落磁盘，
+        每处理完一块就更新一次 Redis 里的块状态。
 
         Args:
             job: 任务。
         """
         from ..extract import build_chunks
         from ..llm import LLMClient
-        from ..reader import BookNotes, read_chunks
+        from ..reader import BookNotes, read_chunks_resumable
+        from . import resume
 
-        if not job.file:
-            self._set_state(job, "failed", 0, "没有文件可读书")
+        resource = await task_state.read_resource(job.task_id)
+        file_path = resource.get("file", "")
+        if not file_path:
+            await self._set_state(job, task_state.STATE_FAILED, 0,
+                                  "没有文件可读书",
+                                  detail_key="job.detail.noReadableFile")
             return
 
-        chunks = build_chunks(Path(job.file))
-        client = LLMClient(tier="test")
-        notes = read_chunks(client, job.title, chunks)
+        path = Path(file_path)
+        _log("chunking_start", job.task_id, title=job.title,
+             file=path.name)
+        chunking_started = time.monotonic()
+        # ★ 切块必须放到线程池里跑 ——
+        # ★ `build_chunks` 对 PDF 逐页调 `pdftotext` 子进程，
+        # ★ 一本 206 页的书实测阻塞 **42.8 秒**。
+        # ★ 直接在事件循环里调，整个进程这 42.8 秒内
+        # ★ 一条 HTTP 请求都响应不了 —— 页面表现为「全卡住了」。
+        # ★ 这就是「任务卡在 0%」的第二个原因。
+        chunks = await asyncio.get_running_loop().run_in_executor(
+            self._io_pool, build_chunks, path)
+        chunking_ms = int((time.monotonic() - chunking_started) * 1000)
+        _log("chunking_done", job.task_id, title=job.title,
+             chunk_count=len(chunks), chunking_ms=chunking_ms)
+        if not chunks:
+            await self._set_state(job, task_state.STATE_FAILED, 0,
+                                  "文件里没有可读的文字",
+                                  detail_key="job.detail.noText")
+            return
+
+        # 切片信息写 Redis —— 这是断点的依据。
+        await resume.write_chunk_manifest(job.task_id, chunks)
+
+        client = self._get_llm_client(LLMClient)
+
+        # 块级进度回调 —— 每处理完一块就广播一次。
+        # 不这样的话，前端在整个处理期间只能看到一个不动的百分比
+        # （实测：一本 142 块的书，处理期间 WebSocket 一条推送都没有）。
+        #
+        # **这里只动阶段二的进度** —— 阶段一（获取资源）在进入
+        # `_read` 之前就已经完成了。
+        #
+        # ★ 在飞块数 —— 中止之后它不降下来，就说明在飞的 LLM 请求
+        # ★ 还在跑，中止没有真正生效。
+        in_flight = {"count": 0}
+
+        def report_progress(finished: int, total: int) -> None:
+            percent = int(100 * finished / total) if total else 100
+            job.progress = percent
+            # 每块进度都记一条 —— 140 块的书跑十几分钟，
+            # 没有这条日志就看不出它是在推进还是卡住。
+            _log("chunk", job.task_id, finished=finished, total=total,
+                 percent=percent, in_flight=in_flight["count"])
+            # **中止之后不要再抢说明文字** —— 用户点「中止」时
+            # `cancel()` 已经写了「已中止」，这里再覆盖回去
+            # 会让卡片显示「正在处理第 N 块」，看着像还在跑。
+            if job.state != task_state.STATE_CANCELLED:
+                job.detail = f"正在处理第 {finished}/{total} 块"
+                job.detail_key = "job.detail.chunkProgress"
+                job.detail_params = {"finished": finished, "total": total}
+                job.stage2_detail = job.detail
+                job.stage2_detail_key = job.detail_key
+                job.stage2_detail_params = job.detail_params
+            job.stage2_progress = percent
+            self._send_job_message(job)
+            # 进度也写进 Redis —— 页面刷新后要能看到当前进度，
+            # 不能只靠 WebSocket 那一路。
+            #
+            # **状态不回退** —— 中止之后状态还是 `cancelled`，
+            # 这里再写回 `noting` 会让「继续」按钮消失。
+            if job.state != task_state.STATE_CANCELLED:
+                # ★ 参数顺序 —— `set_state(task_id, state, detail, progress, error)`。
+                # ★ 早先写成 `set_state(task_id, STATE_NOTING, percent, job.detail)`，
+                # ★ 把百分比当成了 detail、把说明文字当成了 progress。
+                # ★ `progress` 收到的是字符串，`int()` 抛 ValueError 后
+                # ★ 回落到 `STATE_DEFAULT_PROGRESS[STATE_NOTING]`（0）——
+                # ★ 于是 Redis 里 progress 永远是 0，前端进度条不动。
+                asyncio.ensure_future(task_state.set_state(
+                    job.task_id, task_state.STATE_NOTING,
+                    detail=job.detail, progress=percent))
+            asyncio.ensure_future(task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_NOTE, percent))
+            asyncio.ensure_future(task_state.write_stage_details(
+                job.task_id, stage2_detail=job.stage2_detail,
+                stage2_detail_key=job.stage2_detail_key,
+                stage2_detail_params=json.dumps(
+                    job.stage2_detail_params, ensure_ascii=False)))
+
+        notes = await read_chunks_resumable(
+            client, job.title, chunks, job.task_id,
+            on_progress=report_progress,
+            # ★ 笔记语言由用户在界面上选 ——
+            # ★ 提示词里的 `{note_language}` 靠它填。
+            # ★ 原文语言不传，由 `reader` 按块自动识别。
+            note_language=job.note_language)
+
+        finished = await resume.count_finished_chunks(job.task_id)
+        total = len(chunks)
+        progress = int(100 * finished / total) if total else 100
+
+        # 用户中止了 —— 停在这里，不算失败。
+        # 已完成的块留在 Redis 与磁盘上，之后可以恢复。
+        #
+        # **阶段二的进度要保留** —— 已处理的块没丢，
+        # 把进度清零会让用户以为白跑了。
+        if await task_state.is_cancelled(job.task_id):
+            job.state = task_state.STATE_CANCELLED
+            job.detail = f"已中止（已处理 {finished}/{total} 块）"
+            job.detail_key = "job.detail.cancelledWithChunks"
+            job.detail_params = {"finished": finished, "total": total}
+            job.stage2_progress = progress
+            job.stage2_detail = job.detail
+            job.stage2_detail_key = job.detail_key
+            job.stage2_detail_params = job.detail_params
+            await task_state.set_state(job.task_id, task_state.STATE_CANCELLED,
+                                       detail=job.detail, progress=progress)
+            await task_state.update_task(
+                job.task_id,
+                detail_key=job.detail_key,
+                detail_params=json.dumps(job.detail_params, ensure_ascii=False))
+            await task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_NOTE, progress)
+            await task_state.write_stage_details(
+                job.task_id, stage2_detail=job.stage2_detail,
+                stage2_detail_key=job.stage2_detail_key,
+                stage2_detail_params=json.dumps(
+                    job.stage2_detail_params, ensure_ascii=False))
+            self._send_job_message(job)
+            _log("cancelled_stop", job.task_id, title=job.title,
+                 finished=finished, total=total, progress=progress,
+                 note="中止已生效；剩余块未处理")
+            return
+
+        await self._set_state(job, task_state.STATE_NOTING, progress,
+                              f"已处理 {finished}/{total} 块",
+                              detail_key="job.detail.chunksDone",
+                              detail_params={"finished": finished,
+                                             "total": total})
+
         written = [n for n in notes if not n.skipped and n.note]
         if not written:
-            job.detail = "没有产出任何笔记"
-            self._set_state(job, "failed", 0, job.detail)
+            # ★ 把跳过原因带到任务级别 ——
+            # ★ 「没有产出任何笔记」只说明结果，不说明原因。
+            # ★ 模型调不通（欠费、鉴权失败、网络不通）时，
+            # ★ 每块都是「判断调用失败：...」，
+            # ★ 但任务上只显示「没有产出任何笔记」，
+            # ★ 用户完全看不出是模型的问题还是书的问题。
+            # ★ 取第一个跳过原因作为任务级的说明。
+            reason = next((n.skip_reason for n in notes
+                           if n.skipped and n.skip_reason), "")
+            detail = "没有产出任何笔记"
+            detail_key = "job.detail.noNotes"
+            detail_params: Dict[str, Any] = {}
+            if reason == "笔记生成服务暂不可用，请稍后重试或联系 support。":
+                detail = reason
+                detail_key = "job.detail.noteServiceUnavailable"
+            elif reason:
+                # 只允许安全的业务原因进入用户界面；原始模型错误不应外泄。
+                detail = f"没有产出任何笔记：{reason}"
+                detail_key = "job.detail.noNotesWithReason"
+                detail_params = {"reason": reason}
+            await self._set_state(job, task_state.STATE_FAILED, 0,
+                                  detail, detail_key=detail_key,
+                                  detail_params=detail_params)
             return
 
         book_notes = BookNotes(
@@ -386,12 +2194,155 @@ class JobQueue:
                 "skipped": sum(1 for n in notes if n.skipped),
                 "total_tokens": client.summary()["pool"]["total_tokens"],
             })
-        NOTES_DIR.mkdir(parents=True, exist_ok=True)
-        out = NOTES_DIR / f"{job.book_id}.md"
-        out.write_text(book_notes.render_markdown(job.file),
-                       encoding="utf-8")
-        self._set_state(job, "noted", 100, "已完成")
+
+        # 笔记 Markdown 的路径带 owner 与语言，避免多人多语言撞名。
+        owner_id = job.owner_id or pipeline.PUBLIC_OWNER_ID
+        normalized = pipeline.normalize_title(job.title)
+        out = pipeline.notes_markdown_path(owner_id, normalized,
+                                           job.note_language)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        # **写临时文件再原子替换** —— `write_text` 是「先截断再写」，
+        # 写到一半被另一个 worker 或前端读到这个文件就会看到半截内容。
+        # `os.replace` 在同一文件系统内是原子的，读者只会看到
+        # 完整的新内容或完整的旧内容。
+        temp_out = out.with_name(f".{out.name}.{job.task_id}.tmp")
+        temp_out.write_text(book_notes.render_markdown(file_path),
+                            encoding="utf-8")
+        os.replace(temp_out, out)
+
+        # 更新 MySQL 的笔记记录。
+        if job.note_id:
+            await db.update_note(
+                job.note_id,
+                status="complete",
+                file_path=str(out),
+                file_bytes=out.stat().st_size,
+                chunk_total=total,
+                chunk_done=finished,
+                contributor_id=job.owner_id or None,
+                completed_time=None,
+            )
+
+        await self._set_state(job, task_state.STATE_NOTED, 100, "已完成",
+                              detail_key="job.detail.completed")
+        _log("finished", job.task_id, title=job.title, owner=job.owner_id,
+             note_id=job.note_id, book_id=job.book_id,
+             chunks=f"{finished}/{total}",
+             tokens=client.summary()["pool"]["total_tokens"])
+
+    def _set_state_sync(self, job: Job, state: str, progress: int = 0,
+                         detail: str = "", detail_key: str = "",
+                         detail_params: Optional[Dict[str, Any]] = None
+                         ) -> None:
+        """在同步上下文（线程池里）更新状态。
+
+        **线程池里不能 `await`**，所以用 `asyncio.run_coroutine_threadsafe`
+        把 Redis 写入投递回事件循环执行 —— 状态不会丢。
+
+        Args:
+            job: 任务。
+            state: 新状态。
+            progress: 进度百分比。
+            detail: 状态说明（中文原文，兜底用）。
+            detail_key: 状态说明的翻译键。
+            detail_params: 翻译键的插值参数。
+        """
+        job.state = state
+        job.progress = progress
+        if detail:
+            job.detail = detail
+        if detail_key:
+            job.detail_key = detail_key
+        if detail_params:
+            job.detail_params = detail_params
+        # 同步路径（线程池里）也要记 —— 下载、校验阶段的
+        # 状态变化都走这里，不记就看不到中间过程。
+        _log("state", job.task_id, state=state, progress=job.progress,
+             owner=job.owner_id, title=job.title,
+             detail=detail_key or detail, thread="pool")
+        self._write_state_async(job, state, progress, detail)
+        self._send_job_message(job)
+
+    def _write_state_async(self, job: Job, state: str, progress: int,
+                           detail: str) -> None:
+        """把状态写入投递到事件循环。
+
+        线程池里的 worker 不是事件循环线程，
+        `asyncio.get_running_loop()` 在那里拿到的是线程自己的循环
+        （甚至直接抛 `RuntimeError`）—— 必须用主循环。
+
+        Args:
+            job: 任务。
+            state: 新状态。
+            progress: 进度百分比。
+            detail: 状态说明。
+
+        Returns:
+            无。
+        """
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        coroutine = task_state.set_state(
+            job.task_id, state, detail=detail, progress=progress,
+            error=job.error)
+        asyncio.run_coroutine_threadsafe(coroutine, loop)
+
+    def _write_resource_async(self, task_id: str, **fields: Any
+                              ) -> Optional[Any]:
+        """把资源信息写入投递到事件循环。
+
+        线程池里的 worker 不是事件循环线程，不能 `await` ——
+        用 `asyncio.run_coroutine_threadsafe` 投递回事件循环执行。
+        资源信息（`file`、`source`、`source_url`、`bytes`、`license`）
+        的权威数据在 Redis，`Job` 对象不持有副本。
+
+        **返回 future 供调用方等待** —— 写入是异步投递的，
+        后续阶段要读这些字段时必须等写入落地，否则会读到旧值。
+
+        Args:
+            task_id: 任务 id。
+            **fields: 要写的资源字段。
+
+        Returns:
+            写入完成的 future；事件循环不可用时返回 None。
+        """
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return None
+        coroutine = task_state.write_resource(task_id, **fields)
+        return asyncio.run_coroutine_threadsafe(coroutine, loop)
+
+    def _read_resource_sync(self, task_id: str) -> Dict[str, Any]:
+        """在同步上下文（线程池里）读资源信息。
+
+        线程池里不能 `await` —— 用 `asyncio.run_coroutine_threadsafe`
+        投递回事件循环读 Redis，并等结果返回。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            含 `file`、`source`、`source_url`、`bytes`、`license` 的字典。
+            读失败时各项为空值。
+        """
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return {"file": "", "source": "", "source_url": "",
+                    "bytes": 0, "license": ""}
+        future = asyncio.run_coroutine_threadsafe(
+            task_state.read_resource(task_id), loop)
+        try:
+            return future.result(timeout=10)
+        except Exception as exc:      # noqa: BLE001 - 读不到就按没有资源处理
+            print(f"[pawread] 读任务资源信息失败 task={task_id}: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            return {"file": "", "source": "", "source_url": "",
+                    "bytes": 0, "license": ""}
 
 
-#: 全局队列实例。
-QUEUE = JobQueue()
+#: 全局任务调度器。
+#:
+#: **进程内单例** —— worker 协程、WebSocket 推送回调、任务内存索引
+#: 都在这一个实例上。
+JOB_RUNNER = JobRunner()

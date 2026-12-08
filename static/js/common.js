@@ -3,27 +3,88 @@
  * 原生 ES6+，无框架、无构建步骤。
  */
 
+/* ---------------------------------------------------------------- 日志 */
+
+/** 页面加载时刻。用来算「距页面加载多久」。
+ *
+ * 有了它，前端日志也有 `elapsed_ms`，与后端日志的 `elapsed_ms`
+ * 语义一致 —— 后端记「这个任务跑了多久」，前端记「这个页面开了多久」。
+ */
+const PAGE_LOADED_AT = Date.now();
+
+/**
+ * 写一条前端日志。
+ *
+ * **格式与后端一致** —— `[pawread] <ISO 时间戳> <事件名> key=value ...`。
+ * 两边格式一样，才能用同一条 grep 命令过滤。
+ *
+ * **为什么要带时间戳与耗时** —— 前端的三个问题（滚动位置不对、
+ * 进度被覆盖、请求慢）全靠时间顺序和间隔才能定位。没有时间戳，
+ * 「保存的进度从 5% 变成 0%」这类问题只能靠猜。
+ *
+ * @param {string} event 事件名
+ * @param {object} [fields] 补充字段
+ * @returns {void}
+ */
+function pawreadLog(event, fields = {}) {
+  const parts = [`[pawread] ${new Date().toISOString()} ${event}`];
+  const elapsed = Date.now() - PAGE_LOADED_AT;
+  parts.push(`elapsed_ms=${elapsed}`);
+  for (const key of Object.keys(fields)) {
+    parts.push(`${key}=${fields[key]}`);
+  }
+  console.log(parts.join(' '));
+}
+
 /* ---------------------------------------------------------------- 工具 */
 
 /** 发 JSON 请求。
  *
  * @param {string} url 地址
  * @param {object} [opts] 选项，body 会自动 JSON 化
+ * @param {any} [opts.body] 请求体
+ * @param {boolean} [opts.raw] 为 true 时 body 原样发送（用于二进制分片）
+ * @param {string} [opts.contentType] raw 模式下的 Content-Type
  * @returns {Promise<any>} 解析后的响应体
  */
 async function api(url, opts = {}) {
   const init = { method: opts.method || 'GET', headers: {} };
   if (opts.body !== undefined) {
-    init.headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(opts.body);
+    if (opts.raw) {
+      // 二进制分片 —— 原样发送，不做 JSON 化。
+      init.body = opts.body;
+      init.headers['Content-Type'] = opts.contentType || 'application/octet-stream';
+    } else {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
   }
-  const res = await fetch(url, init);
+  // ★ 记请求耗时 —— 「页面卡住」的判断全靠它。
+  // ★ 后端在事件循环被占死时，页面表现为「请求一直不回来」，
+  // ★ 前端有这条日志就能证明是后端没响应，不是前端逻辑死循环。
+  const started = Date.now();
+  const method = init.method;
+  let res;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    pawreadLog('api_error', { method, url, ms: Date.now() - started,
+      error: String(e && e.message || e) });
+    throw e;
+  }
+  const ms = Date.now() - started;
   let data = null;
   try { data = await res.json(); } catch (e) { /* 非 JSON 响应 */ }
   if (!res.ok) {
-    const msg = (data && data.error) || `请求失败（${res.status}）`;
+    // 失败原因用后端的 `error` 字段 —— 它是给用户看的文案，
+    // 已经按请求的语言给过了。这里只在前端兜底，
+    // 用 HTTP 状态码，不写死某一种语言。
+    const msg = (data && data.error) || `HTTP ${res.status}`;
+    pawreadLog('api_failed', { method, url, ms, status: res.status,
+      error: msg });
     throw new Error(msg);
   }
+  pawreadLog('api_done', { method, url, ms, status: res.status });
   return data;
 }
 
@@ -42,18 +103,93 @@ function esc(s) {
  *
  * @param {string} msg 文字
  * @param {boolean} [isErr] 是否错误样式
+ * @param {object} [options] 附加选项
+ * @param {string} [options.confirmText] 确认按钮文字。给了就显示确认按钮。
+ * @param {string} [options.cancelText] 取消按钮文字。默认取 i18n 表的 `common.cancel`。
+ * @returns {Promise<boolean>|undefined} 带确认按钮时返回 Promise ——
+ *   用户点确认 resolve true，点取消或超时 resolve false。
  */
-function toast(msg, isErr) {
+function toast(msg, isErr, options) {
   const host = document.getElementById('toastHost');
-  if (!host) return;
+  if (!host) return undefined;
   const el = document.createElement('div');
-  el.className = `px-space-md py-space-sm rounded-lg font-label-md text-label-md shadow-lg ${
+  el.className = `px-space-md py-space-sm rounded-lg font-label-md text-label-md shadow-lg flex items-center gap-3 ${
     isErr
       ? 'bg-red-50 text-red-700 border border-red-200/70'
       : 'bg-[#000000] text-white'}`;
-  el.textContent = msg;
-  host.appendChild(el);
-  setTimeout(() => el.remove(), 4000);
+
+  // 没有确认按钮 —— 就是一条普通提示。
+  if (!options || !options.confirmText) {
+    el.textContent = msg;
+    host.appendChild(el);
+    setTimeout(() => el.remove(), 4000);
+    return undefined;
+  }
+
+  // 带确认按钮 —— 等用户选。
+  return new Promise((resolve) => {
+    const text = document.createElement('span');
+    text.className = 'flex-1 min-w-0';
+    text.textContent = msg;
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-colors bg-white/15 hover:bg-white/25 text-inherit';
+    // 默认文案取自 i18n 表 —— 不写死中文。
+    cancelBtn.textContent = options.cancelText
+      || (window.PawreadI18n ? window.PawreadI18n.t('common.cancel') : 'Cancel');
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-colors bg-white text-[#161c27] hover:bg-[#fdf2f8]';
+    confirmBtn.textContent = options.confirmText;
+
+    let settled = false;
+    function settle(result) {
+      if (settled) return;
+      settled = true;
+      el.remove();
+      resolve(result);
+    }
+
+    cancelBtn.addEventListener('click', () => settle(false));
+    confirmBtn.addEventListener('click', () => settle(true));
+    // 10 秒不选就当取消 —— 不能让一条提示永远挂在那儿。
+    const timer = setTimeout(() => settle(false), 10000);
+
+    el.appendChild(text);
+    el.appendChild(cancelBtn);
+    el.appendChild(confirmBtn);
+    host.appendChild(el);
+
+    // 提示被外部移除时也要结束等待。
+    const observer = new MutationObserver(() => {
+      if (!el.isConnected) {
+        clearTimeout(timer);
+        observer.disconnect();
+        settle(false);
+      }
+    });
+    observer.observe(host, { childList: true });
+  });
+}
+
+/**
+ * 弹一条需要确认的提示。
+ *
+ * **删除这类不可撤销的操作用它** —— 浏览器原生的
+ * `window.confirm` 会打断整个页面的视觉，也不符合页面风格。
+ *
+ * @param {string} msg 文字
+ * @param {string} confirmText 确认按钮文字
+ * @param {string} [cancelText] 取消按钮文字
+ * @returns {Promise<boolean>} 用户确认返回 true
+ */
+function toastConfirm(msg, confirmText, cancelText) {
+  return toast(msg, false, {
+    confirmText: confirmText,
+    cancelText: cancelText,
+  });
 }
 
 /* ---------------------------------------------------------------- 队列订阅 */
@@ -74,16 +210,33 @@ function subscribeJobs(onSnapshot, onJob) {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws/jobs`);
 
-    ws.onopen = () => { retry = 1000; };
+    ws.onopen = () => {
+      retry = 1000;
+      pawreadLog('ws_open', {});
+    };
 
     ws.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
-      if (msg.type === 'snapshot') onSnapshot(msg.jobs || []);
-      else if (msg.type === 'job') onJob(msg.job);
+      if (msg.type === 'snapshot') {
+        pawreadLog('ws_snapshot', { jobs: (msg.jobs || []).length });
+        onSnapshot(msg.jobs || []);
+      } else if (msg.type === 'job') {
+        const job = msg.job || {};
+        // ★ 只记状态变化 —— 每个块的进度推送都记的话，
+        // ★ 一本书十几分钟能刷几百条，日志会被冲掉。
+        pawreadLog('ws_job', {
+          task: job.task_id, state: job.state,
+          progress: job.progress, stage2: job.stage2_progress,
+        });
+        onJob(job);
+      }
     };
 
     ws.onclose = () => {
+      // ★ 断线要记 —— 断了之后前端不再收到任何状态更新，
+      // ★ 卡片上的进度会一直停在最后一次收到的值。
+      pawreadLog('ws_close', { retry_ms: retry });
       setTimeout(connect, retry);
       retry = Math.min(retry * 2, 15000);
     };

@@ -1,0 +1,594 @@
+"""书籍处理流水线：检索 → 下载 → 校验 → 落库 → 生成笔记。
+
+**落库链路**（三层表结构）：
+
+```
+book → book_version → note
+```
+
+一次处理一本书时：
+1. 按归一书名找 `book`，找不到就建一条
+2. 按文件校验和找 `book_version`，找不到就建一条
+3. 按「版本 + 语言」找 `note`，找不到就建一条
+
+**为什么先查后建**：重复上传同一本书不该产生第二行 `book`；
+公共库命中复用的文件也不该产生第二行 `book_version`。
+
+**公共源优先**：检索时先查公共库（`owner_id = 0`），
+再查用户自己的书。公共库命中且当前语言的笔记已完成时，
+直接复用，不调 LLM。
+
+**上游**：`pawread/web/jobs.py`、`pawread/web/api.py`。
+**下游**：MySQL 的 `book` / `book_version` / `note` 表。
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from ..booklists import slugify
+from . import db
+from .orm import PUBLIC_OWNER_ID
+
+#: 支持的笔记语言。生成前用户可手动改，默认跟随浏览器语言。
+#:
+#: **与前端下拉框保持一致** —— 前端 `task5.js` 的 `LANG_ITEMS`
+#: 只列出这几种，用户选不到的语言不该被后端接受。
+#:
+#: **这几种是实测验证过的** —— 2026-12-08 用
+#: `reader/generate_note.txt` 在《Never Split the Difference》第 5 块
+#: 上跑过多语言对比，7 种语言全部按目标语言输出、零判 SKIP。
+#:
+#: **提示词写法决定了这件事** —— 旧写法把「用简体中文写」写死在
+#: 提示词里，只有 `{language_guide}` 一段是目标语言。实测
+#: es/it/de/fr/ru/ar 六种会直接输出中文正文：整个骨架是中文，
+#: 模型在长中文语境里会滑回中文。把目标语言名放到提示词最前面
+#: （`{note_language}`）之后问题消失。
+#:
+#: **界面语言（读界面用什么语言）不受此限制** —— 仍然是 7 种。
+SUPPORTED_NOTE_LANGUAGES = {
+    "zh": "中文（简体）",
+    "en": "English",
+    "es": "Español",
+    "de": "Deutsch",
+    "ja": "日本語",
+    "ko": "한국어",
+    "fr": "Français",
+}
+
+#: 默认笔记语言。匹配不上浏览器语言时用它。
+#:
+#: **英文** —— 界面默认语言是英语，笔记语言跟着走。
+DEFAULT_NOTE_LANGUAGE = "en"
+
+
+def normalize_title(title: str) -> str:
+    """归一书名。
+
+    检索时用它做匹配 —— 用户输入「系统之美」，
+    库里存的是「thinking-in-systems」，归一后要能对上。
+
+    **归一规则**：转小写、去空白、去掉标点符号。
+
+    Args:
+        title: 原始书名。
+
+    Returns:
+        归一后的书名。
+    """
+    import re
+    text = title.strip().lower()
+    # 去标点 —— 副标题的冒号、书名号的括号等。
+    text = re.sub(r"[^\w\s\u4e00-\u9fff]", "", text)
+    # 压掉所有空白。
+    return re.sub(r"\s+", "", text)
+
+
+def negotiate_language(accept_language: str) -> str:
+    """按浏览器语言偏好选一个笔记语言。
+
+    读 `Accept-Language` 头，匹配最近的支持语言；
+    匹配不上就用默认的中文。
+
+    Args:
+        accept_language: `Accept-Language` 头的值。
+
+    Returns:
+        语言代码。
+    """
+    if not accept_language:
+        return DEFAULT_NOTE_LANGUAGE
+    for part in accept_language.split(","):
+        code = part.split(";")[0].strip().lower()
+        if not code:
+            continue
+        if code.startswith("zh"):
+            return "zh"
+        # 两字母的语言代码（`ja`、`ko`…）直接匹配。
+        primary = code.split("-")[0]
+        if primary in SUPPORTED_NOTE_LANGUAGES:
+            return primary
+    return DEFAULT_NOTE_LANGUAGE
+
+
+def file_sha256(path: Path) -> str:
+    """算文件的校验和。
+
+    分块读 —— 文件最大 200MB，一次读进内存不合适。
+
+    Args:
+        path: 文件路径。
+
+    Returns:
+        十六进制校验和；文件不存在时返回空串。
+    """
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(block)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+async def resolve_book_reference(reference: str
+                                 ) -> Optional[Dict[str, Any]]:
+    """把页面上的书籍标识解析成 MySQL 书籍。
+
+    **两种标识都要认** —— 阅读页的既有链接用书名 slug
+    （`poor-charlies-almanack`），任务卡片用 MySQL 的 `book.id`。
+    **中文书名 slug 出来是空串** —— `slugify` 遇到中文会全部丢掉，
+    这种书只能靠 id。
+
+    Args:
+        reference: 书籍标识 —— 书名 slug 或 MySQL `book.id`。
+
+    Returns:
+        含 `mysql_id` 与 `title` 的字典；解析不了时返回 None。
+    """
+    text = (reference or "").strip()
+    if not text:
+        return None
+
+    # 先按数字 id 试 —— `book.id` 是整数。
+    if text.isdigit():
+        book = await db.fetch_book(int(text))
+        if book is not None:
+            return {"mysql_id": int(book["id"]),
+                    "title": book.get("title") or ""}
+
+    # 再按归一书名查。
+    #
+    # **两种形态都要试** —— `normalize_title` 会把空白全去掉但
+    # 保留下划线，而 `slugify` 把下划线换成连字符。
+    # `difficult_conversations` 归一后是
+    # `difficult_conversations`，而 slug 是
+    # `difficult-conversations`，两者对不上。
+    candidates = {normalize_title(text), normalize_title(text.replace("-", "_"))}
+    for candidate in candidates:
+        if not candidate:
+            continue
+        found = await db.find_book_by_title(candidate)
+        if found is not None:
+            return {"mysql_id": int(found["id"]),
+                    "title": found.get("title") or ""}
+    return None
+
+
+def book_reference(book: Dict[str, Any]) -> str:
+    """生成一本书在 URL 里的标识。
+
+    **英文书名用 slug，中文书名用数字 id** ——
+    `slugify` 遇到中文会全部丢掉，中文书名的 slug 是空串，
+    没有标识就没法做链接。
+
+    Args:
+        book: MySQL `book` 表的记录。
+
+    Returns:
+        URL 标识 —— 英文书名是 slug，中文书名是 `book.id` 的字符串。
+    """
+    title = (book.get("title") or "").strip()
+    slug = slugify(title)
+    if slug:
+        return slug
+    return str(book.get("id") or "")
+
+
+def book_is_accessible(book: Dict[str, Any], owner_id: int) -> bool:
+    """判断当前用户能不能看这本书。
+
+    **能看的定义** —— 公共库的书，加上自己的书：
+    - `owner_id = 公共库所有者`（`0`）—— 公共库的书，
+      任何人都能看。**这条与 `pipeline.find_public_book` 一致**
+      —— 那里也是按 `owner_id` 判定的，不看 `visibility`。
+    - `owner_id = 当前用户` —— 用户自己上传的
+
+    **未登录时只看得到公共库** —— 未登录不允许上传，
+    也就没有「自己的书」可言。
+
+    Args:
+        book: MySQL `book` 表的记录。
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        能看返回 True。
+    """
+    book_owner = int(book.get("owner_id") or 0)
+    if book_owner == PUBLIC_OWNER_ID:
+        return True
+    return bool(owner_id) and book_owner == owner_id
+
+
+async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
+    """列出当前用户能看到的书，带上笔记状态。
+
+    **数据源是 MySQL** —— 任务流水线写进的是 `book` / `note` 表，
+    侧边栏读 JSON 清单的话看不到真实处理过的书。
+
+    Args:
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        书籍条目列表。每条含 `reference`、`title`、`has_note`
+        与 `note_path`。
+    """
+    books = await db.list_accessible_books(owner_id)
+    entries: List[Dict[str, Any]] = []
+    for book in books:
+        notes = await db.list_notes_for_book(int(book["id"]))
+        # 优先用已完成的那条笔记。
+        completed = sorted(
+            (n for n in notes if n.get("status") == "complete"),
+            key=lambda n: n.get("id", 0),
+        )
+        chosen = completed[-1] if completed else None
+        entries.append({
+            "reference": book_reference(book),
+            "mysql_id": int(book["id"]),
+            "title": book.get("title") or "",
+            "author": book.get("author") or "",
+            "visibility": book.get("visibility") or "private",
+            "owner_id": int(book.get("owner_id") or 0),
+            "has_note": chosen is not None,
+            "note_path": (chosen or {}).get("file_path") or "",
+            "note_language": (chosen or {}).get("language") or "",
+        })
+    return entries
+
+
+async def resolve_accessible_book(reference: str, owner_id: int
+                                  ) -> Optional[Dict[str, Any]]:
+    """按 URL 标识查书，并校验当前用户能不能看。
+
+    Args:
+        reference: URL 里的书籍标识。
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        书籍条目；解析不了或无权查看时返回 None。
+    """
+    text = (reference or "").strip()
+    if not text:
+        return None
+
+    book: Optional[Dict[str, Any]] = None
+    if text.isdigit():
+        found = await db.fetch_book(int(text))
+        if found is not None:
+            book = found
+    if book is None:
+        # 英文书名的标识是 `slugify(title)`。
+        #
+        # **不能靠 `normalize_title` 反推** —— 它会把空白全去掉
+        # 但保留下划线，而 `slugify` 把下划线换成连字符。
+        # `difficult_conversations` 归一后是
+        # `difficult_conversations`，而 slug 是
+        # `difficult-conversations`，两者对不上。
+        #
+        # 所以这里按候选书名逐个反查 —— 候选来自
+        # `normalize_title`（下划线形态）与去连字符形态，
+        # 两者都试。
+        candidates = {normalize_title(text), normalize_title(text.replace("-", "_"))}
+        for candidate in candidates:
+            if not candidate:
+                continue
+            found = await db.find_book_by_title(candidate)
+            if found is not None:
+                book = found
+                break
+    if book is None:
+        return None
+    if not book_is_accessible(book, owner_id):
+        return None
+
+    notes = await db.list_notes_for_book(int(book["id"]))
+    completed = sorted(
+        (n for n in notes if n.get("status") == "complete"),
+        key=lambda n: n.get("id", 0),
+    )
+    chosen = completed[-1] if completed else None
+    return {
+        "reference": book_reference(book),
+        "mysql_id": int(book["id"]),
+        "title": book.get("title") or "",
+        "author": book.get("author") or "",
+        "visibility": book.get("visibility") or "private",
+        "owner_id": int(book.get("owner_id") or 0),
+        "has_note": chosen is not None,
+        "note_path": (chosen or {}).get("file_path") or "",
+        "note_language": (chosen or {}).get("language") or "",
+    }
+
+
+async def read_note_markdown(book_id: int) -> Optional[str]:
+    """读一本书的笔记正文。
+
+    **笔记文件在 MySQL 的 `note.file_path` 里** ——
+    路径带所有者与语言：`notes/{owner_id}/{归一书名}_{语言}.md`。
+    按 id 找最新的那条笔记，读它的文件。
+
+    Args:
+        book_id: MySQL `book.id`。
+
+    Returns:
+        Markdown 原文；没有笔记或文件不在时返回 None。
+    """
+    notes = await db.list_notes_for_book(book_id)
+    if not notes:
+        return None
+
+    # 优先读已完成的那条。
+    ordered = sorted(notes, key=lambda item: (
+        0 if item.get("status") == "complete" else 1,
+        item.get("id", 0),
+    ))
+    for note in ordered:
+        path_text = note.get("file_path") or ""
+        if not path_text:
+            continue
+        path = Path(path_text)
+        if not path.exists():
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if content.strip():
+            return content
+    return None
+
+
+async def find_public_book(title: str) -> Optional[Dict[str, Any]]:
+    """查公共库里有没有这本书。
+
+    Args:
+        title: 原始书名。
+
+    Returns:
+        书籍记录字典；没有时返回 None。
+    """
+    normalized = normalize_title(title)
+    found = await db.find_book_by_title(normalized)
+    if found is None:
+        return None
+    if found.get("owner_id") != PUBLIC_OWNER_ID:
+        return None
+    return found
+
+
+async def find_own_book(title: str, owner_id: int) -> Optional[Dict[str, Any]]:
+    """查用户自己的书。
+
+    Args:
+        title: 原始书名。
+        owner_id: 用户 id。
+
+    Returns:
+        书籍记录字典；没有时返回 None。
+    """
+    normalized = normalize_title(title)
+    found = await db.find_book_by_title(normalized)
+    if found is None:
+        return None
+    if found.get("owner_id") != owner_id:
+        return None
+    return found
+
+
+async def find_reusable_note(book_id: int, language: str,
+                             owner_id: int) -> Optional[Dict[str, Any]]:
+    """找可以复用的笔记。
+
+    **这是「公共库命中」的判定逻辑** —— 遍历这本书的版本，
+    找当前语言已完成（`status = complete`）的笔记。
+
+    命中就直接展示，不重跑 LLM。
+
+    Args:
+        book_id: 书籍 id。
+        language: 笔记语言。
+        owner_id: 请求者 id。用于排除私有版本。
+
+    Returns:
+        含 `note`、`version`、`book` 三条记录的字典；
+        没有可复用的笔记时返回 None。
+    """
+    versions = await db.list_book_versions(book_id)
+    for version in versions:
+        # 私有版本只对主人可见。
+        version_owner = version.get("owner_id", PUBLIC_OWNER_ID)
+        if version_owner != PUBLIC_OWNER_ID and version_owner != owner_id:
+            continue
+        note = await db.find_note_by_version_language(version["id"], language)
+        if note and note.get("status") == "complete":
+            return {"note": note, "version": version}
+    return None
+
+
+async def ensure_book(owner_id: int, title: str, author: str = "",
+                      book_language: str = "cn",
+                      visibility: str = "private") -> Dict[str, Any]:
+    """确保 `book` 表里有这条书。
+
+    同一所有者下同一归一书名只保留一条。
+
+    Args:
+        owner_id: 所有者 id。`0` 表示公共库。
+        title: 原始书名。
+        author: 作者。
+        book_language: 书籍本身的语言。
+        visibility: `private` 或 `public`。
+
+    Returns:
+        书籍记录字典。
+    """
+    normalized = normalize_title(title)
+    found = await db.find_book_by_title(normalized)
+    if found is not None and found.get("owner_id") == owner_id:
+        return found
+    if found is not None:
+        # 归一书名撞了但所有者不同 —— 新建一条，
+        # 靠 `owner_id` 区分。唯一键是「所有者 + 归一书名」，
+        # 所以不会冲突。
+        pass
+    return await db.upsert_book(
+        owner_id=owner_id,
+        title=title,
+        normalized_title=normalized,
+        author=author,
+        book_language=book_language,
+        visibility=visibility,
+        uploader_id=owner_id,
+    )
+
+
+async def ensure_version(book_id: int, owner_id: int, file_path: str,
+                         language: str = "cn", version_label: str = "",
+                         source_type: str = "uploaded",
+                         source: str = "", source_url: str = "",
+                         license: str = "", isbn: str = "",
+                         page_count: int = 0,
+                         uploader_id: int = 0) -> Dict[str, Any]:
+    """确保 `book_version` 表里有这个文件。
+
+    判重依据是文件校验和 —— 内容相同就是同一个版本。
+
+    Args:
+        book_id: 所属书籍 id。
+        owner_id: 所有者 id。
+        file_path: 文件磁盘路径。
+        language: 这个版本的语言。
+        version_label: 版本标识。
+        source_type: `uploaded` / `downloaded` / `public`。
+        source: 来源站点。
+        source_url: 来源地址。
+        license: 许可协议。
+        isbn: ISBN。
+        page_count: 总页数。
+        uploader_id: 上传者 id。
+
+    Returns:
+        版本记录字典。
+    """
+    path = Path(file_path)
+    checksum = ""
+    file_bytes = 0
+    file_format = ""
+    if path.exists():
+        checksum = file_sha256(path)
+        file_bytes = path.stat().st_size
+        file_format = path.suffix.lower().lstrip(".")
+
+    existing = await db.find_version_by_sha256(checksum) if checksum else None
+    if existing is not None:
+        return existing
+
+    return await db.upsert_book_version(
+        book_id=book_id,
+        owner_id=owner_id,
+        file_path=file_path,
+        file_bytes=file_bytes,
+        file_sha256=checksum,
+        file_format=file_format,
+        language=language,
+        version_label=version_label,
+        source_type=source_type,
+        source=source,
+        source_url=source_url,
+        license=license,
+        isbn=isbn,
+        page_count=page_count,
+        uploader_id=uploader_id or owner_id,
+    )
+
+
+async def ensure_note(book_version_id: int, book_id: int, language: str,
+                      contributor_id: Optional[int] = None,
+                      prompt_version: str = "v1") -> Dict[str, Any]:
+    """确保 `note` 表里有这条笔记。
+
+    唯一键是「版本 + 语言」。
+
+    Args:
+        book_version_id: 版本 id。
+        book_id: 书籍 id。
+        language: 笔记语言。
+        contributor_id: 笔记贡献者 id。
+        prompt_version: 提示词版本。
+
+    Returns:
+        笔记记录字典。
+    """
+    return await db.upsert_note(
+        book_version_id=book_version_id,
+        book_id=book_id,
+        language=language,
+        prompt_version=prompt_version,
+        contributor_id=contributor_id,
+    )
+
+
+def notes_markdown_path(owner_id: int, normalized_title: str,
+                        language: str) -> Path:
+    """取笔记 Markdown 的磁盘路径。
+
+    **一个版本每种语言一份笔记**，所以路径必须带语言：
+    多个用户给同一本书生成不同语言的笔记不会撞名。
+
+    ```
+    notes/{owner_id}/{normalized_title}_{language}.md
+    ```
+
+    公共库的书放 `notes/public/`。
+
+    Args:
+        owner_id: 所有者 id。`0` 表示公共库。
+        normalized_title: 归一后的书名。
+        language: 笔记语言。
+
+    Returns:
+        文件路径。
+    """
+    from .state import ROOT
+    folder = "public" if owner_id == PUBLIC_OWNER_ID else str(owner_id)
+    return ROOT / "notes" / folder / f"{normalized_title}_{language}.md"
+
+
+def version_label_for(language: str, uploaded: bool = False) -> str:
+    """自动生成版本标识。
+
+    Args:
+        language: 这个版本的语言。
+        uploaded: 是否是用户上传的。
+
+    Returns:
+        版本标识字符串。
+    """
+    language_name = SUPPORTED_NOTE_LANGUAGES.get(language, language)
+    if uploaded:
+        return f"用户上传（{language_name}）"
+    return f"原始文件（{language_name}）"

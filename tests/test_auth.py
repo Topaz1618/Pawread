@@ -148,10 +148,27 @@ class AuthFlowTest(AsyncHTTPTestCase):
             )
 
     def test_login_redirects_to_google(self):
-        """未配置 OAuth 时，/login 应提示未启用而不是跳转。"""
-        resp = self.fetch("/login", follow_redirects=False)
+        """未配置 OAuth 时，/login 应提示未启用而不是跳转。
+
+        **必须显式 mock 掉 `oauth_enabled`** —— 开发环境里
+        `config/env.local` 通常配好了真实的 Google 凭据，
+        不 mock 的话这个测试在有凭据的机器上必然失败。
+        """
+        with mock.patch.object(auth, "oauth_enabled", return_value=False):
+            resp = self.fetch("/login", follow_redirects=False)
         self.assertEqual(resp.code, 302)
         self.assertIn("login=not_configured", resp.headers["Location"])
+
+    def test_login_redirects_to_google_when_enabled(self):
+        """配好 OAuth 时，/login 应跳到 Google。
+
+        **这一条是前一条的另一半** —— 两条合起来才覆盖
+        「配了」与「没配」两种情况，不受本机环境影响。
+        """
+        with mock.patch.object(auth, "oauth_enabled", return_value=True):
+            resp = self.fetch("/login", follow_redirects=False)
+        self.assertEqual(resp.code, 302)
+        self.assertIn("accounts.google.com", resp.headers["Location"])
 
     def test_callback_rejects_state_mismatch(self):
         """state 不匹配时不应建立会话。"""
@@ -195,11 +212,17 @@ class AuthFlowTest(AsyncHTTPTestCase):
         self.assertIn('data-i18n="auth.login"', page)
 
     def test_logo_links_to_home_on_every_page(self):
-        """三个页面的 logo 都指向首页。"""
-        for path in ("/", "/library", "/read/poor-charlies-almanack"):
+        """三个页面的 logo 都指向首页。
+
+        **`aria-label` 现在走 i18n** —— 模板里写的是英文原文，
+        实际文案由 `data-i18n-title="t5.ariaHome"` 在前端替换。
+        """
+        for path in ("/", "/library", "/pawnotes/poor-charlies-almanack"):
             page = self.fetch(path).body.decode("utf-8")
-            self.assertIn('href="/" aria-label="Pawread 首页"', page,
+            self.assertIn('href="/" aria-label="Pawread home"', page,
                           msg=f"{path} 的 logo 未指向首页")
+            self.assertIn('data-i18n-title="t5.ariaHome"', page,
+                          msg=f"{path} 的 logo 缺少 aria-label 的翻译键")
 
 
 class AvatarTest(unittest.TestCase):

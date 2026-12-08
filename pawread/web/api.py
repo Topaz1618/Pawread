@@ -2,30 +2,110 @@
 
 进度推送走 WebSocket 而不是轮询 —— 抓取一本书要几分钟，
 轮询既费请求又延迟。
+
+**路由**：
+
+| 路径 | 用途 |
+|---|---|
+| `/api/ingest` | 提交书单 |
+| `/api/jobs` | 队列快照 |
+| `/api/jobs/<task_id>` | 单个任务状态 |
+| `/api/jobs/<task_id>/confirm` | 确认使用已命中的书 |
+| `/api/jobs/<task_id>/cancel` | 中止任务（保留已完成进度） |
+| `/api/jobs/<task_id>/resume` | 从断点继续 |
+| `/api/jobs/<task_id>/delete` | 删除任务 |
+| `/api/books` | 书单 + 状态 |
+| `/api/books/<book_id>` | 单本详情 |
+| `/api/notes/<book_id>` | 笔记 Markdown 原文 |
+| `/api/notes/<book_id>/progress` | 保存阅读位置 |
+| `/api/upload/init` | 上传初始化 |
+| `/api/upload/chunk` | 上传分片 |
+| `/api/upload/complete` | 上传完成 |
+| `/api/tasks/upload` | 为待上传的文件批量建任务 |
+| `/api/tasks/<task_id>/upload-failed` | 标记上传失败 |
+| `/api/download/note/<note_id>` | 下载笔记文件 |
+| `/ws/jobs` | 实时进度推送 |
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
+import urllib.parse
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import tornado.web
 import tornado.websocket
 
+from . import auth, db, pipeline, task_state
 from .base import BaseHandler
-from .jobs import MAX_BATCH, QUEUE
+from .jobs import MAX_BATCH, JOB_RUNNER
 from .state import (ROOT, find_book, list_books, load_state,
                     read_note, save_state)
+from .upload import (ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES,
+                     SLICE_BYTES, complete_upload, init_upload,
+                     read_upload_state, write_upload_slice)
+
+
+def content_disposition(filename: str) -> str:
+    """拼 `Content-Disposition` 响应头。
+
+    **文件名可能是中文** —— 直接放进响应头会被 Tornado 拒绝
+    （`Unsafe header value`），笔记下载会直接 500。
+    按 RFC 5987 处理：ASCII 文件名放 `filename`，
+    原文件名用 `filename*`（UTF-8 百分号编码）。
+
+    Args:
+        filename: 目标文件名。
+
+    Returns:
+        `Content-Disposition` 头的完整取值。
+    """
+    # ASCII 兜底名 —— 去掉非 ASCII 字符与引号、反斜杠，
+    # 这些字符会破坏 `filename="..."` 的结构。
+    ascii_name = filename.encode("ascii", "ignore").decode("ascii")
+    ascii_name = re.sub(r'["\\\r\n]', "", ascii_name).strip()
+    if not ascii_name:
+        # 原名全是中文 —— 给一个通用名兜底。
+        ascii_name = "note.md"
+    # `filename*` 的百分号编码 —— 编码所有非安全字符。
+    quoted = urllib.parse.quote(filename, safe="")
+    return (f'attachment; filename="{ascii_name}"; '
+            f"filename*=UTF-8''{quoted}")
+
+
+def _to_int(value: Any, default: int = 0) -> int:
+    """把 Redis 里读回来的值转成整数。
+
+    **Redis 的 HASH 里所有值都是字符串** —— `stage1_progress`
+    存进去是 `"100"`，读出来还是 `"100"`。前端按
+    `typeof value === 'number'` 判断字段类型，拿到字符串就
+    会退回别的字段去取进度。
+
+    Args:
+        value: 原始值。
+        default: 转换失败时的缺省值。
+
+    Returns:
+        整数；转换不了时返回 `default`。
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 class IngestHandler(BaseHandler):
     """提交书单。
 
-    请求体：`{"titles": ["书名", ...], "authors": ["作者", ...]}`
+    请求体：`{"titles": ["书名", ...], "authors": ["作者", ...],
+    "note_language": "cn"}`
     """
 
-    def post(self) -> None:
+    async def post(self) -> None:
         """接收书单并入队。
 
         Returns:
@@ -53,29 +133,565 @@ class IngestHandler(BaseHandler):
         if len(cleaned) > MAX_BATCH:
             self.write_json({
                 "error": f"一次最多 {MAX_BATCH} 本，本次收到 {len(cleaned)} 本",
-                "accepted": len(cleaned[:MAX_BATCH]),
+                "accepted": len(MAX_BATCH and cleaned[:MAX_BATCH]),
             }, 400)
             return
 
-        QUEUE.start()
-        jobs = QUEUE.submit(cleaned, authors)
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+
+        # 笔记语言：请求体指定的优先，否则按浏览器语言偏好。
+        note_language = body.get("note_language") or ""
+        if note_language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
+            note_language = pipeline.negotiate_language(
+                self.request.headers.get("Accept-Language", ""))
+
+        visibility = body.get("visibility") or "private"
+        if visibility not in ("private", "public"):
+            visibility = "private"
+
+        JOB_RUNNER.start()
+        jobs = JOB_RUNNER.submit(cleaned, authors, owner_id=owner_id,
+                            note_language=note_language,
+                            visibility=visibility)
+        # 资源信息在 Redis —— 逐个读回来拼进响应。
+        payloads = []
+        for job in jobs:
+            resource = await task_state.read_resource(job.task_id)
+            payloads.append(job.to_dict(resource))
         self.write_json({
             "ok": True,
             "count": len(jobs),
-            "jobs": [j.to_dict() for j in jobs],
+            "note_language": note_language,
+            "jobs": payloads,
         })
 
 
 class JobsHandler(BaseHandler):
-    """队列快照。"""
+    """队列快照。
 
-    def get(self) -> None:
-        """返回全部任务。
+    **只返回当前用户自己的任务** —— 上传进度、下载进度、
+    笔记生成进度都是私有的。
+    """
+
+    async def get(self) -> None:
+        """返回当前用户的任务。
 
         Returns:
             无。
         """
-        self.write_json({"jobs": QUEUE.snapshot()})
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        jobs = await JOB_RUNNER.snapshot_async(owner_id=owner_id)
+        self.write_json({"jobs": jobs})
+
+
+class JobDetailHandler(BaseHandler):
+    """单个任务的状态。
+
+    **任务状态在 Redis** —— 进程重启后仍能查到。
+    """
+
+    async def get(self, task_id: str) -> None:
+        """返回任务状态。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            无。
+        """
+        data = await task_state.read_task(task_id)
+        if data is None:
+            self.write_json({"error": "没有这个任务"}, 404)
+            return
+        data["id"] = task_id
+        data["progress"] = await task_state.read_progress(task_id)
+        # ★ 两段进度要转成整数 ——
+        # ★ Redis 的 HASH 里所有值都是字符串，直接透传的话
+        # ★ 前端 `typeof job.stage1_progress === 'number'` 判断不成立，
+        # ★ 会退回 `job.progress`，阶段二显示阶段一的数字。
+        #
+        # ★ 但「字段不存在」要保持不存在 ——
+        # ★ 前端 `stage1Percent()` 的兜底逻辑是
+        # ★ 「字段缺失 + 状态是 verified/noting/noted/available → 100%」。
+        # ★ 一律转成 0 的话，阶段一完成的书也会显示 0%：
+        # ★ 那个字段缺失正是「阶段一已完成」的历史任务的形态。
+        for key in ("stage1_progress", "stage2_progress"):
+            if data.get(key) is None:
+                continue
+            data[key] = _to_int(data.get(key))
+        self.write_json(data)
+
+
+class JobConfirmHandler(BaseHandler):
+    """确认使用已命中的书。
+
+    检索命中公共库时任务停在 `available` 状态 ——
+    用户点「✓」之后才启动笔记生成，避免白烧 token。
+    """
+
+    async def post(self, task_id: str) -> None:
+        """启动笔记生成。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            无。
+        """
+        data = await task_state.read_task(task_id)
+        if data is None:
+            self.write_json({"error": "没有这个任务"}, 404)
+            return
+        if data.get("state") != task_state.STATE_AVAILABLE:
+            self.write_json({
+                "error": f"任务当前状态是 {data.get('state')}，不需要确认"
+            }, 400)
+            return
+
+        job = JOB_RUNNER.get(task_id)
+        if job is None:
+            self.write_json({"error": "任务不在队列里"}, 404)
+            return
+        # 资源信息在 Redis —— `data` 已经是任务 HASH 的内容。
+        if not data.get("file"):
+            self.write_json({"error": "任务没有可用的文件"}, 400)
+            return
+
+        # **用户认证过这个源** —— 记进 `book_version.user_verified`。
+        # 下次检索同一本书时优先复用它，不再重新去找。
+        if job.version_id:
+            await db.mark_version_verified(job.version_id)
+
+        JOB_RUNNER.start()
+        JOB_RUNNER.requeue(task_id)
+        self.write_json({"ok": True, "task_id": task_id})
+
+
+class JobCancelHandler(BaseHandler):
+    """中止任务。
+
+    **中止不是失败** —— 已完成的块保留在 Redis 与磁盘上，
+    之后可以恢复，从断点接着跑。
+    """
+
+    async def post(self, task_id: str) -> None:
+        """中止任务。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            无。
+        """
+        data = await task_state.read_task(task_id)
+        if data is None:
+            self.write_json({"error": "没有这个任务"}, 404)
+            return
+
+        ok = await JOB_RUNNER.cancel(task_id)
+        if not ok:
+            self.write_json({
+                "error": f"任务当前状态是 {data.get('state')}，不能中止"
+            }, 400)
+            return
+        self.write_json({"ok": True, "task_id": task_id})
+
+
+class JobResumeHandler(BaseHandler):
+    """恢复被中止的任务。
+
+    从断点接着跑 —— 已完成的块不会重跑。
+    """
+
+    async def post(self, task_id: str) -> None:
+        """恢复任务。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            无。
+        """
+        data = await task_state.read_task(task_id)
+        if data is None:
+            self.write_json({"error": "没有这个任务"}, 404)
+            return
+
+        ok = await JOB_RUNNER.resume(task_id)
+        if not ok:
+            self.write_json({
+                "error": f"任务当前状态是 {data.get('state')}，不能恢复"
+            }, 400)
+            return
+        JOB_RUNNER.start()
+        self.write_json({"ok": True, "task_id": task_id})
+
+
+class JobDeleteHandler(BaseHandler):
+    """删除任务。
+
+    **不可逆** —— Redis 里的任务状态、块清单、磁盘上的块笔记全部清掉，
+    之后无法恢复。
+    """
+
+    async def post(self, task_id: str) -> None:
+        """删除任务。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            无。
+        """
+        data = await task_state.read_task(task_id)
+        if data is None:
+            self.write_json({"error": "没有这个任务"}, 404)
+            return
+
+        ok = await JOB_RUNNER.delete(task_id)
+        if not ok:
+            self.write_json({"error": "删除失败"}, 400)
+            return
+        self.write_json({"ok": True, "task_id": task_id})
+
+
+class UploadTasksHandler(BaseHandler):
+    """为一批待上传的文件创建任务。
+
+    **任务先建，文件后传** —— 用户点「确认开始」的那一刻，
+    任务就出现在列表里，状态是 `uploading`。上传失败就是任务失败。
+
+    请求体：
+    ```json
+    {"files": [{"filename": "book.pdf", "file_bytes": 12345678}],
+     "note_language": "cn", "visibility": "private"}
+    ```
+
+    响应：`{"task_ids": ["...", "..."], "tasks": [{...}, ...]}`
+    """
+
+    async def post(self) -> None:
+        """批量创建上传任务。
+
+        Returns:
+            无。
+        """
+        body = self.json_body()
+        raw_files = body.get("files")
+        if not isinstance(raw_files, list) or not raw_files:
+            self.write_json({"error": "files 必须是非空数组"}, 400)
+            return
+        if len(raw_files) > MAX_UPLOAD_FILES:
+            self.write_json({
+                "error": f"一次最多上传 {MAX_UPLOAD_FILES} 个文件",
+                "max_files": MAX_UPLOAD_FILES,
+            }, 400)
+            return
+
+        files: List[Dict[str, Any]] = []
+        for item in raw_files:
+            if not isinstance(item, dict):
+                continue
+            filename = str(item.get("filename") or "").strip()
+            if not filename:
+                continue
+            suffix = Path(filename).suffix.lower()
+            if suffix not in ALLOWED_EXTENSIONS:
+                self.write_json({
+                    "error": f"不支持的文件类型 {suffix or '（无扩展名）'}",
+                    "allowed": sorted(ALLOWED_EXTENSIONS),
+                }, 400)
+                return
+            try:
+                file_bytes = int(item.get("file_bytes") or 0)
+            except (TypeError, ValueError):
+                file_bytes = 0
+            if file_bytes <= 0:
+                self.write_json({"error": f"{filename} 的大小无效"}, 400)
+                return
+            if file_bytes > MAX_UPLOAD_BYTES:
+                self.write_json({
+                    "error": f"{filename} 超过上限"
+                             f"（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）"
+                }, 400)
+                return
+            files.append({"filename": filename, "file_bytes": file_bytes})
+
+        if not files:
+            self.write_json({"error": "没有有效的文件"}, 400)
+            return
+
+        visibility = body.get("visibility") or "private"
+        if visibility not in ("private", "public"):
+            visibility = "private"
+
+        note_language = body.get("note_language") or ""
+        if note_language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
+            note_language = pipeline.negotiate_language(
+                self.request.headers.get("Accept-Language", ""))
+
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        if visibility == "public":
+            owner_id = pipeline.PUBLIC_OWNER_ID
+
+        jobs = JOB_RUNNER.submit_uploads(files, owner_id=owner_id,
+                                    note_language=note_language,
+                                    visibility=visibility)
+
+        # 任务建好了就写进 Redis —— 页面刷新后还能看到。
+        for job in jobs:
+            await task_state.write_task(job.task_id, {
+                "id": job.task_id,
+                "owner_id": job.owner_id,
+                "title": job.title,
+                "author": job.author,
+                "note_language": job.note_language,
+                "visibility": job.visibility,
+                "state": job.state,
+                "stage": task_state.STAGE_ACQUIRE,
+                "progress": 0,
+                "detail": "等待上传",
+                "error": "",
+                "created_time": int(job.created_at),
+                # ★ 来源、文件名、字节数都要落 Redis ——
+                # ★ 服务重启后内存里的字段全没了。不记来源，
+                # ★ 恢复时就分不清「上传的任务」与「检索的任务」，
+                # ★ 上传的任务会掉进检索路径，命中库里同一本书，
+                # ★ 让用户点「用这一本」——而他上传的文件还没传完。
+                "origin": task_state.ORIGIN_UPLOAD,
+                "upload_filename": job.upload_filename,
+                "upload_bytes": job.upload_bytes,
+            })
+            await task_state.set_state(job.task_id, job.state,
+                                       detail="等待上传", progress=0)
+            JOB_RUNNER.send_job_message(job)
+
+        # 资源信息在 Redis —— 逐个读回来拼进响应。
+        payloads = []
+        for job in jobs:
+            resource = await task_state.read_resource(job.task_id)
+            payloads.append(job.to_dict(resource))
+        self.write_json({
+            "ok": True,
+            "task_ids": [job.task_id for job in jobs],
+            "tasks": payloads,
+        })
+
+
+class UploadFailedHandler(BaseHandler):
+    """标记上传失败。
+
+    **上传失败就是任务失败** —— 任务已经建好了，状态从
+    `uploading` 变成 `failed`，带上失败原因。
+    """
+
+    async def post(self, task_id: str) -> None:
+        """标记上传失败。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            无。
+        """
+        body = self.json_body()
+        reason = str(body.get("reason") or "上传失败")
+        ok = await JOB_RUNNER.mark_upload_failed(task_id, reason)
+        if not ok:
+            self.write_json({"error": "任务不存在"}, 404)
+            return
+        self.write_json({"ok": True, "task_id": task_id})
+
+
+class UploadInitHandler(BaseHandler):
+    """上传初始化。
+
+    请求体：`{"filename": "book.pdf", "file_bytes": 12345678,
+    "task_id": "..."}`
+
+    响应里有 `received_slices` —— 客户端据此补传断掉的那片。
+    """
+
+    async def post(self) -> None:
+        """初始化一次上传。
+
+        Returns:
+            无。
+        """
+        body = self.json_body()
+        filename = str(body.get("filename") or "")
+        file_bytes = int(body.get("file_bytes") or 0)
+        task_id = str(body.get("task_id") or "")
+
+        suffix = Path(filename).suffix.lower()
+        if suffix not in ALLOWED_EXTENSIONS:
+            self.write_json({
+                "error": f"不支持的文件类型 {suffix or '（无扩展名）'}",
+                "allowed": sorted(ALLOWED_EXTENSIONS),
+            }, 400)
+            return
+        if file_bytes <= 0:
+            self.write_json({"error": "文件大小无效"}, 400)
+            return
+        if file_bytes > MAX_UPLOAD_BYTES:
+            self.write_json({
+                "error": f"文件超过上限（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）"
+            }, 400)
+            return
+
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+
+        info = await init_upload(filename, file_bytes, owner_id, task_id)
+        self.write_json(info)
+
+
+class UploadChunkHandler(BaseHandler):
+    """上传一个分片。
+
+    请求体是分片的原始字节，`X-Slice-Index` 头带序号。
+    """
+
+    async def post(self) -> None:
+        """接收一个分片。
+
+        Returns:
+            无。
+        """
+        upload_id = self.get_argument("upload_id", "")
+        if not upload_id:
+            self.write_json({"error": "缺少 upload_id"}, 400)
+            return
+        try:
+            slice_index = int(self.get_argument("slice_index", ""))
+        except ValueError:
+            self.write_json({"error": "slice_index 必须是整数"}, 400)
+            return
+
+        state = await read_upload_state(upload_id)
+        if state is None:
+            self.write_json({"error": "上传不存在或已过期"}, 404)
+            return
+
+        data = self.request.body
+        if len(data) > SLICE_BYTES:
+            self.write_json({
+                "error": f"分片超过上限（{SLICE_BYTES // (1024 * 1024)} MB）"
+            }, 413)
+            return
+
+        ok = await write_upload_slice(upload_id, slice_index, data)
+        if not ok:
+            self.write_json({"error": "写入分片失败"}, 500)
+            return
+        self.write_json({"ok": True, "slice_index": slice_index})
+
+
+class UploadCompleteHandler(BaseHandler):
+    """上传完成。
+
+    把分片合并成一个文件，**挂到任务上** —— 落库与生成笔记
+    由 worker 统一推进。
+    """
+
+    async def post(self) -> None:
+        """合并分片并挂到任务上。
+
+        Returns:
+            无。
+        """
+        body = self.json_body()
+        upload_id = str(body.get("upload_id") or "")
+        if not upload_id:
+            self.write_json({"error": "缺少 upload_id"}, 400)
+            return
+
+        state = await read_upload_state(upload_id)
+        if state is None:
+            self.write_json({"error": "上传不存在或已过期"}, 404)
+            return
+
+        visibility = body.get("visibility") or "private"
+        if visibility not in ("private", "public"):
+            visibility = "private"
+
+        note_language = body.get("note_language") or ""
+        if note_language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
+            note_language = pipeline.negotiate_language(
+                self.request.headers.get("Accept-Language", ""))
+
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        if visibility == "public":
+            owner_id = pipeline.PUBLIC_OWNER_ID
+
+        result = await complete_upload(upload_id, owner_id=owner_id,
+                                       visibility=visibility,
+                                       note_language=note_language)
+        if result is None:
+            self.write_json({"error": "分片不完整，无法合并"}, 400)
+            return
+
+        # 合并成功但任务挂了 —— 要告诉前端这是失败。
+        if not result.get("ok"):
+            task_id = result.get("task_id", "")
+            if task_id:
+                await JOB_RUNNER.mark_upload_failed(
+                    task_id, str(result.get("error") or "上传完成但任务无效"))
+            self.write_json({"error": result.get("error") or "上传失败"}, 400)
+            return
+
+        self.write_json(result)
+
+
+class NoteDownloadHandler(BaseHandler):
+    """下载笔记文件。
+
+    返回文件本身（`Content-Disposition: attachment`），
+    不是 JSON —— 前端「下载」按钮要的是真文件。
+    """
+
+    async def get(self, note_id: str) -> None:
+        """下载笔记。
+
+        Args:
+            note_id: 笔记 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(note_id)
+        except ValueError:
+            self.write_json({"error": "笔记 id 无效"}, 400)
+            return
+
+        note = await db.fetch_note(numeric_id)
+        if note is None:
+            self.write_json({"error": "没有这条笔记"}, 404)
+            return
+        if note.get("status") != "complete":
+            self.write_json({"error": "笔记还没生成完"}, 409)
+            return
+
+        path = note.get("file_path") or ""
+        if not path:
+            self.write_json({"error": "笔记没有文件路径"}, 404)
+            return
+
+        file_path = Path(path)
+        if not file_path.exists():
+            self.write_json({"error": "笔记文件不存在"}, 404)
+            return
+
+        filename = file_path.name
+        self.set_header("Content-Type", "text/markdown; charset=UTF-8")
+        self.set_header("Content-Disposition", content_disposition(filename))
+        with file_path.open("rb") as handle:
+            self.write(handle.read())
 
 
 class BooksHandler(BaseHandler):
@@ -123,6 +739,58 @@ class BooksHandler(BaseHandler):
         return "cn"
 
 
+class PawnotesBooksHandler(BaseHandler):
+    """阅读页侧边栏的书单。
+
+    **数据源是 MySQL** —— 任务流水线写进的是 `book` / `note` 表，
+    读 JSON 清单的话看不到真实处理过的书。
+
+    查询参数 `scope` 决定显示哪些：
+    - `all` —— 全部（默认）
+    - `mine` —— 当前用户自己的书
+    - `public` —— 公共库的书
+
+    **未登录时只看得到公共库** —— 未登录不允许上传。
+    """
+    async def get(self) -> None:
+        """返回侧边栏书单。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        scope = self.get_argument("scope", "all")
+        if scope not in ("all", "mine", "public"):
+            scope = "all"
+
+        entries = await pipeline.list_accessible_books(owner_id)
+
+        # 「我的书」= 当前用户自己的书（不含公共库的那批）。
+        # 「公共库」= `owner_id` 是公共库所有者的书。
+        if scope == "mine":
+            visible = [e for e in entries if e["owner_id"] == owner_id]
+        elif scope == "public":
+            visible = [e for e in entries
+                       if e["owner_id"] == pipeline.PUBLIC_OWNER_ID]
+        else:
+            visible = entries
+
+        self.write_json({
+            "books": visible,
+            "scope": scope,
+            "total": len(visible),
+            "counts": {
+                "all": len(entries),
+                "mine": sum(1 for e in entries
+                            if e["owner_id"] == owner_id),
+                "public": sum(1 for e in entries
+                              if e["owner_id"] == pipeline.PUBLIC_OWNER_ID),
+            },
+            "owner_id": owner_id,
+        })
+
+
 class BookHandler(BaseHandler):
     """单本详情。"""
 
@@ -159,6 +827,104 @@ class NoteHandler(BaseHandler):
             self.write_json({"error": "这本书还没有笔记"}, 404)
             return
         self.write_json({"book_id": book_id, "markdown": note})
+
+
+class LiveNoteHandler(BaseHandler):
+    """生成中的笔记与进度。
+
+    **整本书的 Markdown 要等全部块跑完才写盘** —— 但用户在
+    生成过程中就想看已经写出来的部分。这个接口把已完成的块
+    拼起来，并带上两个阶段各自的进度。
+
+    **书籍标识可以是书名 slug，也可以是 MySQL 的 `book.id`**
+    —— 中文书名 slug 出来是空串，任务卡片只能用 id。
+
+    没有正在生成的任务时，返回 404 与完整笔记（如果有）。
+    """
+
+    async def get(self, book_id: str) -> None:
+        """返回生成中的笔记片段与进度。
+
+        Args:
+            book_id: 书籍标识 —— 书名 slug 或 MySQL `book.id`。
+
+        Returns:
+            无。
+        """
+        # 局部导入 —— `resume` 依赖 `reader`，模块级导入会成环。
+        from . import resume
+
+        resolved = await pipeline.resolve_book_reference(book_id)
+        if resolved is None:
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        mysql_book_id = resolved["mysql_id"]
+        title = resolved["title"]
+
+        # ★ 先确定这次要看哪种语言的笔记 ——
+        # ★ 同一本书可能有多个任务（用户用不同语言跑了好几遍）。
+        # ★ 不按语言分开找的话，「刚建的中文任务」会被旧的英文任务
+        # ★ 顶掉，阅读页显示的是旧任务的进度，新任务看着像没进度。
+        notes = await db.list_notes_for_book(mysql_book_id)
+        completed = sorted(
+            (n for n in notes if n.get("status") == "complete"),
+            key=lambda n: n.get("id", 0),
+        )
+        # ★ 用「最近完成的那条笔记」的语言 ——
+        # ★ 侧边栏与阅读页显示的都是它，两边要对得上。
+        note_language = (completed[-1].get("language") or "") if completed else ""
+
+        task = await task_state.find_task_by_book_id(mysql_book_id, note_language)
+        if task is None:
+            # 没有正在生成的任务 —— 走完整笔记。
+            note = await pipeline.read_note_markdown(mysql_book_id)
+            if note is None:
+                self.write_json({"error": "这本书还没有笔记"}, 404)
+                return
+            self.write_json({
+                "book_id": book_id,
+                "markdown": note,
+                "complete": True,
+                "live": False,
+                "finished": 0,
+                "total": 0,
+                "stage1_progress": 100,
+                "stage2_progress": 100,
+                "stage1_detail": "",
+                "stage2_detail": "",
+                "state": "noted",
+            })
+            return
+
+        task_id = task.get("id") or ""
+        state = task.get("state") or ""
+        partial = await resume.read_partial_markdown(task_id, title=title)
+
+        stage1 = await task_state.read_stage_progress(
+            task_id, task_state.STAGE_ACQUIRE)
+        stage2 = await task_state.read_stage_progress(
+            task_id, task_state.STAGE_NOTE)
+        details = await task_state.read_stage_details(task_id)
+
+        # **「还在生成吗」由任务状态说了算** ——
+        # 任务完成时切片清单会被清掉，只看清单会以为还在生成。
+        still_running = state in task_state.RESUMABLE_STATES
+        complete = (not still_running) or partial["complete"]
+
+        self.write_json({
+            "book_id": book_id,
+            "task_id": task_id,
+            "markdown": partial["markdown"],
+            "finished": partial["finished"],
+            "total": partial["total"],
+            "complete": complete,
+            "live": still_running and not partial["complete"],
+            "stage1_progress": stage1 if stage1 is not None else 0,
+            "stage2_progress": stage2 if stage2 is not None else 0,
+            "stage1_detail": details["stage1_detail"],
+            "stage2_detail": details["stage2_detail"],
+            "state": state,
+        })
 
 
 class ProgressHandler(BaseHandler):
@@ -224,17 +990,25 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
     """任务进度推送。
 
     连接后先发一次全量快照，之后只推变化。
+
+    **只推送当前用户自己的任务** —— 上传进度、下载进度、
+    笔记生成进度都是私有的，其他用户的连接收不到。
     """
 
-    def open(self) -> None:  # noqa: D102 - Tornado 接口
+    async def open(self) -> None:  # noqa: D102 - Tornado 接口
         """建立连接。
 
         Returns:
             无。
         """
-        self._callback = self._send_job
-        QUEUE.subscribe(self._callback)
-        self._send_snapshot()
+        # 连接标识符 —— 注销时按它精确删除，不用比对回调函数。
+        self._connection_id = uuid.uuid4().hex
+        # 登录用户 id —— 推送时按它判断这个连接该收哪些任务。
+        user = await auth.current_user(self)
+        self._owner_id = int(user["id"]) if user else 0
+        JOB_RUNNER.add_client_message_callback(
+            self._connection_id, self._owner_id, self._send_job)
+        await self._send_snapshot()
 
     def on_close(self) -> None:  # noqa: D102 - Tornado 接口
         """断开连接。
@@ -242,7 +1016,8 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
         Returns:
             无。
         """
-        QUEUE.unsubscribe(getattr(self, "_callback", None))
+        JOB_RUNNER.remove_client_message_callback(
+            getattr(self, "_connection_id", ""))
 
     def check_origin(self, origin: str) -> bool:  # noqa: D102
         """允许同源。
@@ -255,15 +1030,16 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
         """
         return True
 
-    def _send_snapshot(self) -> None:
-        """推送全量快照。
+    async def _send_snapshot(self) -> None:
+        """推送全量快照 —— 只含当前用户自己的任务。
 
         Returns:
             无。
         """
         try:
+            jobs = await JOB_RUNNER.snapshot_async(owner_id=self._owner_id)
             self.write_message(json.dumps(
-                {"type": "snapshot", "jobs": QUEUE.snapshot()},
+                {"type": "snapshot", "jobs": jobs},
                 ensure_ascii=False))
         except tornado.websocket.WebSocketClosedError:
             pass
@@ -281,4 +1057,4 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
             self.write_message(json.dumps({"type": "job", "job": job},
                                           ensure_ascii=False))
         except tornado.websocket.WebSocketClosedError:
-            QUEUE.unsubscribe(self._callback)
+            JOB_RUNNER.remove_client_message_callback(self._connection_id)

@@ -41,53 +41,91 @@
         </div>
       </section>
 
-      <!-- Filter & Search Toolbar：与 templates/orders.html 完全一致 -->
-      <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-space-md p-space-sm rounded-lg bg-surface-container-lowest/60 backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.02)]">
-        <!-- Filter Pills Tabs -->
-        <div class="flex items-center gap-space-xs overflow-x-auto pb-1 lg:pb-0 scrollbar-none" id="queueFilters"></div>
-        <!-- Search Input -->
-        <div class="relative min-w-[280px]">
-          <span class="material-symbols-outlined text-outline absolute left-space-md top-1/2 -translate-y-1/2 text-[18px]">search</span>
-          <input class="w-full pl-10 pr-space-md py-2 rounded-full bg-surface-container-low/80 border border-pink-100/60 font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none focus:bg-white focus:border-pink-300 transition-all"
-                 id="queueSearch" type="text" data-i18n-ph="ingest.search"/>
-        </div>
-      </div>
-
-      <!-- Orders Container (Rich Frosted Rows)：与 templates/orders.html 完全一致 -->
-      <div class="flex flex-col gap-space-md" id="queueList"></div>
 
       <!-- Pagination Strip：与 templates/orders.html 完全一致 -->
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-space-md py-space-sm px-space-md rounded-full bg-surface-container-lowest/60 backdrop-blur-md">
-        <span class="font-label-md text-label-md text-on-surface-variant" id="paginationCountText">Showing <strong>0</strong> of <strong>0</strong> tasks</span>
-        <div class="flex items-center gap-space-xs">
-          <button class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-outline cursor-not-allowed" disabled=""><span class="material-symbols-outlined text-[18px]">chevron_left</span></button>
-          <button class="w-8 h-8 rounded-full bg-[#000000] text-white font-label-sm text-label-sm font-semibold flex items-center justify-center shadow-sm">1</button>
-          <button class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-outline cursor-not-allowed" disabled=""><span class="material-symbols-outlined text-[18px]">chevron_right</span></button>
+
+      <!-- 上传面板：检索不到书时从这里手动上传 -->
+      <div id="uploadPanel" class="hidden p-space-lg rounded-lg bg-surface-container-lowest/80 backdrop-blur-2xl border border-pink-100/80 shadow-[0_12px_32px_-8px_rgba(244,162,140,0.08)]">
+        <div class="flex items-start justify-between gap-space-md mb-space-md">
+          <div class="flex flex-col gap-1">
+            <span class="font-headline-sm text-headline-sm text-on-surface font-semibold" data-i18n="upload.title"></span>
+            <span class="font-body-md text-body-md text-on-surface-variant" data-i18n="upload.desc"></span>
+          </div>
+          <button id="uploadCloseBtn" type="button" class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-outline hover:bg-pink-50/70 transition-colors">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+
+        <div class="flex flex-col gap-space-md">
+          <!-- 拖拽区 + 文件选择 -->
+          <div id="uploadDropZone"
+               class="flex flex-col items-center justify-center gap-space-sm rounded-lg border-2 border-dashed border-pink-100/80 bg-surface-container-low/40 px-space-md py-space-lg transition-all">
+            <span class="material-symbols-outlined text-[28px] text-[#9d5b74]">cloud_upload</span>
+            <span class="font-body-md text-body-md text-on-surface-variant" data-i18n="upload.dropHint"></span>
+            <label class="flex flex-col gap-1 w-full max-w-sm">
+              <span class="font-label-sm text-label-sm text-on-surface-variant" data-i18n="upload.file"></span>
+              <input id="uploadFileInput" type="file" multiple
+                     accept=".pdf,.epub,.txt,.text,.md"
+                     class="w-full rounded-lg bg-surface-container-low/80 border border-pink-100/60 px-space-md py-2 font-body-md text-body-md text-on-surface focus:outline-none focus:bg-white focus:border-pink-300 transition-all"/>
+            </label>
+            <span class="font-label-sm text-label-sm text-on-surface-variant" data-i18n="upload.limits"></span>
+          </div>
+
+          <!-- 待上传文件列表 —— 每行一个文件，带独立进度条 -->
+          <div id="uploadFileList" class="flex flex-col gap-space-sm"></div>
+
+          <div class="flex flex-col sm:flex-row gap-space-md">
+            <!-- 可见性 -->
+            <label class="flex flex-col gap-1 flex-1">
+              <span class="font-label-sm text-label-sm text-on-surface-variant" data-i18n="upload.visibility"></span>
+              <select id="uploadVisibility"
+                      class="w-full rounded-lg bg-surface-container-low/80 border border-pink-100/60 px-space-md py-2 font-body-md text-body-md text-on-surface focus:outline-none focus:bg-white focus:border-pink-300 transition-all">
+                <option value="private" data-i18n="upload.private"></option>
+                <option value="public" data-i18n="upload.public"></option>
+              </select>
+            </label>
+
+            <!-- 笔记语言 -->
+            <label class="flex flex-col gap-1 flex-1">
+              <span class="font-label-sm text-label-sm text-on-surface-variant" data-i18n="upload.noteLanguage"></span>
+              <select id="uploadLanguage"
+                      class="w-full rounded-lg bg-surface-container-low/80 border border-pink-100/60 px-space-md py-2 font-body-md text-body-md text-on-surface focus:outline-none focus:bg-white focus:border-pink-300 transition-all">
+                <option value="" data-i18n="upload.autoLanguage"></option>
+                <option value="zh">中文（简体）</option>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+                <option value="it">Italiano</option>
+                <option value="ko">한국어</option>
+                <option value="ja">日本語</option>
+                <option value="de">Deutsch</option>
+                <option value="fr">Français</option>
+                <option value="ru">Русский</option>
+              </select>
+            </label>
+          </div>
+
+          <!-- 进度 -->
+          <div class="flex flex-col gap-1">
+            <div class="flex items-center justify-between">
+              <span id="uploadStatus" class="font-label-sm text-label-sm text-on-surface-variant"></span>
+              <span id="uploadProgressText" class="font-label-sm text-label-sm text-on-surface-variant tabular-nums">0%</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-zinc-200/70 overflow-hidden">
+              <div id="uploadProgressBar" class="h-full rounded-full bg-[#9d5b74] transition-all duration-300" style="width:0%"></div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-end gap-space-sm">
+            <button id="uploadStartBtn" type="button"
+                    class="bg-[#000000] text-white hover:bg-[#1f2937] rounded-full px-6 py-2.5 transition-all shadow-[0_8px_20px_-6px_rgba(0,0,0,0.25)] flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px]">upload</span>
+              <span class="font-label-md text-label-md font-semibold" data-i18n="upload.start"></span>
+            </button>
+          </div>
         </div>
       </div>
 
-      <!-- Sanctuary Guarantee & Support Banner：与 templates/orders.html 完全一致 -->
-      <div class="relative overflow-hidden rounded-lg p-space-xl bg-gradient-to-r from-surface-container-lowest/90 via-surface-container-low/80 to-surface-container-lowest/90 backdrop-blur-2xl shadow-[0_20px_48px_-16px_rgba(244,162,140,0.18)]">
-        <!-- Subtle Inner Shimmer Arc -->
-        <div class="absolute -right-16 -bottom-16 w-64 h-64 bg-pink-200/40 rounded-full blur-3xl pointer-events-none"></div>
-        <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-space-lg relative z-10">
-          <div class="flex items-start gap-space-md max-w-3xl">
-            <div class="w-11 h-11 rounded-full bg-pink-100/80 border border-pink-200/60 flex items-center justify-center shrink-0 text-[#9d5b74]">
-              <span class="material-symbols-outlined text-[24px]">support_agent</span>
-            </div>
-            <div class="flex flex-col gap-space-xs">
-              <span class="font-headline-sm text-headline-sm text-on-surface font-semibold" data-i18n="ingest.guarantee"></span>
-              <p class="font-body-md text-body-md text-on-surface-variant leading-relaxed" data-i18n="ingest.guaranteeDesc"></p>
-            </div>
-          </div>
-          <div class="shrink-0 w-full sm:w-auto">
-            <a class="inline-flex w-full sm:w-auto justify-center items-center gap-space-xs px-space-lg py-3 rounded-full bg-[#000000] text-white hover:bg-[#1f2937] font-label-lg text-label-lg transition-transform active:scale-95 shadow-[0_8px_20px_-6px_rgba(0,0,0,0.25)]" href="/library">
-              <span class="material-symbols-outlined text-[18px]">menu_book</span>
-              <span data-i18n="nav.library"></span>
-            </a>
-          </div>
-        </div>
-      </div>
+
 
     </div>
   </div>
@@ -95,5 +133,6 @@
 {% end %}
 
 {% block scripts %}
+<script src="/static/js/jobcard.js"></script>
 <script src="/static/js/ingest.js"></script>
 {% end %}

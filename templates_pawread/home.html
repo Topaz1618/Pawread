@@ -1,0 +1,435 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title data-i18n="t5.pageTitle">Pawread — 首页与输入（含任务列表）</title>
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link href="https://fonts.gstatic.com" rel="preconnect" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Syne:wght@500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="/static/js/tailwind-config.js"></script>
+<style>
+@layer base {
+  html, body { margin: 0; padding: 0; }
+  body { overscroll-behavior: none; }
+  main > :first-child { margin-top: 0 !important; }
+  main > :last-child { margin-bottom: 0 !important; }
+}
+::-webkit-scrollbar { display: none; }
+.pawrune-sanctuary-bg {
+  background: radial-gradient(130% 90% at 50% -10%, #fce7f3 0%, #f3e8ff 40%, #faf5ff 75%, #ffffff 100%) fixed;
+}
+.material-symbols-outlined {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  vertical-align: middle;
+  user-select: none;
+}
+
+/* 任务卡片折叠抽屉 */
+.task-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1), opacity 220ms ease;
+  opacity: 0;
+}
+.task-card.is-open .task-drawer {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.task-drawer > div { overflow: hidden; }
+.task-chevron { transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1); }
+.task-card.is-open .task-chevron { transform: rotate(180deg); }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+  border-radius: 9999px; border: 1px solid transparent;
+  font-family: 'Manrope', sans-serif; font-size: 11px; line-height: 15px; font-weight: 600; white-space: nowrap;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(251, 207, 232, 0.85);
+  color: #161c27;
+  font-family: 'Manrope', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: background-color 180ms ease, border-color 180ms ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-secondary:hover { background: #fdf2f8; border-color: #f9a8d4; }
+
+.summary-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.summary-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 15px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(251, 207, 232, 0.7);
+  font-family: 'Manrope', sans-serif;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #444652;
+  cursor: pointer;
+  transition: all 180ms ease;
+}
+.summary-stat:hover {
+  background: #fdf2f8;
+  color: #000000;
+}
+.summary-stat.is-active {
+  background: #000000;
+  border-color: #000000;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+.summary-stat b {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.summary-stat.is-active b { color: #ffffff; }
+
+/* 基础重置 —— 与 templates_pawread/base.html 保持一致。 */
+@layer base {
+  html, body { margin: 0; padding: 0; }
+  body { overscroll-behavior: none; }
+  main > :first-child { margin-top: 0 !important; }
+  main > :last-child { margin-bottom: 0 !important; }
+}
+
+/* 顶栏账号下拉菜单 —— 与 templates_pawread/base.html 保持一致。 */
+.user-dropdown-menu {
+  min-width: 260px;
+  display: none;
+  position: absolute;
+  background-color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.16);
+  padding: 10px 0;
+  border-radius: 12px;
+  right: 0;
+  z-index: 1000;
+  margin-top: 12px;
+}
+.user-dropdown-item {
+  margin-top: 6px;
+  padding: 10px 20px;
+  display: block;
+  width: 100%;
+  clear: both;
+  font-weight: 400;
+  color: #161c27;
+  text-align: left;
+  text-decoration: none;
+  text-wrap-mode: nowrap;
+  font-size: 13px;
+}
+.user-dropdown-item:hover { background: rgba(244, 114, 182, 0.08); }
+.user-dropdown-divider {
+  height: 1px;
+  margin: 0.5rem 0;
+  overflow: hidden;
+  background-color: #e9ecef;
+}
+.user-menu-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-block;
+  vertical-align: middle;
+  text-align: center;
+  line-height: 22px;
+  font-size: 11px;
+  font-weight: 700;
+}
+</style>
+</head>
+<body class="pawrune-sanctuary-bg min-h-[1024px] font-body-md text-body-md text-on-surface antialiased selection:bg-[#fce7f3] selection:text-[#000000]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- 顶栏 -->
+  <header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl border-b border-pink-100/50">
+    <div class="h-20 max-w-[1440px] mx-auto px-6 lg:px-margin flex items-center justify-between gap-4">
+      <a class="flex items-center gap-2.5 shrink-0 group" href="/" aria-label="Pawread home" data-i18n-title="t5.ariaHome">
+        <div class="w-9 h-9 rounded-full bg-white border border-pink-100/80 shadow-[0_2px_10px_rgba(244,114,182,0.1)] flex items-center justify-center transition-transform group-hover:scale-105">
+          <span class="material-symbols-outlined text-[#000000] text-[20px]">pets</span>
+        </div>
+        <span class="font-headline-sm text-[17px] tracking-tight text-on-surface font-bold">Pawread</span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-8">
+        <a class="relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors" href="/">
+          <span data-i18n="t5.navGenerate"></span>
+          <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>
+        </a>
+        <a class="py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors" href="/library" data-i18n="t5.navLibrary"></a>
+        <a class="py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors" href="/pawnotes" data-i18n="t5.navAllNotes"></a>
+      </nav>
+
+      <div class="flex items-center gap-2.5 shrink-0">
+        <!-- 顶部界面语言下拉框（带国旗） -->
+        <div class="relative" id="headerLangDropdown">
+          <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-2 h-10 px-3.5 rounded-full bg-white/85 hover:bg-white border border-pink-100/90 text-on-surface font-label-md text-[13px] font-medium shadow-[0_2px_10px_rgba(244,114,182,0.08)] transition-all cursor-pointer">
+            <span id="headerLangFlag" class="inline-flex items-center justify-center w-4 h-3 rounded-[2px] overflow-hidden ring-1 ring-black/10 shrink-0"><svg viewBox="0 0 24 18" class="w-full h-full"><rect width="24" height="18" fill="#FFFFFF"></rect><rect width="24" height="2" y="0" fill="#B22234"></rect><rect width="24" height="2" y="4" fill="#B22234"></rect><rect width="24" height="2" y="8" fill="#B22234"></rect><rect width="24" height="2" y="12" fill="#B22234"></rect><rect width="24" height="2" y="16" fill="#B22234"></rect><rect width="11" height="10" fill="#3C3B6E"></rect></svg></span>
+            <span id="headerLangLabel" class="hidden sm:inline">English</span>
+            <span id="headerLangChevron" class="material-symbols-outlined text-[16px] text-neutral-400 transition-transform duration-200">expand_more</span>
+          </button>
+
+          <div id="headerLangMenu" role="listbox" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
+            <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.headerLangTitle"></div>
+            <div id="headerLangOptions" class="flex flex-col gap-0.5"></div>
+          </div>
+        </div>
+
+        {% if user %}
+        <div class="relative" id="userMenuWrap">
+          <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
+                  aria-label="{{ user['name'] }}" aria-haspopup="true" aria-expanded="false">
+            {% if user['picture'] %}
+            <img src="{{ user['picture'] }}" alt="{{ user['name'] }}"
+                 class="w-9 h-9 rounded-full object-cover shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+                 referrerpolicy="no-referrer"/>
+            {% else %}
+            <div class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+                 style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</div>
+            {% end %}
+          </button>
+          <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
+            <div class="user-dropdown-item" style="display: inline-block; cursor: default;">
+              <span class="user-menu-avatar"
+                    style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+              <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
+            </div>
+            <div class="user-dropdown-divider"></div>
+            <a class="user-dropdown-item" href="/user/logout">
+              <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
+              <span data-i18n="auth.signout"></span>
+            </a>
+          </div>
+        </div>
+        {% else %}
+        <a class="inline-flex items-center justify-center h-10 px-5 rounded-full font-label-md text-[13.5px] font-semibold transition-all bg-white/90 text-on-surface hover:bg-white border border-pink-100/90 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.14)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap" href="/login?next=/" data-i18n="t5.login"></a>
+        {% end %}
+      </div>
+    </div>
+  </header>
+
+  <main class="w-full pt-20 pb-12">
+    <div class="max-w-[1440px] mx-auto px-space-md lg:px-margin py-space-xl">
+      <div class="flex flex-col w-full gap-space-xl">
+
+        <!-- Hero + 输入框 -->
+        <section class="relative flex flex-col items-center text-center max-w-4xl mx-auto pt-4 w-full">
+          <div class="pointer-events-none absolute -top-10 left-1/4 w-96 h-96 bg-pink-200/40 rounded-full blur-3xl -z-10"></div>
+          <div class="pointer-events-none absolute top-2 right-1/4 w-80 h-80 bg-purple-200/30 rounded-full blur-3xl -z-10"></div>
+
+          <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fce7f3]/80 backdrop-blur-md shadow-sm mb-6">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#da9cd1] animate-ping"></span>
+            <span class="font-label-sm text-label-sm uppercase tracking-widest text-[#000000] font-semibold" data-i18n="t5.badge"></span>
+          </div>
+
+          <h1 class="font-headline-xl text-headline-xl text-[#000000] tracking-tight mb-4" style="font-family: &#39;Syne&#39;, sans-serif;" data-i18n="t5.title"></h1>
+
+          <p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl leading-relaxed" data-i18n="t5.desc"></p>
+
+          <!-- 输入框：与原页面一致 -->
+          <div class="w-full max-w-2xl mt-8 relative text-left">
+            <div id="ingestDropBox" class="relative w-full rounded-2xl bg-neutral-50/70 border border-pink-100 p-3 focus-within:ring-2 focus-within:ring-pink-300 focus-within:bg-white transition-all">
+
+              <div id="dropOverlay" class="hidden pointer-events-none absolute inset-1.5 rounded-xl border-2 border-dashed border-pink-300 bg-pink-50/90 backdrop-blur-sm z-20 flex flex-col items-center justify-center gap-1">
+                <span class="material-symbols-outlined text-[24px] text-[#9d5b74]">cloud_upload</span>
+                <span class="font-label-md text-label-md text-on-surface" data-i18n="t5.dropHint"></span>
+              </div>
+
+              <div id="attachedFileList" class="flex flex-wrap gap-2 mb-2"></div>
+
+              <textarea class="w-full bg-transparent resize-none border-none outline-none font-body-lg text-body-lg text-neutral-800 placeholder:text-neutral-400 p-1" id="titleInput" rows="3" data-i18n-ph="t5.ph"></textarea>
+
+              <div class="flex items-center justify-between gap-2 pt-2 border-t border-neutral-200/40 mt-1 flex-wrap">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <input id="uploadFileInput" type="file" multiple accept=".pdf,.epub,.txt,.text,.md" class="hidden">
+                  <button id="uploadTriggerBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 hover:bg-pink-50/80 border border-pink-100 text-on-surface font-label-sm text-label-sm font-semibold transition-colors cursor-pointer">
+                    <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">attach_file</span>
+                    <span data-i18n="t5.uploadBtn"></span>
+                  </button>
+
+                  <button id="visibilityBtn" type="button" data-value="private" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/70 hover:bg-white border border-neutral-200/60 text-neutral-600 font-label-sm text-label-sm transition-colors cursor-pointer">
+                    <span id="visibilityIcon" class="material-symbols-outlined text-[14px]">lock</span>
+                    <span id="visibilityLabel" data-i18n="t5.visibilityPrivate"></span>
+                  </button>
+
+                  <!-- 自定义笔记语言下拉框。
+                       **默认英语** —— 与界面默认语言一致。
+                       隐藏域的值是提交时真正发出去的 `note_language`。 -->
+                  <div class="relative" id="langDropdown">
+                    <input type="hidden" id="uploadLanguage" value="en">
+                    <button id="langTriggerBtn" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/75 hover:bg-white border border-neutral-200/70 text-neutral-700 font-label-sm text-label-sm font-medium transition-all cursor-pointer">
+                      <span class="material-symbols-outlined text-[14px] text-[#9d5b74]">translate</span>
+                      <span id="langSelectedLabel">English</span>
+                      <span id="langChevron" class="material-symbols-outlined text-[15px] text-neutral-400 transition-transform duration-200">expand_more</span>
+                    </button>
+
+                    <div id="langMenu" role="listbox" class="hidden absolute left-0 top-full mt-2 w-48 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
+                      <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.noteLangLabel"></div>
+                      <div id="langOptions" class="flex flex-col gap-0.5 max-h-60 overflow-y-auto"></div>
+                    </div>
+                  </div>
+
+                  <span class="font-label-sm text-label-sm text-neutral-400 hidden sm:inline" data-i18n="t5.formats"></span>
+                </div>
+
+                <button class="bg-[#000000] text-white hover:bg-[#1f2937] rounded-full px-6 py-2.5 transition-all shadow-[0_8px_20px_-6px_rgba(0,0,0,0.25)] flex items-center gap-2 group ml-auto cursor-pointer" id="submitBtn" type="button">
+                  <span class="font-label-md text-label-md font-semibold tracking-wide" data-i18n="t5.submit"></span>
+                  <span class="material-symbols-outlined text-[18px] group-hover:-translate-y-0.5 group-hover:translate-x-0.5 transition-transform">north_east</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between text-neutral-400 font-label-sm text-label-sm px-1 mt-2">
+              <span data-i18n="t5.privacy"></span>
+              <span id="countHint">0</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 任务列表区：点击「生成笔记」后在输入框下方展示。
+             没有任务时整段隐藏 —— 由 task5.js 控制 hidden class。 -->
+        <section id="taskSection" class="hidden w-full max-w-4xl mx-auto flex flex-col gap-4">
+          <div class="flex items-center justify-between gap-3 px-1 flex-wrap">
+            <div class="flex items-center gap-2.5">
+              <span class="font-headline-sm text-headline-sm text-neutral-900 font-semibold" data-i18n="t5.taskSectionTitle"></span>
+              <span id="taskCountBadge" class="px-2.5 py-0.5 rounded-full bg-white/85 border border-pink-100 text-neutral-600 font-label-sm text-label-sm font-semibold tabular-nums">0</span>
+            </div>
+            <div class="flex items-center gap-2 text-neutral-400 font-label-sm text-label-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-pink-400 animate-pulse"></span>
+              <span data-i18n="t5.taskSectionHint"></span>
+            </div>
+          </div>
+
+          <!-- 汇总条：多任务场景的全局视图 + 状态筛选 -->
+          <section class="p-space-md rounded-lg bg-surface-container-lowest/85 backdrop-blur-2xl border border-pink-100/90 shadow-[0_12px_32px_-12px_rgba(157,91,116,0.12)]">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
+              <div class="summary-strip" id="filterStrip">
+                <button type="button" class="summary-stat is-active" data-filter="all">
+                  <span data-i18n="t5.filterAll"></span>
+                  <b id="countAll">0</b>
+                </button>
+                <button type="button" class="summary-stat" data-filter="active">
+                  <span class="w-2 h-2 rounded-full bg-rose-accent"></span>
+                  <span data-i18n="t5.filterActive"></span>
+                  <b id="countActive">0</b>
+                </button>
+                <button type="button" class="summary-stat" data-filter="available">
+                  <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                  <span data-i18n="t5.filterAvailable"></span>
+                  <b id="countAvailable">0</b>
+                </button>
+                <button type="button" class="summary-stat" data-filter="noted">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span data-i18n="t5.filterNoted"></span>
+                  <b id="countNoted">0</b>
+                </button>
+                <button type="button" class="summary-stat" data-filter="error">
+                  <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                  <span data-i18n="t5.filterError"></span>
+                  <b id="countError">0</b>
+                </button>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                <span class="font-label-sm text-label-sm text-on-surface-variant" data-i18n="t5.pauseAllLabel"></span>
+                <button id="pauseAllBtn" class="btn-secondary" type="button">
+                  <span class="material-symbols-outlined text-[16px] text-rose-accent">pause_circle</span>
+                  <span data-i18n="t5.pauseAll"></span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div class="flex flex-col gap-space-md" id="taskList"></div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <footer class="w-full border-t border-pink-100/80 bg-gradient-to-b from-white/40 via-[#fdf2f8]/50 to-[#f5f3ff]/80 backdrop-blur-xl">
+    <div class="max-w-[1440px] mx-auto px-6 lg:px-margin pt-14 pb-9">
+      <div class="flex flex-col md:flex-row justify-between gap-10 md:gap-12">
+        <!-- Brand -->
+        <div class="flex flex-col gap-3.5 max-w-sm">
+          <a href="/" class="inline-flex items-center gap-2.5 w-fit group">
+            <span class="w-8 h-8 rounded-full bg-[#000000] text-white flex items-center justify-center shadow-[0_4px_12px_rgba(0,0,0,0.16)] transition-transform group-hover:scale-105">
+              <span class="material-symbols-outlined text-[16px]">pets</span>
+            </span>
+            <span class="font-headline-sm text-[17px] font-bold text-[#000000] tracking-tight">Pawread</span>
+          </a>
+          <p class="font-body-md text-[13.5px] text-on-surface-variant leading-relaxed" data-i18n="t5.footerAbout"></p>
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/85 border border-pink-100/90 w-fit shadow-[0_2px_8px_rgba(244,114,182,0.06)]">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span class="font-label-sm text-[11.5px] font-medium text-neutral-600" data-i18n="t5.footerStatus"></span>
+          </div>
+        </div>
+
+        <!-- Links -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-10 lg:gap-16">
+          <div class="flex flex-col gap-3">
+            <span class="font-label-sm text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9d5b74]" data-i18n="t5.footerProduct"></span>
+            <a href="/" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.navGenerate"></a>
+            <a href="/library" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerLibrary"></a>
+            <a href="/library" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerReader"></a>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <span class="font-label-sm text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9d5b74]" data-i18n="t5.footerGuide"></span>
+            <a href="#ingestDropBox" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerUpload"></a>
+            <a href="#taskSection" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerTasks"></a>
+            <a href="/library" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerReuse"></a>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <span class="font-label-sm text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9d5b74]" data-i18n="t5.footerLegal"></span>
+            <a href="/privacy" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerPrivacy"></a>
+            <a href="/terms" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerTerms"></a>
+            <a href="/help" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerFaq"></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-12 pt-6 border-t border-pink-200/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-[12px] text-neutral-400">
+        <span data-i18n="t5.footerCopyright">© 2026 Pawread. All rights reserved.</span>
+        <div class="flex items-center gap-2 text-neutral-500">
+          <span class="material-symbols-outlined text-[14px] text-[#9d5b74]">lock</span>
+          <span data-i18n="t5.footerPrivacyNote"></span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div class="fixed top-6 right-6 z-[100] flex flex-col items-end gap-2 max-w-[calc(100vw-3rem)]" id="toastHost"></div>
+
+<script src="/static/js/common.js"></script>
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/task5.js"></script>
+
+
+</body></html>

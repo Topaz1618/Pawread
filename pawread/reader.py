@@ -13,25 +13,57 @@
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import language
+from .env import get_int
 from .extract import TextChunk
+from .language import detect_language, self_name
 from .llm import LLMClient, LLMUsage
+from .logging_util import log as _log
 from .prompt_loader import get_prompt_loader
 
-#: 每块送入 LLM 的最大字符数。超出部分截断，避免单次请求过大。
+#: 每块送入 LLM 的最大输出 token 上限。超出部分截断，避免单次请求过大。
 MAX_CHUNK_CHARS = 12000
 
 #: 合并阶段输入的最大字符数。超过则做两级合并。
 MAX_MERGE_CHARS = 40000
 
+#: 一本书内块级并发的缺省值。
+#:
+#: **8** —— 实测推出来的：140 块的书单块约 83 秒，
+#: 8 块并行 → 140 块约 24 分钟。
+#:
+#: **真正的上限是全局 LLM 闸门**（96），不是这个数。
+#: 书级 16 × 块级 8 = 128 个潜在请求，闸门放行 96 个。
+#:
+#: 块级再高收益有限 —— 单本书的块数有限，而且每个块的
+#: 处理时间被 LLM 响应速度主导，不受本机线程数限制。
+DEFAULT_CHUNK_CONCURRENCY = 8
+
+
+def chunk_concurrency() -> int:
+    """取块级并发度 —— 一本书内同时处理几块。
+
+    **与全局 LLM 闸门是两个独立的闸门** —— 这个管「一本书的并行度」，
+    `llm.global_gate()` 管「总的请求速率」。
+
+    环境变量 `PAWREAD_CHUNKS` 可以覆盖，缺省 8。
+    小于 1 的值按 1 处理。
+
+    Returns:
+        块级并发度，至少为 1。
+    """
+    return max(1, get_int("PAWREAD_CHUNKS", DEFAULT_CHUNK_CONCURRENCY))
+
 #: 模型判定为「装饰性内容」时的输出标记。
 SKIP_MARKER = "SKIP"
 
-#: 判定「笔记是否用了中文」的最小汉字数。低于此值说明模型没翻译
+#: 判定「笔记是否用了目标语言」的最小字母数。低于此值说明模型没翻译
 #: —— 实测同一份提示词下，有时会直接返回英文原文。
-MIN_CHINESE_CHARS = 20
+MIN_TARGET_CHARS = 20
 
 #: 汉字的 Unicode 范围。
 CHINESE = re.compile(r"[一-鿿]")
@@ -50,6 +82,37 @@ def is_chinese_heavy(text: str) -> bool:
         汉字数量达标时返回 True。
     """
     return len(CHINESE.findall(text or "")) >= MIN_CHINESE_CHARS
+
+
+def is_target_language(text: str, language_code: str) -> bool:
+    """判断一段文本是否用了指定的目标语言。
+
+    **按目标语言自己的文字区间算** —— 拉丁字母系语言共用一套
+    文字区间，无法区分，只能判断「有没有拉丁字母」。
+
+    Args:
+        text: 待检查文本。
+        language_code: 目标语言代码。
+
+    Returns:
+        目标文字的数量达标时返回 True。
+    """
+    body = text or ""
+    if language_code == "zh":
+        return len(CHINESE.findall(body)) >= MIN_TARGET_CHARS
+
+    ranges = language.SCRIPT_RANGES.get(language_code)
+    if not ranges:
+        # 不认识的语言代码 —— 不做判断，交给调用方按「通过」处理。
+        return True
+
+    count = 0
+    for char in body:
+        if not char.isalpha():
+            continue
+        if any(language.in_range(char, item) for item in ranges):
+            count += 1
+    return count >= MIN_TARGET_CHARS
 
 
 @dataclass
@@ -375,6 +438,89 @@ def chunk_heading(chunk: "ChunkNote") -> str:
     return f"片段 {chunk.chunk_index + 1}"
 
 
+async def _complete_async(client: LLMClient, prompt: str, task_id: str = "",
+                          **kwargs: Any) -> tuple:
+    """异步调用模型。
+
+    **现在是真正的异步 HTTP** —— `LLMClient.complete_async` 用
+    `httpx.AsyncClient` 发请求，等响应时不占线程。
+
+    **为什么之前要绕 `to_thread`** —— 那时 `LLMClient.complete`
+    内部用的是同步的 `urllib.request.urlopen`，直接放在 `async def` 里
+    会把 Tornado 的事件循环整个卡住：这段时间里所有 HTTP 请求
+    （包括「中止任务」）都排不上队，页面看起来像死了。
+    实测（2026-12-05）：模型调用进行中，`/api/jobs` 连续 20 秒无响应。
+
+    **兼容旧客户端** —— 有些测试与 CLI 用的是只实现了同步
+    `complete()` 的假客户端。没有 `complete_async` 时退回
+    `to_thread`，行为与改造前一致。
+
+    Args:
+        client: LLM 客户端。
+        prompt: 提示词。
+        task_id: 任务 id。**只用于日志** —— 客户端支持时
+            传下去，模型调用就能挂到具体任务上。
+        **kwargs: 透传给 `complete_async`。
+
+    Returns:
+        `(文本, LLMUsage)` 二元组。
+    """
+    import asyncio
+
+    # ★ 优先走真正的异步路径 ——
+    # ★ 这样并发块数才能超过线程池大小。
+    async_call = getattr(client, "complete_async", None)
+    if async_call is not None:
+        # ★ `task_id` 只在客户端支持时才传 ——
+        # ★ 老客户端的 `complete_async` 没有这个参数，
+        # ★ 直接传会 TypeError。用签名探测，不用 try/except。
+        if _accepts_task_id(async_call):
+            kwargs["task_id"] = task_id
+        from . import llm_tasks
+
+        call = asyncio.create_task(async_call(prompt, **kwargs))
+        llm_tasks.register(task_id, call)
+        try:
+            return await call
+        except asyncio.CancelledError:
+            _log("llm_cancelled", task_id)
+            raise
+        finally:
+            llm_tasks.unregister(task_id, call)
+    # ★ 兼容层 —— 只有同步接口的老客户端走线程池。
+    return await asyncio.to_thread(client.complete, prompt, **kwargs)
+
+
+def _accepts_task_id(func: Any) -> bool:
+    """判断一个可调用对象接不接受 `task_id` 参数。
+
+    **为什么要探测而不是 try/except** —— 传错参数会抛 TypeError，
+    而 TypeError 也可能是模型调用本身抛的。try/except 分不清
+    「参数不认」和「调用失败」，会把真错误吞掉。
+
+    Args:
+        func: 待探测的可调用对象。
+
+    Returns:
+        接受 `task_id` 返回 True。
+    """
+    import inspect
+
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return False
+    if "task_id" in signature.parameters:
+        return True
+    # ★ 带 `**kwargs` 的也算接受 ——
+    # ★ `LLMClient.complete_async` 本身没有 `**kwargs`，
+    # ★ 但包装过的客户端可能有。
+    return any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        for parameter in signature.parameters.values()
+    )
+
+
 def _is_skip(text: str) -> bool:
     """判断模型输出是否为 SKIP。
 
@@ -460,6 +606,13 @@ def strip_preamble(text: str) -> str:
     lines = [ln for ln in lines
              if not _is_page_meta_line(ln)]
 
+    # 代码围栏 —— 模型经常把整篇笔记包在 ```markdown ... ``` 里
+    # （v1 提示词的格式示例就是围栏形式）。留着的话，
+    # Markdown 渲染器会把整章当成代码块，标题和列表都不生效。
+    # 这里去掉围栏行本身，保留里面的内容。
+    lines = [ln for ln in lines
+             if not re.match(r"^\s*```+\s*(markdown|md)?\s*$", ln)]
+
     # 开头：丢掉第一个标题/引用块之前的白话
     for idx, line in enumerate(lines):
         stripped = line.strip()
@@ -536,25 +689,27 @@ def read_chunks(client: LLMClient,
                 title: str,
                 chunks: List[TextChunk],
                 max_chunks: Optional[int] = None,
-                prompt_version: str = "v3",
+                prompt_version: str = "generate_note",
                 judge_version: str = "judge-v1",
                 judge: bool = True,
                 skip_insufficient: bool = True,
-                chapter_titles: Optional[Dict[int, Tuple[str, str]]] = None
+                chapter_titles: Optional[Dict[int, Tuple[str, str]]] = None,
+                note_language: str = "zh",
+                source_language: Optional[str] = None
                 ) -> List[ChunkNote]:
     """逐块生成笔记。
 
     两次调用的分工：
     1. **判断**（可选，`judge-v1.txt`）—— 这段要不要记。
        前言、致谢、作者自述这类装饰内容在这里被排除。
-    2. **生成**（`reader/v3.txt`）—— 只有一句指令：
-       「生成详细笔记，不允许丢失和压缩内容，不要修改原意，禁止偷懒」。
-       实测这一句就足以产出层次分明的结构化笔记，
-       提示词写太长反而会干扰模型。
+    2. **生成**（`reader/generate_note.txt`）—— 完整的结构化笔记提示词。
 
-       「不要修改原意」这一句很关键 —— 实测 v3 的笔记里
-       保留了 29 处原文引用块（`>` 包裹），而没有这句的 v2 是 0 处。
-       原文引句被原样保留，解释跟在后面，原意不会被模型的转述带偏。
+    **生成提示词是 `generate_note`** —— 它把语言要求写成两个占位符
+    （`{note_language}` 笔记语言、`{source_language}` 原文语言），
+    而不是把「用简体中文写」写死。实测（2026-12-08）旧写法在
+    6 种语言上会直接输出中文正文 —— 整个提示词骨架是中文，
+    模型在长中文语境里会滑回中文；把目标语言名放到提示词最前面
+    之后，7 种语言全部按目标语言输出。
 
     **不要往生成提示词里加任何附加要求**。实测 v4（v3 + 「附上章节
     标题与译名两行」）会让模型切到「按格式交作业」的短格式模式：
@@ -583,6 +738,8 @@ def read_chunks(client: LLMClient,
         judge: 是否先判断是否值得记。
         skip_insufficient: 是否跳过内容不足的块。
         chapter_titles: 块序号 → `(标题, 译名)`。来自配置文件的章节表。
+        note_language: 笔记输出语言代码。用户选定的目标语言。
+        source_language: 原文语言代码。`None` 表示自动识别。
 
     Returns:
         逐块笔记记录列表。
@@ -591,6 +748,8 @@ def read_chunks(client: LLMClient,
     notes: List[ChunkNote] = []
     produced = 0
     titles = chapter_titles or {}
+    note_lang_name = self_name(note_language)
+    detected_source = source_language
 
     for chunk in chunks:
         if max_chunks is not None and produced >= max_chunks:
@@ -609,12 +768,22 @@ def read_chunks(client: LLMClient,
                 continue
 
         body = chunk.text[:MAX_CHUNK_CHARS]
+        # ★ 原文语言按块识别 —— 一本书里可能有中英文混排
+        # ★ （正文英文，夹在中间的注释是中文）。
+        # ★ 认不出来就用调用方给的值，再不行按目标语言算。
+        chunk_source = detected_source or detect_language(body)
+        if not chunk_source:
+            chunk_source = note_language
         fields = {
             "title": title,
             "chapter": chunk.chapter,
             "start_page": chunk.start_page,
             "end_page": chunk.end_page,
             "text": body,
+            # ★ `generate_note.txt` 里的两个语言占位符 ——
+            # ★ judge 提示词没有这两个占位符，多传的键不影响它。
+            "note_language": note_lang_name,
+            "source_language": self_name(chunk_source),
         }
 
         # 第一步：判断是否值得记
@@ -629,6 +798,21 @@ def read_chunks(client: LLMClient,
                 judge_error = f"{type(exc).__name__}: {exc}"
             else:
                 judge_error = ""
+            # ★ 先看错误，再看判定 ——
+            # ★ 调用失败时 `verdict` 是空串，而 `_is_skip("")` 返回 True，
+            # ★ 所以「先判 skip」会把调用失败误报成「模型判定为装饰性内容」。
+            # ★ 实测（2026-12-07）：百炼账号欠费返回 400，
+            # ★ 206 块全部被标成「装饰性内容」，真正的错误信息被吞掉。
+            if judge_error:
+                notes.append(ChunkNote(
+                    chunk_index=chunk.index,
+                    start_page=chunk.start_page,
+                    end_page=chunk.end_page,
+                    chapter=chunk.chapter,
+                    skipped=True,
+                    skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+                ))
+                continue
             if _is_skip(verdict):
                 notes.append(ChunkNote(
                     chunk_index=chunk.index,
@@ -638,16 +822,6 @@ def read_chunks(client: LLMClient,
                     skipped=True,
                     skip_reason="模型判定为装饰性内容",
                     usage=judge_usage,
-                ))
-                continue
-            if judge_error:
-                notes.append(ChunkNote(
-                    chunk_index=chunk.index,
-                    start_page=chunk.start_page,
-                    end_page=chunk.end_page,
-                    chapter=chunk.chapter,
-                    skipped=True,
-                    skip_reason=f"判断调用失败：{judge_error}",
                 ))
                 continue
 
@@ -663,24 +837,27 @@ def read_chunks(client: LLMClient,
                 end_page=chunk.end_page,
                 chapter=chunk.chapter,
                 skipped=True,
-                skip_reason=f"调用失败：{type(exc).__name__}: {exc}",
+                skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
             ))
             continue
 
         # 清理正文。标题信息不混在生成提示词里 —— 见 read_chunks 的说明。
         content = strip_preamble(content)
 
-        # 后置检查：模型有时会直接返回英文原文，重试一次。
-        if not is_chinese_heavy(content):
+        # 后置检查：模型有时会直接返回原文（没翻译），重试一次。
+        # ★ 判据跟着目标语言走 —— 目标语言是中文时看汉字，
+        # ★ 目标是德语时看德语字母，不能一律按汉字判。
+        if not is_target_language(content, note_language):
             try:
                 retry, retry_usage = client.complete(
-                    prompt + "\n\n【重要】上面的要求未满足："
-                            "必须用**简体中文**输出，不要英文原文，"
-                            "不要繁体字。现在重新输出笔记。",
+                    prompt + f"\n\n【重要】上面的要求未满足："
+                            f"必须用**{note_lang_name}**输出，"
+                            f"不要保留 {self_name(chunk_source)} 原句。"
+                            f"现在重新输出笔记。",
                     max_tokens=4000, temperature=0.1)
             except Exception:  # noqa: BLE001 - 重试失败就用原结果
                 retry = ""
-            if is_chinese_heavy(retry):
+            if is_target_language(retry, note_language):
                 content = retry
                 usage = retry_usage
 
@@ -703,10 +880,468 @@ def read_chunks(client: LLMClient,
     return notes
 
 
+async def read_chunks_resumable(client: LLMClient,
+                                title: str,
+                                chunks: List[TextChunk],
+                                task_id: str,
+                                max_chunks: Optional[int] = None,
+                                prompt_version: str = "generate_note",
+                                judge_version: str = "judge-v1",
+                                judge: bool = True,
+                                skip_insufficient: bool = True,
+                                chapter_titles: Optional[Dict[int, Tuple[str, str]]] = None,
+                                on_progress: Optional[Callable[[int, int], None]] = None,
+                                note_language: str = "zh",
+                                source_language: Optional[str] = None
+                                ) -> List[ChunkNote]:
+    """逐块生成笔记，支持断点续传。**块级并发。**
+
+    **并发模型** —— 固定数量的 worker 协程消费一个块队列，
+    不是「一次性创建全部块的 Task」。理由：
+
+    - **Task 数量恒定** —— 一本书有 140 块就 6 个 Task，
+      有 14000 块还是 6 个。`asyncio.gather` 一次性创建全部
+      Task 的话，块数一多就把内存和调度开销撑起来了。
+    - **并发度可控** —— 一本书内同时在处理的块数就是 worker 数，
+      与全局 LLM 闸门是两个独立的闸门。
+
+    **全局 LLM 闸门** —— 所有书的所有块共享 `llm.global_gate()`。
+    所以「8 本书 × 6 块」的潜在请求会被全局闸门压到同一个上限，
+    请求速率不会随书数失控。
+
+    **断点续传语义不变** —— 块状态在 Redis 里，逻辑与串行版
+    完全一致：已完成的块直接读回磁盘，不再调 LLM。
+
+    **中止** —— 每块开始前查一次中止标记。在飞的块跑完就停，
+    已完成的块留在 Redis 与磁盘上，之后从断点接着跑。
+
+    **返回顺序** —— 并发下完成顺序是乱的，返回前按
+    `chunk_index` 排回去。`BookNotes.render_markdown` 靠这个顺序
+    分组生成目录，顺序错了目录和正文都会错位。
+
+    Args:
+        client: LLM 客户端。
+        title: 书名。
+        chunks: 文本块列表。
+        task_id: 任务 id。
+        max_chunks: 最多产出多少章笔记。缺省不限。
+        prompt_version: 生成笔记的提示词版本。
+        judge_version: 判断提示词的版本。
+        judge: 是否先判断是否值得记。
+        skip_insufficient: 是否跳过内容不足的块。
+        chapter_titles: 块序号 → `(标题, 译名)`。
+        on_progress: 每处理完一块调用一次，参数是 `(已完成块数, 总块数)`。
+            Web 端靠它把块级进度推给前端 —— 没有它，
+            前端在整个处理期间只能看到一个不动的百分比。
+        note_language: 笔记输出语言代码。用户选定的目标语言。
+        source_language: 原文语言代码。`None` 表示自动识别。
+
+    Returns:
+        逐块笔记记录列表，按块序号排列。被中止时返回已处理的部分。
+    """
+    import asyncio
+
+    from .web import resume, task_state
+
+    titles = chapter_titles or {}
+    # ★ 并发度 —— 一本书内同时处理几块。
+    worker_total = max(1, min(chunk_concurrency(), len(chunks) or 1))
+
+    # ★ 块队列 —— worker 从这里取块。
+    # ★ 队列不设 maxsize：块数就是块数，但 Task 数量由
+    # ★ worker_total 定死，实际并发不会超过它。
+    queue: "asyncio.Queue[TextChunk]" = asyncio.Queue()
+
+    # ★ 块级信号量 —— 一本书内同时在处理的块数上限。
+    semaphore = asyncio.Semaphore(worker_total)
+
+    # ★ 计数器 —— 多个 worker 会并发改它们，必须加锁。
+    # ★ asyncio 是单线程，但「读-改-写」三步之间如果有 await，
+    # ★ 就可能被别的 worker 插进来。
+    counter_lock = asyncio.Lock()
+    finished_local = 0
+    produced = 0
+    notes: List[ChunkNote] = []
+    #: 中止标记 —— worker 看到它就不再取新块。
+    stop_flag = False
+    #: 这个任务是否被中止过。用来在汇总日志里标出来。
+    cancelled = False
+    #: 在飞块数 —— 中止之后它不降下来，就说明在飞的 LLM 请求还在跑。
+    in_flight = 0
+    #: 每一块的耗时。键是块序号，值是毫秒数。
+    chunk_timings: Dict[int, int] = {}
+
+    async def process_chunk(chunk: TextChunk) -> Optional[ChunkNote]:
+        """处理一个块。
+
+        **并发安全要点**：
+
+        1. `produced` / `finished_local` 的自增在 `counter_lock` 内 ——
+           多个 worker 并发改它们，不加锁会丢计数。
+        2. `notes.append` 也在锁内 —— list 的 append 本身是原子的，
+           但为了和计数保持同一个临界区，一起做。
+        3. 块状态写 Redis 不冲突 —— 一个块只有一个 worker 处理。
+
+        Args:
+            chunk: 文本块。
+
+        Returns:
+            该块的笔记记录；中止时返回 None。
+        """
+        nonlocal finished_local, produced, stop_flag, in_flight
+        nonlocal chunk_timings, cancelled
+
+        chunk_started = time.monotonic()
+        processing = False
+        try:
+            # 用户中止了 —— 停下。已完成的块不丢，可以恢复。
+            if await task_state.is_cancelled(task_id):
+                stop_flag = True
+                cancelled = True
+                _log("cancel_seen", task_id, chunk=chunk.index,
+                     where="process_chunk_start", in_flight=in_flight)
+                return None
+
+            state = await resume.read_chunk_state(task_id, chunk.index)
+
+            # 已完成的块直接读回磁盘上的笔记，不再调 LLM。
+            if state in resume.TERMINAL_CHUNK_STATES:
+                saved = resume.load_chunk_note(task_id, chunk.index)
+                if saved:
+                    note = ChunkNote(
+                        chunk_index=saved.get("chunk_index", chunk.index),
+                        start_page=saved.get("start_page", chunk.start_page),
+                        end_page=saved.get("end_page", chunk.end_page),
+                        chapter=saved.get("chapter", chunk.chapter),
+                        chapter_title=saved.get("chapter_title", ""),
+                        chapter_title_zh=saved.get("chapter_title_zh", ""),
+                        note=saved.get("note", ""),
+                        skipped=bool(saved.get("skipped", False)),
+                        skip_reason=saved.get("skip_reason", ""),
+                    )
+                    async with counter_lock:
+                        notes.append(note)
+                        if not note.skipped:
+                            produced += 1
+                        finished_local += 1
+                        current = finished_local
+                    if on_progress is not None:
+                        on_progress(current, len(chunks))
+                    return note
+
+            # 这一块要重新做。先标 running —— 中断时能看出它没跑完。
+            await resume.update_chunk_state(task_id, chunk.index,
+                                            resume.CHUNK_STATE_RUNNING)
+
+            # ★ 在飞块数 +1 —— 中止之后它不降回来，就说明
+            # ★ 那些 LLM 请求还在跑，中止没有真正打断它们。
+            async with counter_lock:
+                in_flight += 1
+                processing = True
+                current_in_flight = in_flight
+            _log("chunk_start", task_id, chunk=chunk.index,
+                 chapter=chunk.chapter, in_flight=current_in_flight)
+
+            note = await _read_one_chunk(client, title, chunk, prompt_version,
+                                         judge_version, judge,
+                                         skip_insufficient, titles,
+                                         note_language, source_language,
+                                         task_id=task_id)
+
+            # ★ LLM 调用回来了 —— 这一块耗时多少。
+            chunk_ms = int((time.monotonic() - chunk_started) * 1000)
+            chunk_timings[chunk.index] = chunk_ms
+            async with counter_lock:
+                in_flight -= 1
+                processing = False
+                current_in_flight = in_flight
+            _log("chunk_done", task_id, chunk=chunk.index,
+                 chunk_ms=chunk_ms, skipped=note.skipped,
+                 in_flight=current_in_flight,
+                 note_chars=len(note.note or ""))
+
+            # 笔记存磁盘。
+            saved_path = resume.save_chunk_note(task_id, chunk.index, note)
+
+            # 更新 Redis 里这一片的信息。
+            new_state = (resume.CHUNK_STATE_SKIPPED if note.skipped
+                         else resume.CHUNK_STATE_DONE)
+            await resume.update_chunk_state(task_id, chunk.index, new_state,
+                                            note_path=saved_path)
+
+            # 块级进度回调 —— Web 端靠它实时更新进度条。
+            #
+            # 进度**本地计数**，不查 Redis —— Redis 那次写可能因为
+            # 块还没进清单而失败（`update_chunk_state` 遇到清单外的
+            # 块会直接返回 False），查回来的数字就永远停在 0。
+            # 本地计数只多不少，Redis 是断点续传的依据，不是计数的依据。
+            async with counter_lock:
+                notes.append(note)
+                if not note.skipped:
+                    produced += 1
+                finished_local += 1
+                current = finished_local
+            if on_progress is not None:
+                on_progress(current, len(chunks))
+            return note
+        except asyncio.CancelledError:
+            stop_flag = True
+            cancelled = True
+            _log("chunk_cancelled", task_id, chunk=chunk.index)
+            return None
+        finally:
+            if processing:
+                in_flight -= 1
+            # ★ 归还信号量名额 —— 否则后面的块永远等不到。
+            semaphore.release()
+
+    async def worker() -> None:
+        """块 worker 的消费循环。
+
+        **取块与占名额分开** —— 先取块再等名额，
+        这样队列里的块不会被「拿着不放」占住名额。
+
+        Returns:
+            无。
+        """
+        # ★ nonlocal —— worker 要能改外层的 stop_flag，
+        # ★ 否则赋值会把它变成 worker 的局部变量，
+        # ★ 读到的永远是外层那个 False，中止就停不下来。
+        nonlocal stop_flag, cancelled
+        while not stop_flag:
+            # ★ 中止了就别再取块了 —— 在飞的块跑完就收工。
+            if await task_state.is_cancelled(task_id):
+                stop_flag = True
+                cancelled = True
+                _log("cancel_seen", task_id, where="worker_loop",
+                     in_flight=in_flight)
+                return
+            try:
+                chunk = queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+            # ★ 占名额 —— 这一步会挂起，等前面的块跑完。
+            await semaphore.acquire()
+            await process_chunk(chunk)
+
+    # ★ 入队 —— 所有块先放进队列，worker 竞争消费。
+    for chunk in chunks:
+        await queue.put(chunk)
+
+    _log("chunk_workers_start", task_id, chunk_count=len(chunks),
+         workers=worker_total)
+
+    # ★ 开 worker —— 固定数量，不随块数增长。
+    workers = [asyncio.create_task(worker()) for _ in range(worker_total)]
+    # ★ 等所有 worker 结束 —— 中止时 worker 会提前退出。
+    await asyncio.gather(*workers, return_exceptions=True)
+
+    # ★ 汇总 —— 每块耗时与在飞数，用来判断「是慢还是卡」。
+    _log("chunks_finished", task_id, finished=finished_local,
+         total=len(chunks), produced=produced, skipped=len(chunks) - produced,
+         in_flight=in_flight, stopped=cancelled,
+         slowest_chunk_ms=max(chunk_timings.values()) if chunk_timings else 0,
+         median_chunk_ms=(sorted(chunk_timings.values())[len(chunk_timings) // 2]
+                          if chunk_timings else 0))
+
+    # ★ 排回去 —— 并发下完成顺序是乱的。
+    # ★ `render_markdown` 靠这个顺序分组生成目录。
+    notes.sort(key=lambda n: n.chunk_index)
+    return notes
+
+async def _read_one_chunk(client: LLMClient,
+                           title: str,
+                           chunk: TextChunk,
+                           prompt_version: str,
+                           judge_version: str,
+                           judge: bool,
+                           skip_insufficient: bool,
+                           titles: Dict[int, Tuple[str, str]],
+                           note_language: str = "zh",
+                           source_language: Optional[str] = None,
+                           task_id: str = "") -> ChunkNote:
+    """处理单个文本块。
+
+    逻辑与 `read_chunks()` 的循环体一致，单独拆出来是为了让
+    断点续传版能逐块调用。
+
+    Args:
+        client: LLM 客户端。
+        title: 书名。
+        chunk: 文本块。
+        prompt_version: 生成笔记的提示词版本。
+        judge_version: 判断提示词的版本。
+        judge: 是否先判断是否值得记。
+        skip_insufficient: 是否跳过内容不足的块。
+        titles: 块序号 → `(标题, 译名)`。
+        note_language: 笔记输出语言代码。
+        source_language: 原文语言代码。`None` 表示自动识别。
+        task_id: 任务 id。**只用于日志** —— 传了才能把模型调用
+            挂到具体任务上。
+
+    Returns:
+        该块的笔记记录。
+    """
+    loader = get_prompt_loader()
+
+    if chunk.insufficient:
+        if skip_insufficient:
+            return ChunkNote(
+                chunk_index=chunk.index,
+                start_page=chunk.start_page,
+                end_page=chunk.end_page,
+                chapter=chunk.chapter,
+                skipped=True,
+                skip_reason=(f"正文仅 {chunk.approx_chars} 字符，"
+                             f"低于最小可总结长度"),
+            )
+
+    body = chunk.text[:MAX_CHUNK_CHARS]
+    note_lang_name = self_name(note_language)
+    # ★ 原文语言按块识别 —— 一本书里可能有中英文混排。
+    chunk_source = source_language or detect_language(body)
+    if not chunk_source:
+        chunk_source = note_language
+    fields = {
+        "title": title,
+        "chapter": chunk.chapter,
+        "start_page": chunk.start_page,
+        "end_page": chunk.end_page,
+        "text": body,
+        # ★ `generate_note.txt` 里的两个语言占位符 ——
+        # ★ judge 提示词没有这两个占位符，多传的键不影响它。
+        "note_language": note_lang_name,
+        "source_language": self_name(chunk_source),
+    }
+
+    # 第一步：判断是否值得记
+    if judge:
+        try:
+            verdict, judge_usage = await _complete_async(
+                client,
+                loader.render("reader", judge_version, **fields),
+                task_id=task_id,
+                max_tokens=64, temperature=0.0)
+        except Exception as exc:  # noqa: BLE001 - 判断失败不阻断
+            verdict = ""
+            judge_usage = None
+            judge_error = f"{type(exc).__name__}: {exc}"
+        else:
+            judge_error = ""
+        # ★ 先看错误，再看判定 ——
+        # ★ 调用失败时 `verdict` 是空串，而 `_is_skip("")` 返回 True，
+        # ★ 所以「先判 skip」会把调用失败误报成「模型判定为装饰性内容」。
+        # ★ 实测（2026-12-07）：百炼账号欠费返回 400，
+        # ★ 206 块全部被标成「装饰性内容」，真正的错误信息被吞掉，
+        # ★ 任务最终报「没有产出任何笔记」，看不出是模型调不通。
+        if judge_error:
+            return ChunkNote(
+                chunk_index=chunk.index,
+                start_page=chunk.start_page,
+                end_page=chunk.end_page,
+                chapter=chunk.chapter,
+                skipped=True,
+                skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+            )
+        if _is_skip(verdict):
+            return ChunkNote(
+                chunk_index=chunk.index,
+                start_page=chunk.start_page,
+                end_page=chunk.end_page,
+                chapter=chunk.chapter,
+                skipped=True,
+                skip_reason="模型判定为装饰性内容",
+                usage=judge_usage,
+            )
+
+    # 第二步：生成笔记
+    prompt = loader.render("reader", prompt_version, **fields)
+    try:
+        content, usage = await _complete_async(
+            client, prompt, task_id=task_id,
+            max_tokens=4000, temperature=0.2)
+    except Exception as exc:  # noqa: BLE001 - 单块失败不应中断整本
+        return ChunkNote(
+            chunk_index=chunk.index,
+            start_page=chunk.start_page,
+            end_page=chunk.end_page,
+            chapter=chunk.chapter,
+            skipped=True,
+            skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+        )
+
+    # **生成阶段也可能返回 SKIP** —— `v1` 提示词的第一步就是
+    # 「判断这段是否值得记」，模型会跳过它认为装饰的内容。
+    # 不认这个标记的话，这一块会被记成「已完成但正文为空」，
+    # 进度条走满了却什么都没产出。
+    if _is_skip(content):
+        return ChunkNote(
+            chunk_index=chunk.index,
+            start_page=chunk.start_page,
+            end_page=chunk.end_page,
+            chapter=chunk.chapter,
+            skipped=True,
+            skip_reason="模型判定为装饰性内容",
+            usage=usage,
+        )
+
+    # 清理正文。标题信息不混在生成提示词里。
+    content = strip_preamble(content)
+
+    # 后置检查：模型有时会直接返回原文（没翻译），重试一次。
+    # ★ 判据跟着目标语言走 —— 目标语言是中文时看汉字，
+    # ★ 目标是德语时看德语字母，不能一律按汉字判。
+    if not is_target_language(content, note_language):
+        try:
+            retry, retry_usage = await _complete_async(
+                client,
+                prompt + f"\n\n【重要】上面的要求未满足："
+                        f"必须用**{note_lang_name}**输出，"
+                        f"不要保留 {self_name(chunk_source)} 原句。"
+                        f"现在重新输出笔记。",
+                task_id=task_id,
+                max_tokens=4000, temperature=0.1)
+        except Exception:  # noqa: BLE001 - 重试失败就用原结果
+            retry = ""
+        if is_target_language(retry, note_language):
+            content = retry
+            usage = retry_usage
+
+    # **正文空了就是没产出** —— 清理掉抬头与围栏之后可能什么都不剩。
+    # 记成「已完成但正文为空」会让进度条走满却看不到内容。
+    if not content.strip():
+        return ChunkNote(
+            chunk_index=chunk.index,
+            start_page=chunk.start_page,
+            end_page=chunk.end_page,
+            chapter=chunk.chapter,
+            skipped=True,
+            skip_reason="模型没有产出笔记正文",
+            usage=usage,
+        )
+
+    # 章节名优先级：配置 > 运行头
+    conf_title, conf_title_zh = titles.get(chunk.index, ("", ""))
+    final_title = conf_title or chunk.chapter
+
+    return ChunkNote(
+        chunk_index=chunk.index,
+        start_page=chunk.start_page,
+        end_page=chunk.end_page,
+        chapter=final_title,
+        chapter_title=final_title,
+        chapter_title_zh=conf_title_zh,
+        note=content.strip(),
+        skipped=False,
+        usage=usage,
+    )
+
+
 def merge_notes(client: LLMClient,
                 title: str,
-                notes: List[ChunkNote]) -> str:
-    """把逐块笔记合并成整体笔记。
+                notes: List[ChunkNote],
+                note_language: str = "zh") -> str:
+    """把逐块笔记合并成整体笔记。**同步兼容层。**
 
     块数不多时直接单次合并；内容超限时做两级合并，
     先分组合并再合并总结果。
@@ -715,10 +1350,17 @@ def merge_notes(client: LLMClient,
     合并是压缩风险最高的一步：一旦在这里丢了信息，
     逐块记的详细笔记也白记了。
 
+    **Web 端走 `merge_notes_async`** —— 那才是主路径。
+
+    **这里保持纯同步** —— `pipeline.run_pipeline`（CLI）是同步的，
+    在里面调 `asyncio.run` 会撞上「事件循环已在运行」。
+
     Args:
         client: LLM 客户端。
         title: 书名。
         notes: 逐块笔记。
+        note_language: 笔记输出语言代码。合并结果的输出语言
+            必须跟逐块笔记一致 —— 否则逐块是德语、合并成中文。
 
     Returns:
         合并后的笔记；无可合并内容时返回空串。
@@ -731,7 +1373,7 @@ def merge_notes(client: LLMClient,
         f"【第 {n.start_page}-{n.end_page} 页】\n{n.note}" for n in written)
 
     if len(body) > MAX_MERGE_CHARS:
-        return _merge_two_level(client, title, written)
+        return _merge_two_level(client, title, written, note_language)
 
     prompt = (
         f"下面是《{title}》的逐段读书笔记。\n\n"
@@ -742,7 +1384,9 @@ def merge_notes(client: LLMClient,
         "2. 同一主题的内容归到一起，但不因此丢掉任何一条\n"
         "3. 保留原有的数字、术语、案例、专有名词与英文原文；"
         "原文引句用 `>` 引用块原样保留\n"
-        "4. 用**简体中文**，按主题分节，节标题用 `###`\n"
+        # ★ 输出语言跟着目标语言走 ——
+        # ★ 逐块笔记是什么语言，合并结果就得是什么语言。
+        f"4. 用**{self_name(note_language)}**，按主题分节，节标题用 `###`\n"
         "5. 只输出笔记本身，不要开场白、不要总结\n\n"
         f"{body}")
     try:
@@ -752,19 +1396,157 @@ def merge_notes(client: LLMClient,
     return content.strip()
 
 
-def _merge_two_level(client: LLMClient,
-                     title: str,
-                     written: List[ChunkNote]) -> str:
-    """内容超限时的两级合并。
+async def merge_notes_async(client: LLMClient,
+                             title: str,
+                             notes: List[ChunkNote],
+                             note_language: str = "zh") -> str:
+    """把逐块笔记合并成整体笔记。**异步主路径。**
+
+    **为什么合并也要异步** —— 一本 140 块的书，逐块笔记合成
+    几十 KB 的正文，一次合并请求的响应时间是几十秒。
+    同步做的话这段时间里整个事件循环是堵住的 ——
+    「中止任务」按钮点下去都没反应。
+
+    **两级合并的分组也可以并行** —— 各组之间没有依赖，
+    合并完再做最终合并。
+
+    Args:
+        client: LLM 客户端。
+        title: 书名。
+        notes: 逐块笔记。
+        note_language: 笔记输出语言代码。合并结果的输出语言
+            必须跟逐块笔记一致 —— 否则逐块是德语、合并成中文。
+
+    Returns:
+        合并后的笔记；无可合并内容时返回空串。
+    """
+    written = [n for n in notes if not n.skipped and n.note]
+    if not written:
+        return ""
+
+    body = "\n\n".join(
+        f"【第 {n.start_page}-{n.end_page} 页】\n{n.note}" for n in written)
+
+    if len(body) > MAX_MERGE_CHARS:
+        return await _merge_two_level_async(client, title, written,
+                                            note_language)
+
+    prompt = (
+        f"下面是《{title}》的逐段读书笔记。\n\n"
+        "把它们合并成一份完整的笔记，要求：\n"
+        "1. **不允许丢失和压缩内容，不要修改原意，禁止偷懒** —— "
+        "原文有的每一条都要保留，不许合并同类项、不许只留结论、"
+        "不许概括\n"
+        "2. 同一主题的内容归到一起，但不因此丢掉任何一条\n"
+        "3. 保留原有的数字、术语、案例、专有名词与英文原文；"
+        "原文引句用 `>` 引用块原样保留\n"
+        # ★ 输出语言跟着目标语言走 ——
+        # ★ 逐块笔记是什么语言，合并结果就得是什么语言。
+        f"4. 用**{self_name(note_language)}**，按主题分节，节标题用 `###`\n"
+        "5. 只输出笔记本身，不要开场白、不要总结\n\n"
+        f"{body}")
+    try:
+        content, _ = await _complete_async(
+            client, prompt, max_tokens=8000, temperature=0.2)
+    except Exception:  # noqa: BLE001 - 合并失败时退回逐块输出
+        return ""
+    return content.strip()
+
+
+async def _merge_two_level_async(client: LLMClient,
+                                 title: str,
+                                 written: List[ChunkNote],
+                                 note_language: str = "zh") -> str:
+    """内容超限时的两级合并。**异步版。**
+
+    **分组并行合并** —— 各组之间没有依赖，串行做的话
+    每一组都要等上一个组跑完。
 
     Args:
         client: LLM 客户端。
         title: 书名。
         written: 已产出笔记的块。
+        note_language: 笔记输出语言代码。
 
     Returns:
         合并后的笔记。
     """
+    import asyncio
+
+    language_name = self_name(note_language)
+    groups: List[List[ChunkNote]] = []
+    current: List[ChunkNote] = []
+    size = 0
+    for note in written:
+        if size + len(note.note) > MAX_MERGE_CHARS and current:
+            groups.append(current)
+            current = []
+            size = 0
+        current.append(note)
+        size += len(note.note)
+    if current:
+        groups.append(current)
+
+    async def merge_group(group: List[ChunkNote]) -> str:
+        """合并一组。
+
+        Args:
+            group: 这一组的块。
+
+        Returns:
+            合并结果；失败时退回原文拼接。
+        """
+        body = "\n\n".join(
+            f"【第 {n.start_page}-{n.end_page} 页】\n{n.note}" for n in group)
+        prompt = (
+            f"下面是《{title}》的部分读书笔记。合并这一部分，"
+            "**不允许丢失和压缩内容，不要修改原意，禁止偷懒** —— "
+            f"每一条都要保留。用{language_name}，按主题分节。\n\n"
+            f"{body}")
+        try:
+            content, _ = await _complete_async(
+                client, prompt, max_tokens=8000, temperature=0.2)
+            return content.strip()
+        except Exception:  # noqa: BLE001 - 单组失败时退回原文拼接
+            return body
+
+    # ★ 分组并行 —— 各组互不依赖。
+    merged_groups: List[str] = list(await asyncio.gather(
+        *[merge_group(group) for group in groups]))
+
+    final = "\n\n".join(merged_groups)
+    prompt = (
+        f"下面是《{title}》各部分笔记的合并结果。再合并成一份完整笔记，"
+        "**不允许丢失和压缩内容，不要修改原意，禁止偷懒**。"
+        f"用{language_name}，按主题分节，节标题用 `###`。只输出笔记本身。\n\n"
+        f"{final}")
+    try:
+        content, _ = await _complete_async(
+            client, prompt, max_tokens=8000, temperature=0.2)
+        return content.strip()
+    except Exception:  # noqa: BLE001 - 最终合并失败时退回分组结果
+        return final
+
+
+def _merge_two_level(client: LLMClient,
+                     title: str,
+                     written: List[ChunkNote],
+                     note_language: str = "zh") -> str:
+    """内容超限时的两级合并。**同步版。**
+
+    **给 CLI 用** —— `pipeline.run_pipeline` 是同步的，
+    在里面调 `asyncio.run` 会撞上「事件循环已在运行」。
+
+    Args:
+        client: LLM 客户端。
+        title: 书名。
+        written: 已产出笔记的块。
+        note_language: 笔记输出语言代码。
+
+    Returns:
+        合并后的笔记。
+    """
+    language_name = self_name(note_language)
     groups: List[List[ChunkNote]] = []
     current: List[ChunkNote] = []
     size = 0
@@ -785,11 +1567,11 @@ def _merge_two_level(client: LLMClient,
         prompt = (
             f"下面是《{title}》的部分读书笔记。合并这一部分，"
             "**不允许丢失和压缩内容，不要修改原意，禁止偷懒** —— "
-            "每一条都要保留。用简体中文，按主题分节。\n\n"
+            f"每一条都要保留。用{language_name}，按主题分节。\n\n"
             f"{body}")
         try:
-            content, _ = client.complete(prompt, max_tokens=8000,
-                                          temperature=0.2)
+            content, _ = client.complete(
+                prompt, max_tokens=8000, temperature=0.2)
             merged_groups.append(content.strip())
         except Exception:  # noqa: BLE001 - 单组失败时退回原文拼接
             merged_groups.append(body)
@@ -798,10 +1580,12 @@ def _merge_two_level(client: LLMClient,
     prompt = (
         f"下面是《{title}》各部分笔记的合并结果。再合并成一份完整笔记，"
         "**不允许丢失和压缩内容，不要修改原意，禁止偷懒**。"
-        "用简体中文，按主题分节，节标题用 `###`。只输出笔记本身。\n\n"
+        f"用{language_name}，按主题分节，节标题用 `###`。只输出笔记本身。\n\n"
         f"{final}")
     try:
-        content, _ = client.complete(prompt, max_tokens=8000, temperature=0.2)
+        content, _ = client.complete(
+            prompt, max_tokens=8000, temperature=0.2)
         return content.strip()
     except Exception:  # noqa: BLE001 - 最终合并失败时退回分组结果
         return final
+

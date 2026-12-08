@@ -1,9 +1,11 @@
-/* 操作页：提交书单 + 实时队列 + 任务过滤
+/* 操作页：提交书单 + 实时队列 + 任务过滤 + 上传
  *
  * 布局与样式严格照抄 templates/orders.html：
  *  - 工具条 = orders.html 的 Filter & Search Toolbar
  *  - 列表项 = orders.html 的 order-card
  * 这里只负责生成 DOM 与数据绑定。
+ *
+ * 卡片渲染在 jobcard.js —— 状态样式、双进度条、动作按钮都在那边。
  */
 
 (function () {
@@ -11,6 +13,7 @@
 
   const T = window.PawreadI18n;
   const t = T.t;
+  const Card = window.PawreadJobCard;
 
   const input = document.getElementById('titleInput');
   const submitBtn = document.getElementById('submitBtn');
@@ -19,8 +22,17 @@
   const queueFilters = document.getElementById('queueFilters');
   const queueSearch = document.getElementById('queueSearch');
   const paginationCountText = document.getElementById('paginationCountText');
+  const uploadPanel = document.getElementById('uploadPanel');
+  const uploadFileInput = document.getElementById('uploadFileInput');
+  const uploadVisibility = document.getElementById('uploadVisibility');
+  const uploadLanguage = document.getElementById('uploadLanguage');
+  const uploadStatus = document.getElementById('uploadStatus');
+  const uploadProgressBar = document.getElementById('uploadProgressBar');
+  const uploadProgressText = document.getElementById('uploadProgressText');
+  const uploadStartBtn = document.getElementById('uploadStartBtn');
+  const uploadCloseBtn = document.getElementById('uploadCloseBtn');
 
-  /** 当前任务表：id → job。 */
+  /** 当前任务表：task_id → job。 */
   const jobs = new Map();
 
   /** 任务过滤条件。 */
@@ -75,34 +87,6 @@
     submitBtn.disabled = n === 0;
   }
 
-  /** 状态 → 图标与配色（order-card 左侧圆形图标）。 */
-  const STATE_STYLE = {
-    noted:       { icon: 'task_alt',      circle: 'bg-purple-100/70 border-purple-200/60', text: 'text-[#7a5980]' },
-    available:   { icon: 'auto_awesome',  circle: 'bg-pink-100/70 border-pink-200/60',   text: 'text-[#9d5b74]' },
-    failed:      { icon: 'restart_alt',   circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
-    unavailable: { icon: 'block',         circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
-    pending:     { icon: 'schedule',      circle: 'bg-pink-100/70 border-pink-200/60',   text: 'text-[#9d5b74]' },
-  };
-  const ACTIVE_STATES = ['searching', 'downloading', 'verifying', 'noting'];
-
-  /** 状态 → 状态胶囊（order-card 标题行第三个 pill）。 */
-  const STATE_PILL = {
-    noted:       'bg-emerald-50 border-emerald-200/70 text-emerald-800 font-semibold',
-    available:   'bg-pink-50 border-pink-200/80 text-[#9d5b74] font-semibold',
-    failed:      'bg-surface-container-high text-on-surface-variant font-medium',
-    unavailable: 'bg-surface-container-high text-on-surface-variant font-medium',
-    pending:     'bg-pink-50 border-pink-200/80 text-[#9d5b74] font-semibold',
-  };
-
-  /** 状态 → 圆点颜色。 */
-  const STATE_DOT = {
-    noted:       'bg-emerald-600',
-    available:   'bg-[#9d5b74]',
-    failed:      'bg-outline',
-    unavailable: 'bg-outline',
-    pending:     'bg-[#9d5b74]',
-  };
-
   /** 画过滤条 —— 与 orders.html 的 statusFilterGroup 一致。 */
   function renderFilters() {
     if (!queueFilters) return;
@@ -143,7 +127,7 @@
       if (filter.states.size && !filter.states.has(stateGroup(j.state))) return false;
       if (filter.keyword) {
         const kw = filter.keyword.toLowerCase();
-        const hay = `${j.title || ''} ${j.book_id || ''}`.toLowerCase();
+        const hay = `${j.title || ''} ${j.task_id || ''}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -171,86 +155,7 @@
       return;
     }
 
-    queueList.innerHTML = list.map(j => {
-      const st = STATE_STYLE[j.state] || STATE_STYLE.pending;
-      const pill = STATE_PILL[j.state] || STATE_PILL.pending;
-      const dot = STATE_DOT[j.state] || STATE_DOT.pending;
-      const text = t('state.' + (j.state || 'pending')) || j.state;
-      const detail = j.detail || j.error || '';
-      const isActive = ACTIVE_STATES.indexOf(j.state) >= 0;
-
-      // 标题行：书名 + 第二个标签 pill + 状态胶囊（与 orders.html 的 title pills 一致）
-      // orders.html 第二个 pill 是「+330 Sparks」这种标签，和状态胶囊不是同一条信息；
-      // 这里用作者承担这个位置，状态只出现一次。
-      const tagPill = j.author
-        ? `<span class="px-space-xs py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold">${esc(j.author)}</span>`
-        : '';
-      const titlePills = `
-              <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">${esc(j.title)}</span>
-              ${tagPill}
-              <span class="px-space-sm py-0.5 rounded-full ${pill} font-label-sm text-label-sm font-semibold flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span> ${esc(text)}</span>`;
-
-      // 元信息行：#id • 时间 • 加密来源（与 orders.html 的 meta 行一致）
-      const meta = [];
-      if (j.book_id) meta.push(`<span class="font-mono text-[#9d5b74] font-medium">#${esc(j.book_id)}</span>`);
-      if (j.created_at) {
-        const d = new Date(j.created_at * 1000);
-        const date = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' });
-        const time = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-        meta.push(`<span>${esc(date)} • ${esc(time)} UTC</span>`);
-      }
-      if (j.license || j.source) {
-        meta.push(`<span class="flex items-center gap-0.5"><span class="material-symbols-outlined text-[14px]">lock</span> ${esc(j.license || j.source)}</span>`);
-      }
-      const metaHtml = meta.length
-        ? meta.map((m, i) => (i ? '<span>•</span>' : '') + m).join('')
-        : '';
-
-      // 右侧：文字块 + 两个按钮（与 orders.html 的右侧结构一致）
-      const amount = j.bytes
-        ? `${(j.bytes / 1048576).toFixed(1)} MB`
-        : (isActive ? `${j.progress || 0}%` : t('ingest.noFile'));
-      // 第二行是「金额的补充说明」，不能跟状态胶囊重复。
-      const sub = (detail && detail !== text)
-        ? detail
-        : (j.license || j.source || '');
-      const right = `
-          <div class="flex flex-col text-left xl:text-right">
-            <span class="font-headline-sm text-headline-sm text-on-surface font-bold">${esc(amount)}</span>
-            <span class="font-label-sm text-label-sm text-on-surface-variant">${esc(sub)}</span>
-          </div>
-          <div class="flex items-center gap-space-xs shrink-0 flex-wrap sm:flex-nowrap">
-            <a class="px-space-md py-2 rounded-full bg-white/90 border border-pink-200/80 hover:bg-pink-50/50 text-on-surface font-label-md text-label-md transition-all flex items-center gap-1 shadow-sm" href="/read/${encodeURIComponent(j.book_id)}">
-              <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">download</span>
-              <span class="hidden sm:inline">${esc(t('ingest.downloadNote'))}</span>
-            </a>
-            <a class="px-space-md py-2 rounded-full bg-[#000000] text-white hover:bg-[#1f2937] font-label-md text-label-md transition-all flex items-center gap-1 shadow-sm" href="/read/${encodeURIComponent(j.book_id)}">
-              <span>${esc(t('ingest.detail'))}</span>
-              <span class="material-symbols-outlined text-[14px]">north_east</span>
-            </a>
-          </div>`;
-
-      return `
-      <div class="order-card p-space-lg rounded-lg bg-surface-container-lowest/80 backdrop-blur-2xl border border-pink-100/80 shadow-[0_12px_32px_-8px_rgba(244,162,140,0.08)] hover:shadow-[0_18px_40px_-10px_rgba(244,162,140,0.16)] transition-all flex flex-col xl:flex-row xl:items-center justify-between gap-space-lg group"
-           data-query="${esc(((j.title || '') + ' ' + (j.book_id || '')).toLowerCase())}">
-        <div class="flex items-start sm:items-center gap-space-md flex-wrap sm:flex-nowrap">
-          <div class="w-12 h-12 rounded-full ${st.circle} flex items-center justify-center shrink-0 ${st.text} group-hover:scale-105 transition-transform">
-            <span class="material-symbols-outlined text-[24px]">${st.icon}</span>
-          </div>
-          <div class="flex flex-col">
-            <div class="flex items-center gap-space-xs flex-wrap">
-              ${titlePills}
-            </div>
-            <div class="flex items-center gap-space-sm mt-1 text-on-surface-variant font-label-md text-label-md flex-wrap">
-              ${metaHtml}
-            </div>
-          </div>
-        </div>
-        <div class="flex items-center justify-between xl:justify-end gap-space-lg pt-space-sm xl:pt-0">
-          ${right}
-        </div>
-      </div>`;
-    }).join('');
+    queueList.innerHTML = list.map(Card.renderCard).join('');
 
     if (paginationCountText) {
       paginationCountText.innerHTML =
@@ -260,8 +165,8 @@
 
   /** 处理单个任务更新。 */
   function upsert(job) {
-    if (!job || !job.book_id) return;
-    jobs.set(job.book_id, job);
+    if (!job || !job.task_id) return;
+    jobs.set(job.task_id, job);
     renderFilters();
     render();
   }
@@ -269,9 +174,344 @@
   /** 处理全量快照。 */
   function replaceAll(list) {
     jobs.clear();
-    (list || []).forEach(j => jobs.set(j.book_id, j));
+    (list || []).forEach(j => {
+      if (j && j.task_id) jobs.set(j.task_id, j);
+    });
     renderFilters();
     render();
+  }
+
+  /* ---------------------------------------------------------- 上传 */
+
+  /** 单文件大小上限。200 MB。 */
+  const MAX_FILE_BYTES = 200 * 1024 * 1024;
+
+  /** 一次最多上传的文件数。 */
+  const MAX_FILES = 10;
+
+  /** 允许的文件扩展名。 */
+  const ALLOWED_EXTENSIONS = ['.pdf', '.epub', '.txt', '.text', '.md'];
+
+  /**
+   * 上传队列里的一项。
+   *
+   * `taskId` 在建任务时拿到 —— **任务先建，文件后传**，
+   * 上传失败能标到任务上。
+   */
+  function makeUploadItem(file) {
+    return {
+      file: file,
+      filename: file.name,
+      fileBytes: file.size,
+      taskId: '',
+      uploadId: '',
+      sliceBytes: 20 * 1024 * 1024,
+      totalSlices: 0,
+      sent: 0,
+      state: 'waiting',
+      error: '',
+    };
+  }
+
+  /** 上传队列。 */
+  const upload = {
+    items: [],
+    running: false,
+  };
+
+  /** 显示上传面板。 */
+  function openUploadPanel() {
+    if (!uploadPanel) return;
+    uploadPanel.classList.remove('hidden');
+    uploadPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  /** 隐藏上传面板。 */
+  function closeUploadPanel() {
+    if (!uploadPanel) return;
+    uploadPanel.classList.add('hidden');
+    if (uploadFileInput) uploadFileInput.value = '';
+    upload.items = [];
+    upload.running = false;
+    renderUploadList();
+  }
+
+  /** 设置上传状态文字。 */
+  function setUploadStatus(text) {
+    if (uploadStatus) uploadStatus.textContent = text || '';
+  }
+
+  /** 设置上传进度（整体）。 */
+  function setUploadProgress(percent) {
+    const value = Math.max(0, Math.min(100, percent || 0));
+    if (uploadProgressBar) uploadProgressBar.style.width = `${value}%`;
+    if (uploadProgressText) uploadProgressText.textContent = `${Math.round(value)}%`;
+  }
+
+  /** 把字节数显示成人看得懂的单位。 */
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  /**
+   * 校验一个文件能不能传。
+   *
+   * Returns:
+     * 空字符串表示没问题；否则是错误原因。
+     */
+  function validateFile(file) {
+    const name = file.name || '';
+    const dot = name.lastIndexOf('.');
+    const suffix = dot >= 0 ? name.slice(dot).toLowerCase() : '';
+    if (ALLOWED_EXTENSIONS.indexOf(suffix) < 0) {
+      return t('upload.badType', { name: name, type: suffix || '—' });
+    }
+    if (!file.size) {
+      return t('upload.emptyFile', { name: name });
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      return t('upload.tooLarge', {
+        name: name,
+        max: Math.round(MAX_FILE_BYTES / 1024 / 1024),
+      });
+    }
+    return '';
+  }
+
+  /** 渲染上传文件列表 —— 每行一个文件，带独立进度条。 */
+  function renderUploadList() {
+    const box = document.getElementById('uploadFileList');
+    if (!box) return;
+    if (!upload.items.length) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = upload.items.map((item, index) => {
+      let percent = item.totalSlices
+        ? Math.round(100 * item.sent / item.totalSlices)
+        : 0;
+      let color = 'bg-[#9d5b74]';
+      let statusText = t('upload.waiting');
+      if (item.state === 'uploading') {
+        statusText = t('upload.sending', { n: item.sent + 1, total: item.totalSlices || 1 });
+      } else if (item.state === 'merging') {
+        statusText = t('upload.merging');
+        color = 'bg-amber-500';
+      } else if (item.state === 'done') {
+        statusText = t('upload.done');
+        percent = 100;
+        color = 'bg-emerald-500';
+      } else if (item.state === 'failed') {
+        statusText = t('upload.failed', { reason: item.error || '' });
+        color = 'bg-red-500';
+      }
+      return `
+        <div class="flex flex-col gap-1 rounded-lg border border-pink-100/70 bg-white/70 px-space-md py-space-sm" data-index="${index}">
+          <div class="flex items-center justify-between gap-space-sm">
+            <span class="font-body-md text-body-md text-on-surface truncate">${esc(item.filename)}</span>
+            <span class="font-label-sm text-label-sm text-on-surface-variant tabular-nums shrink-0">${esc(formatBytes(item.fileBytes))}</span>
+          </div>
+          <div class="h-1.5 rounded-full bg-zinc-200/70 overflow-hidden">
+            <div class="h-full rounded-full ${color} transition-all duration-300" style="width:${percent}%"></div>
+          </div>
+          <div class="font-label-sm text-label-sm text-on-surface-variant truncate">${esc(statusText)}</div>
+        </div>`;
+    }).join('');
+  }
+
+  /** 把一批文件加进上传队列。 */
+  function addFiles(fileList) {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+
+    const errors = [];
+    incoming.forEach((file) => {
+      const reason = validateFile(file);
+      if (reason) {
+        errors.push(reason);
+        return;
+      }
+      // 同一个文件不重复加。
+      const duplicated = upload.items.some(
+        (item) => item.filename === file.name && item.fileBytes === file.size);
+      if (duplicated) return;
+      upload.items.push(makeUploadItem(file));
+    });
+
+    // 超过上限就把多出来的丢掉。
+    if (upload.items.length > MAX_FILES) {
+      upload.items = upload.items.slice(0, MAX_FILES);
+      errors.push(t('upload.tooMany', { max: MAX_FILES }));
+    }
+
+    upload.items.forEach((item, index) => {
+      item.index = index;
+    });
+
+    renderUploadList();
+    if (errors.length) {
+      toast(errors.join('；'), true);
+    }
+  }
+
+  /**
+   * 上传一个文件 —— 分片逐片传。
+   *
+   * 断点续传靠 `init` 返回的 `received_slices`：
+   * 已经收到的片直接跳过。
+   */
+  async function uploadFile(item) {
+    const file = item.file;
+    item.state = 'uploading';
+    item.sent = 0;
+    renderUploadList();
+
+    let info;
+    try {
+      info = await api('/api/upload/init', {
+        method: 'POST',
+        body: {
+          filename: file.name,
+          file_bytes: file.size,
+          task_id: item.taskId,
+        },
+      });
+    } catch (e) {
+      item.state = 'failed';
+      item.error = e.message;
+      renderUploadList();
+      await reportUploadFailed(item, e.message);
+      return false;
+    }
+
+    item.uploadId = info.upload_id;
+    item.sliceBytes = info.slice_bytes || item.sliceBytes;
+    item.totalSlices = info.total_slices || 1;
+
+    const received = new Set(info.received_slices || []);
+    for (let index = 0; index < item.totalSlices; index += 1) {
+      if (received.has(index)) {
+        item.sent += 1;
+        renderUploadList();
+        continue;
+      }
+      const start = index * item.sliceBytes;
+      const end = Math.min(file.size, start + item.sliceBytes);
+      const blob = file.slice(start, end);
+      renderUploadList();
+      try {
+        await api(`/api/upload/chunk?upload_id=${encodeURIComponent(item.uploadId)}&slice_index=${index}`, {
+          method: 'POST',
+          body: blob,
+          raw: true,
+        });
+      } catch (e) {
+        item.state = 'failed';
+        item.error = e.message;
+        renderUploadList();
+        await reportUploadFailed(item, e.message);
+        return false;
+      }
+      item.sent += 1;
+      renderUploadList();
+    }
+
+    // 合并分片 —— 文件挂到任务上，由 worker 接着生成笔记。
+    item.state = 'merging';
+    renderUploadList();
+    try {
+      await api('/api/upload/complete', {
+        method: 'POST',
+        body: {
+          upload_id: item.uploadId,
+          visibility: uploadVisibility ? uploadVisibility.value : 'private',
+          note_language: uploadLanguage ? uploadLanguage.value : '',
+        },
+      });
+      item.state = 'done';
+      renderUploadList();
+      return true;
+    } catch (e) {
+      item.state = 'failed';
+      item.error = e.message;
+      renderUploadList();
+      await reportUploadFailed(item, e.message);
+      return false;
+    }
+  }
+
+  /** 把上传失败标到任务上。 */
+  async function reportUploadFailed(item, reason) {
+    if (!item.taskId) return;
+    try {
+      await api(`/api/tasks/${encodeURIComponent(item.taskId)}/upload-failed`, {
+        method: 'POST',
+        body: { reason: reason || '' },
+      });
+    } catch (e) {
+      // 标不上去也不影响用户看到面板里的错误。
+    }
+  }
+
+  /**
+   * 走一遍完整流程：建任务 → 上传。
+   *
+   * **任务先建** —— 用户点「确认开始」时任务就出现在列表里，
+   * 状态是「上传中」。传完了才开始生成笔记。
+   */
+  async function startUploads() {
+    if (!upload.items.length) {
+      toast(t('upload.noFile'), true);
+      return;
+    }
+    if (upload.running) return;
+    upload.running = true;
+
+    // 第一步：建任务。
+    let created;
+    try {
+      created = await api('/api/tasks/upload', {
+        method: 'POST',
+        body: {
+          files: upload.items.map((item) => ({
+            filename: item.filename,
+            file_bytes: item.fileBytes,
+          })),
+          visibility: uploadVisibility ? uploadVisibility.value : 'private',
+          note_language: uploadLanguage ? uploadLanguage.value : '',
+        },
+      });
+    } catch (e) {
+      upload.running = false;
+      toast(t('upload.failed', { reason: e.message }), true);
+      return;
+    }
+
+    const taskIds = created.task_ids || [];
+    upload.items.forEach((item, index) => {
+      item.taskId = taskIds[index] || '';
+    });
+    // 任务已经建好了 —— 立刻出现在队列里。
+    (created.tasks || []).forEach(upsert);
+
+    // 第二步：逐个上传。**并行传，串行等结果**。
+    const results = await Promise.all(upload.items.map((item) => uploadFile(item)));
+
+    const failed = results.filter((ok) => !ok).length;
+    upload.running = false;
+
+    const total = upload.items.length;
+    setUploadStatus(
+      failed
+        ? t('upload.partialDone', { done: total - failed, total: total })
+        : t('upload.allDone', { total: total })
+    );
+    setUploadProgress(100);
+    toast(failed ? t('upload.partialDone', { done: total - failed, total: total })
+                 : t('upload.allDone', { total: total }), !!failed);
   }
 
   /* ---------------------------------------------------------- 交互 */
@@ -315,6 +555,110 @@
       updateCount();
     }
   });
+
+  // 队列里的动作按钮 —— 事件委托。
+  queueList.addEventListener('click', async ev => {
+    const button = ev.target.closest('[data-action]');
+    if (!button) return;
+    const action = button.dataset.action;
+
+    if (action === 'confirm') {
+      const taskId = button.dataset.taskId;
+      button.disabled = true;
+      try {
+        await api(`/api/jobs/${encodeURIComponent(taskId)}/confirm`, {
+          method: 'POST',
+          body: {},
+        });
+        toast(t('ingest.confirmed'));
+      } catch (e) {
+        toast(e.message, true);
+        button.disabled = false;
+      }
+    } else if (action === 'cancel') {
+      // 中止 —— 已完成的块保留，之后可以继续。
+      const taskId = button.dataset.taskId;
+      button.disabled = true;
+      try {
+        await api(`/api/jobs/${encodeURIComponent(taskId)}/cancel`, {
+          method: 'POST',
+          body: {},
+        });
+        toast(t('ingest.taskCancelled'));
+      } catch (e) {
+        toast(e.message, true);
+        button.disabled = false;
+      }
+    } else if (action === 'resume') {
+      // 继续 —— 从断点接着跑。
+      const taskId = button.dataset.taskId;
+      button.disabled = true;
+      try {
+        await api(`/api/jobs/${encodeURIComponent(taskId)}/resume`, {
+          method: 'POST',
+          body: {},
+        });
+        toast(t('ingest.taskResumed'));
+      } catch (e) {
+        toast(e.message, true);
+        button.disabled = false;
+      }
+    } else if (action === 'delete') {
+      // 删除 —— 不可逆，要先确认。
+      const taskId = button.dataset.taskId;
+      if (!confirm(t('ingest.confirmDeleteTask'))) return;
+      button.disabled = true;
+      try {
+        await api(`/api/jobs/${encodeURIComponent(taskId)}/delete`, {
+          method: 'POST',
+          body: {},
+        });
+        toast(t('ingest.taskDeleted'));
+      } catch (e) {
+        toast(e.message, true);
+        button.disabled = false;
+      }
+    } else if (action === 'upload') {
+      openUploadPanel();
+    }
+  });
+
+  // 上传面板。
+  if (uploadCloseBtn) {
+    uploadCloseBtn.addEventListener('click', closeUploadPanel);
+  }
+  if (uploadFileInput) {
+    uploadFileInput.addEventListener('change', () => {
+      addFiles(uploadFileInput.files);
+    });
+  }
+  if (uploadStartBtn) {
+    uploadStartBtn.addEventListener('click', startUploads);
+  }
+
+  // 拖拽上传。
+  const dropZone = document.getElementById('uploadDropZone');
+  if (dropZone) {
+    ['dragenter', 'dragover'].forEach((name) => {
+      dropZone.addEventListener(name, (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        dropZone.classList.add('border-[#9d5b74]', 'bg-pink-50/60');
+      });
+    });
+    ['dragleave', 'drop'].forEach((name) => {
+      dropZone.addEventListener(name, (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        dropZone.classList.remove('border-[#9d5b74]', 'bg-pink-50/60');
+      });
+    });
+    dropZone.addEventListener('drop', (ev) => {
+      const dt = ev.dataTransfer;
+      if (!dt) return;
+      addFiles(dt.files);
+    });
+  }
 
   subscribeJobs(replaceAll, upsert);
 })();

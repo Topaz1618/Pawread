@@ -1,48 +1,205 @@
 {
-  "_comment": "百炼模型池。数据来源：GET https://dashscope.aliyuncs.com/api/v1/models + 实测可用性探测。实测口径：对每个候选发起一次带 enable_search 的真实调用，能返回且 usage.plugins.search.count>0 才算可用。目录元数据不能替代实测。",
+  "_comment": "百炼模型池。**每个 tier 只收录实测可用的模型** —— 探测口径：对每个候选发一次真实调用，能返回正文即算可用。2026-12-07 实测 86 个候选，81 个可用（见 logs/model_probe_live.json）。",
   "_endpoint": {
     "native": "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation",
     "compatible": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-    "_note": "搜索只在原生端点生效。compatible-mode 的 extra_body.enable_search 被静默忽略，模型会自称不做实时搜索。"
+    "_note": "原生端点报 url error 时自动改走兼容端点（见 pawread/llm.py::_post）。实测原生可用 39 个，兼容端点额外可用 47 个，合计 86 个。联网搜索只在原生端点生效 —— compatible-mode 的 enable_search 被静默忽略，模型会自称不做实时搜索。"
+  },
+  "_measured_2026_12_05": {
+    "_note": "全量探测结果。native_ok 39 个，compat_only_ok 47 个，quota_exhausted 1 个（qwen-flash 两个端点都 403）。其余 108 个：产品未开通 21、Model not exist 19、无权限 4、Authorization failed 4、限流 1、其余 url error。探测结果见 logs/model_probe.json。",
+    "native_ok_count": 39,
+    "compat_only_ok_count": 47,
+    "total_usable": 86,
+    "quota_exhausted": [
+      "qwen-flash"
+    ]
   },
   "tiers": {
     "test": {
       "_desc": "测试阶段先用最便宜的，够用即可",
-      "models": ["qwen-flash", "qwen-flash-2025-07-28"]
+      "models": [
+        "qwen-flash-2025-07-28",
+        "qwen3-coder-flash-2025-07-28",
+        "tongyi-xiaomi-analysis-flash",
+        "qwen-mt-flash",
+        "qwen3-coder-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-1017",
+        "qwen3.5-flash-2026-02-23",
+        "qwen3.5-flash",
+        "qwen3.6-flash",
+        "qwen3.6-flash-2026-04-16",
+        "qwen3.7-flash",
+        "qwen3.7-flash-2026-07-15",
+        "qwen3.8-flash"
+      ]
     },
     "standard": {
       "_desc": "日常主力",
-      "models": ["qwen-plus", "qwen-plus-latest", "qwen-plus-2025-12-01", "qwen-plus-2025-07-14"]
+      "models": [
+        "qwen-plus-2025-12-01",
+        "qwen-plus-2025-11-05",
+        "qwen-plus-2025-04-28",
+        "qwen-plus-2025-01-25",
+        "qwen-plus-2025-07-14",
+        "qwen-mt-plus",
+        "qwen-plus-latest",
+        "qwen3-vl-plus",
+        "qwen3.5-omni-plus",
+        "qwen3.5-plus-2026-04-20",
+        "qwen3.5-plus",
+        "qwen3.5-plus-2026-02-15",
+        "qwen3.7-plus",
+        "qwen3.7-plus-2026-05-26",
+        "qwen3.6-plus",
+        "qwen3.6-plus-2026-04-02"
+      ]
     },
     "quality": {
       "_desc": "高质量，读书总结等长文本任务",
-      "models": ["deepseek-v4-flash-0731", "qwen-max", "deepseek-v4-pro-0813", "deepseek-v4-pro"]
+      "models": [
+        "qwen3.7-max-2026-05-17",
+        "qwen3.7-max-preview",
+        "qwen3.7-max-2026-05-20",
+        "MiniMax-M2.5",
+        "qwen-max-longcontext",
+        "qwen-max",
+        "qwen3.7-max-2026-06-08",
+        "qwen3.8-27b",
+        "qwen3.8-2.4t-a95b",
+        "qwen4-max",
+        "qwen3.8-max-0902",
+        "qwen3.8-max"
+      ]
     },
     "max": {
       "_desc": "最高质量，最贵",
-      "models": ["qwen3.7-max", "qwen3.7-max-2026-05-20", "qwen3.7-max-2026-05-17", "qwen3.7-max-preview"]
+      "models": [
+        "deepseek-v4-pro-0813",
+        "deepseek-v4-pro",
+        "tongyi-xiaomi-analysis-pro"
+      ]
+    },
+    "compat_only": {
+      "_desc": "只在兼容端点可用的模型（原生端点报 url error）",
+      "models": [
+        "gui-plus",
+        "glm-5.4",
+        "gui-plus-2026-02-26",
+        "kimi-k2.5",
+        "qwen-vl-ocr",
+        "kimi-k2.6",
+        "kimi-k2.7-code",
+        "qwen-vl-ocr-2025-11-20",
+        "qwen3-omni-flash",
+        "qwen3.5-ocr",
+        "qwen3.5-omni-flash",
+        "qwen3.5-omni-flash-2026-03-15",
+        "qwen3.5-122b-a10b",
+        "qwen3.5-27b",
+        "qwen3.5-35b-a3b",
+        "qwen3.6-35b-a3b",
+        "qwen3.6-27b",
+        "qwen3.5-397b-a17b",
+        "qwen4-35b-a3b",
+        "qwen3.8-omni-flash"
+      ]
     },
     "character": {
-      "_desc": "角色扮演模型，本次探测未触发搜索，按需再用",
-      "models": ["qwen-plus-character", "qwen-flash-character"]
+      "_desc": "角色扮演模型，按需再用",
+      "models": [
+        "qwen-plus-character",
+        "qwen-flash-character-2026-02-26",
+        "qwen-flash-character"
+      ]
+    },
+    "other": {
+      "_desc": "其它可用模型 —— 兜底用",
+      "models": [
+        "tongyi-intent-detect-v3",
+        "qwen-doc-turbo",
+        "glm-5.3",
+        "glm-5.2-fast-preview",
+        "glm-5.3-prime",
+        "glm-5.2",
+        "glm-5.1",
+        "glm-5",
+        "qwen-mt-lite",
+        "qwen-deep-search-planning",
+        "qwen-long",
+        "deepseek-r1-distill-qwen-1.5b"
+      ]
     }
   },
   "prices_usd_per_million": {
-    "qwen-flash": { "input": 0.15, "output": 1.5 },
-    "qwen-plus": { "input": 0.8, "output": 2.0 },
-    "deepseek-v4-flash-0731": { "input": 1.5, "output": 4.5 },
-    "qwen-max": { "input": 2.4, "output": 9.6 },
-    "deepseek-v4-pro-0813": { "input": 4.5, "output": 13.5 },
-    "deepseek-v4-pro": { "input": 12.0, "output": 24.0 },
-    "qwen3.7-max": { "input": 12.0, "output": 36.0 }
+    "qwen-flash": {
+      "input": 0.15,
+      "output": 1.5
+    },
+    "qwen-plus": {
+      "input": 0.8,
+      "output": 2.0
+    },
+    "deepseek-v4-flash-0731": {
+      "input": 1.5,
+      "output": 4.5
+    },
+    "qwen-max": {
+      "input": 2.4,
+      "output": 9.6
+    },
+    "deepseek-v4-pro-0813": {
+      "input": 4.5,
+      "output": 13.5
+    },
+    "deepseek-v4-pro": {
+      "input": 12.0,
+      "output": 24.0
+    },
+    "qwen3.7-max": {
+      "input": 12.0,
+      "output": 36.0
+    }
   },
   "budget": {
-    "_note": "按模型各 1M token 的额度记账。额度用尽即停并切换到档位内的下一个模型。",
+    "_note": "按模型各 1M token 的额度记账。额度用尽即停并切换到档位内的下一个模型；档位内全用尽时降到下一个档位（见 pawread/llm.py::LLMClient.FALLBACK_TIERS）。",
     "per_model_tokens": 1000000
   },
-  "unusable_examples": [
-    "qwen3.8-max", "qwen3.5-flash", "qwen3.7-flash", "qwen3.8-flash",
-    "kimi-k3.1-pro", "glm-5.2-fast-preview", "qwen3.5-35b-a3b", "qwen3.5-27b"
-  ],
-  "_unusable_reason": "元数据标注支持 web-search，但账号未开通该模型，调用返回 HTTPError url error。目录元数据不能替代实测。"
+  "search_support": {
+    "_note": "原生端点支持联网搜索（parameters.enable_search）。兼容端点不支持。实测 glm-5 系列不支持 enable_search，原生端点返回 This model does not support enable_search。",
+    "native_only_models": [
+      "qwen-flash",
+      "qwen-plus",
+      "qwen-max",
+      "qwen3.7-max",
+      "deepseek-v4-pro",
+      "deepseek-v4-flash-0731",
+      "qwen4-max",
+      "qwen3.7-plus"
+    ],
+    "not_supported": [
+      "glm-5",
+      "glm-5.1",
+      "glm-5.2",
+      "glm-5.2-fast-preview"
+    ]
+  },
+  "_usage_note": "全项目没有任何调用方传 search=True（grep 'search=True' 无结果）—— 读书、书名规范化、笔记合并全部处理本地内容。所以兼容端点「不支持搜索」不构成阻碍，可用模型 86 个。",
+  "_measured_2026_12_07": {
+    "_note": "全量实测（2026-12-07）：对 logs/model_probe.json 的 86 个候选逐个发真实调用，结果在 logs/model_probe_live.json。81 个可用；3 个额度用尽（qwen-plus / deepseek-v4-flash-0731 / qwen3.7-max），2 个参数不兼容（kimi-k3 / kimi-k3.1-pro）。本文件的 tiers 只收录实测可用的模型。",
+    "usable": 81,
+    "unusable": {
+      "quota_exhausted": [
+        "qwen-plus",
+        "deepseek-v4-flash-0731",
+        "qwen3.7-max"
+      ],
+      "param_incompatible": [
+        "kimi-k3",
+        "kimi-k3.1-pro"
+      ]
+    },
+    "tiers_total": 81,
+    "probe_tool": "tools/probe_models.py"
+  }
 }

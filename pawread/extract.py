@@ -48,6 +48,17 @@ NOISE_MAX_CHARS = 120
 #: 认为没有实际句子，只是残留的页码与版面标记。
 NOISE_MIN_WORDS = 3
 
+#: 噪声页判定：中日韩文字的「句子成分」门槛。
+#:
+#: **为什么要单独一套** —— `NOISE_MIN_WORDS` 统计的是英文字母，
+#: 中文段落里一个都数不到，于是任何不足 120 字的中文段落都会被
+#: 判成噪声页丢弃。而本项目的笔记默认语言就是中文，
+#: 这等于把中文书的正文全扔掉。
+#:
+#: 中文的句子成分按**汉字个数**计：够长的中文段落一定有实质内容，
+#: 剩下的「页码」「出版信息」那类残留则汉字很少。
+NOISE_MIN_CJK_CHARS = 20
+
 #: 一块正文少于这个字符数就不足以支撑一次笔记。
 #: 低于此值的块直接标记为「内容不足」跳过 —— 否则模型会凭对该书的
 #: 先验知识编造内容（实测：仅含扉页的 53 字符块，模型输出了
@@ -136,7 +147,7 @@ class TextChunk:
 def pdf_page_text(path: Path, page: int) -> str:
     """抽取 PDF 单页的文本。
 
-    Args:
+   Args:
         path: PDF 路径。
         page: 页码，从 1 起。
 
@@ -150,6 +161,45 @@ def pdf_page_text(path: Path, page: int) -> str:
         return out.stdout or ""
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def pdf_all_pages_text(path: Path) -> List[str]:
+    """一次性抽取 PDF 全部页的文本。
+
+    **为什么要单独一个函数** —— 逐页调 `pdftotext` 的话，
+    一本 206 页的书要起 206 个子进程，实测 **42.8 秒**
+    （实测 2026-12-07，`Poor_Charlie_s_Almanack.pdf`）。
+    一次全量抽取只要 **0.79 秒**（实测同一本书）——
+    差了 54 倍。
+
+    **并发下这个差距更要命** —— 16 本书同时切块时，
+    逐页方案要起 3300 个子进程，CPU 被打满，
+    事件循环被挤到 5.7 秒才响应一次请求（实测）。
+
+    **页边界靠换页符保留** —— `pdftotext` 在每页末尾输出
+    `\\f`（form feed）。按它切开，得到的页数与页码一一对应。
+
+    Args:
+        path: PDF 路径。
+
+    Returns:
+        每页的文本列表；抽取失败时返回空列表。
+    """
+    try:
+        out = subprocess.run(
+            ["pdftotext", str(path), "-"],
+            capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    text = out.stdout or ""
+    if not text:
+        return []
+    # `split("\f")` 会在最后一页后面多出一个空串 ——
+    # 那是分隔符的产物，不是真的多了一页。
+    pages = text.split("\f")
+    if pages and not pages[-1].strip():
+        pages.pop()
+    return pages
 
 
 def pdf_page_count(path: Path) -> int:
@@ -176,6 +226,10 @@ def is_noise_page(text: str) -> bool:
     PDF 每页底部常有「TIS final pgs xviii 5/2/09 10:37:34」这类版面标记，
     单独成页时不含任何实质内容。
 
+    **中英文分开判定** —— 英文段落数英文单词，中文段落数汉字。
+    两种都达不到门槛才算无内容。只按英文字母统计的话，
+    中文段落会一个单词都数不到，全被判成噪声页丢弃。
+
     Args:
         text: 段落文本。
 
@@ -186,7 +240,10 @@ def is_noise_page(text: str) -> bool:
     if len(stripped) > NOISE_MAX_CHARS:
         return False
     words = re.findall(r"[A-Za-z]{3,}", stripped)
-    return len(words) < NOISE_MIN_WORDS
+    if len(words) >= NOISE_MIN_WORDS:
+        return False
+    cjk_chars = re.findall(r"[\u4e00-\u9fff\u3400-\u4dbf]", stripped)
+    return len(cjk_chars) < NOISE_MIN_CJK_CHARS
 
 
 def is_front_matter(text: str) -> bool:
@@ -500,9 +557,17 @@ def build_chunks(path: Path,
     suffix = path.suffix.lower()
 
     if suffix == ".pdf":
-        total = pdf_page_count(path)
-        page_texts = [pdf_page_text(path, page)
-                      for page in range(1, total + 1)]
+        # ★ 先试一次性全量抽取 ——
+        # ★ 逐页调 `pdftotext` 要起「页数」个子进程，
+        # ★ 一本 206 页的书实测 42.8 秒；全量抽取只要 0.79 秒。
+        # ★ 16 本书同时切块时，这个差距决定了接口还能不能及时响应。
+        page_texts = pdf_all_pages_text(path)
+        if not page_texts:
+            # 全量抽取失败 —— 退回逐页抽取。
+            # 有些 PDF 的结构会让全量模式出错，逐页更稳。
+            total = pdf_page_count(path)
+            page_texts = [pdf_page_text(path, page)
+                          for page in range(1, total + 1)]
         if not page_texts:
             return []
         raw_chapters = split_pdf_by_chapter(path, page_texts)
