@@ -114,6 +114,7 @@ def make_app() -> tornado.web.Application:
         (r"/api/pawnotes/books", api.PawnotesBooksHandler),
         (r"/api/notes/([^/]+)", api.NoteHandler),
         (r"/api/notes/([^/]+)/live", api.LiveNoteHandler),
+        (r"/api/notes/([^/]+)/versions", api.NoteVersionsHandler),
         (r"/api/notes/([^/]+)/progress", api.ProgressHandler),
         (r"/api/upload/init", api.UploadInitHandler),
         (r"/api/upload/chunk", api.UploadChunkHandler),

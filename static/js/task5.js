@@ -621,7 +621,10 @@
     } else if (s === 'noted') {
       const slug = job.book_slug || (job.book_id ? String(job.book_id) : '');
       if (slug) {
-        btns.push(`<a href="/pawnotes/${encodeURIComponent(slug)}" class="px-4 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all flex items-center gap-1 cursor-pointer"><span>${esc(t('t5.actionViewNote'))}</span><span class="material-symbols-outlined text-[14px]">north_east</span></a>`);
+        // 带上 task_id —— 阅读页据此直接显示这条任务的版本，
+        // 而不是按语言猜一个。
+        const href = `/pawnotes/${encodeURIComponent(slug)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}`;
+        btns.push(`<a href="${href}" class="px-4 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all flex items-center gap-1 cursor-pointer"><span>${esc(t('t5.actionViewNote'))}</span><span class="material-symbols-outlined text-[14px]">north_east</span></a>`);
       }
       if (job.note_id) {
         btns.push(`<a href="/api/download/note/${encodeURIComponent(job.note_id)}" class="px-3 py-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low text-[12px] font-semibold transition-all cursor-pointer">${esc(t('t5.actionDownloadNote'))}</a>`);
@@ -645,7 +648,8 @@
   function renderViewNoteButton(job) {
     const slug = job.book_slug || (job.book_id ? String(job.book_id) : '');
     if (!slug) return '';
-    const href = `/pawnotes/${encodeURIComponent(slug)}`;
+    // 带上 task_id —— 阅读页据此直接显示这条任务的版本。
+    const href = `/pawnotes/${encodeURIComponent(slug)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}`;
     return `
       <div class="flex justify-end pt-1">
         <a href="${href}" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">

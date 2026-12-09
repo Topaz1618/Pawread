@@ -134,7 +134,7 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-async def resolve_book_reference(reference: str
+async def resolve_book_reference(reference: str, owner_id: int = 0
                                  ) -> Optional[Dict[str, Any]]:
     """把页面上的书籍标识解析成 MySQL 书籍。
 
@@ -143,8 +143,18 @@ async def resolve_book_reference(reference: str
     **中文书名 slug 出来是空串** —— `slugify` 遇到中文会全部丢掉，
     这种书只能靠 id。
 
+    **同名书籍有多条时不能随便挑一条** —— 公共库一条、
+    每个上传过的用户各一条，slug 完全相同。只按
+    `owner_id, id` 排序会永远选中公共库那条，
+    用户点开自己的书却是空的。这里按：
+    1. 当前用户自己的书最优先；
+    2. 有可用笔记的优先；
+    3. 公共库其次；
+    其余按 id 升序。
+
     Args:
         reference: 书籍标识 —— 书名 slug 或 MySQL `book.id`。
+        owner_id: 当前用户 id；`0` 表示未登录。
 
     Returns:
         含 `mysql_id` 与 `title` 的字典；解析不了时返回 None。
@@ -168,14 +178,33 @@ async def resolve_book_reference(reference: str
     # `difficult_conversations`，而 slug 是
     # `difficult-conversations`，两者对不上。
     candidates = {normalize_title(text), normalize_title(text.replace("-", "_"))}
+    matches: List[Dict[str, Any]] = []
     for candidate in candidates:
         if not candidate:
             continue
-        found = await db.find_book_by_title(candidate)
-        if found is not None:
-            return {"mysql_id": int(found["id"]),
-                    "title": found.get("title") or ""}
-    return None
+        matches.extend(await db.list_books_by_title(candidate))
+    if not matches:
+        return None
+
+    async def note_count(book: Dict[str, Any]) -> int:
+        notes = await db.list_notes_for_book(int(book["id"]))
+        return sum(1 for n in notes if n.get("status") == "complete")
+
+    scored = []
+    for book in matches:
+        book_owner = int(book.get("owner_id") or 0)
+        completed = await note_count(book)
+        scored.append((
+            0 if (owner_id and book_owner == owner_id) else 1,
+            0 if completed else 1,
+            0 if book_owner == PUBLIC_OWNER_ID else 1,
+            int(book.get("id") or 0),
+            book,
+        ))
+    scored.sort(key=lambda item: item[:4])
+    chosen = scored[0][4]
+    return {"mysql_id": int(chosen["id"]),
+            "title": chosen.get("title") or ""}
 
 
 def book_reference(book: Dict[str, Any]) -> str:
@@ -257,7 +286,40 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
             "note_path": (chosen or {}).get("file_path") or "",
             "note_language": (chosen or {}).get("language") or "",
         })
-    return entries
+    # **同名书只留一条** —— 同一本书在公共库和每个上传过的用户
+    # 名下各有一条记录，链接标识（slug）完全相同。全部列出来时，
+    # 侧边栏会重复，而且点哪条都进同一个页面。优先留：
+    # 自己的 > 有笔记的 > 公共库的。
+    best: Dict[str, Dict[str, Any]] = {}
+    for entry in entries:
+        key = entry["reference"]
+        current = best.get(key)
+        if current is None or _book_entry_rank(entry, owner_id) < \
+                _book_entry_rank(current, owner_id):
+            best[key] = entry
+    ordered = [best[key] for key in best]
+    # 保持原有顺序（按 MySQL id 升序）。
+    ordered.sort(key=lambda item: item["mysql_id"])
+    return ordered
+
+
+def _book_entry_rank(entry: Dict[str, Any], owner_id: int) -> Tuple[int, int, int, int]:
+    """同名书籍条目的去重优先级，元组越小越优先。
+
+    Args:
+        entry: `list_accessible_books` 的条目。
+        owner_id: 当前用户 id。
+
+    Returns:
+        `(非自己的书, 没有笔记, 非公共库, mysql_id)`。
+    """
+    entry_owner = int(entry.get("owner_id") or 0)
+    return (
+        0 if (owner_id and entry_owner == owner_id) else 1,
+        0 if entry.get("has_note") else 1,
+        0 if entry_owner == PUBLIC_OWNER_ID else 1,
+        int(entry.get("mysql_id") or 0),
+    )
 
 
 async def resolve_accessible_book(reference: str, owner_id: int
@@ -292,14 +354,35 @@ async def resolve_accessible_book(reference: str, owner_id: int
         # 所以这里按候选书名逐个反查 —— 候选来自
         # `normalize_title`（下划线形态）与去连字符形态，
         # 两者都试。
+        #
+        # **同名有多条时不能取第一条** —— 公共库一条、
+        # 每个用户各一条，slug 相同。优先当前用户自己的、
+        # 其次有完成笔记的、最后才轮到公共库。
         candidates = {normalize_title(text), normalize_title(text.replace("-", "_"))}
+        matches: List[Dict[str, Any]] = []
         for candidate in candidates:
             if not candidate:
                 continue
-            found = await db.find_book_by_title(candidate)
-            if found is not None:
-                book = found
-                break
+            matches.extend(await db.list_books_by_title(candidate))
+        scored = []
+        for candidate_book in matches:
+            if not book_is_accessible(candidate_book, owner_id):
+                continue
+            candidate_notes = await db.list_notes_for_book(
+                int(candidate_book["id"]))
+            has_completed = any(
+                n.get("status") == "complete" for n in candidate_notes)
+            candidate_owner = int(candidate_book.get("owner_id") or 0)
+            scored.append((
+                0 if (owner_id and candidate_owner == owner_id) else 1,
+                0 if has_completed else 1,
+                0 if candidate_owner == PUBLIC_OWNER_ID else 1,
+                int(candidate_book.get("id") or 0),
+                candidate_book,
+            ))
+        if scored:
+            scored.sort(key=lambda item: item[:4])
+            book = scored[0][4]
     if book is None:
         return None
     if not book_is_accessible(book, owner_id):
@@ -360,6 +443,155 @@ async def read_note_markdown(book_id: int) -> Optional[str]:
         if content.strip():
             return content
     return None
+
+
+async def list_note_versions(book_id: int, owner_id: int
+                             ) -> List[Dict[str, Any]]:
+    """列出当前用户可访问的笔记版本。
+
+    **一本书可以有多个版本** —— 同一本书可能被不同用户、
+    用不同语言、在不同任务里处理过。阅读页的下拉框要显示
+    真实版本，而不是写死的示例，用户才能切换。
+
+    **进行中的任务也要列出来** —— 它可能还没有 `note` 记录，
+    但用户想看到进度。按「语言 + 任务」去重，进行中的版本排前面。
+
+    Args:
+        book_id: MySQL `book.id`。
+        owner_id: 当前用户 id；`0` 表示未登录。
+
+    Returns:
+        版本列表，每项含 `note_id`、`task_id`、`language`、`status`、
+        `running`、`progress`、`finished`、`total`、`owner_id`、
+        `contributor_id`、`is_public`、`created_time`、`completed_time`、
+        `has_content`。
+    """
+    from . import task_state
+
+    book = await db.fetch_book(book_id)
+    if book is None:
+        return []
+    notes = await db.list_notes_for_book(book_id)
+    versions: List[Dict[str, Any]] = []
+    seen_languages = set()
+
+    for note in notes:
+        language = note.get("language") or ""
+        task = await task_state.find_task_by_book_id(book_id, language)
+        task_id = (task or {}).get("id") or ""
+        state = (task or {}).get("state") or note.get("status") or "none"
+        running = bool(task) and state in task_state.RESUMABLE_STATES
+        progress = 0
+        finished = int(note.get("chunk_done") or 0)
+        total = int(note.get("chunk_total") or 0)
+        if running:
+            stage2 = await task_state.read_stage_progress(
+                task_id, task_state.STAGE_NOTE)
+            progress = stage2 if stage2 is not None else int(
+                (task or {}).get("progress") or 0)
+        elif note.get("status") == "complete":
+            progress = 100
+        # 笔记的所有者看笔记自己的贡献者，不是书的所有者。
+        note_owner = int(note.get("contributor_id") or 0)
+        # **公开只显示已完成的** —— 别人进行中或失败的任务
+        # 不该出现在公共列表里，只有主人自己能看到。
+        is_public = bool(note_owner == PUBLIC_OWNER_ID
+                         and note.get("status") == "complete")
+        if note_owner and note_owner != owner_id and not is_public:
+            continue
+        versions.append({
+            "note_id": note.get("id"),
+            "task_id": task_id,
+            "language": language,
+            "status": state,
+            "running": running,
+            "progress": progress,
+            "finished": finished,
+            "total": total,
+            "owner_id": note_owner,
+            "contributor_id": note_owner,
+            "is_public": is_public,
+            "created_time": note.get("created_time") or "",
+            "completed_time": note.get("completed_time") or "",
+            "has_content": bool(note.get("file_path")),
+        })
+        seen_languages.add(language)
+
+    # 还没有 `note` 记录的任务（刚提交、正在跑）也要能选。
+    for task in await task_state.list_all_tasks():
+        try:
+            if int(task.get("book_id", 0) or 0) != int(book_id):
+                continue
+        except (TypeError, ValueError):
+            continue
+        language = task.get("note_language") or ""
+        if language in seen_languages:
+            continue
+        task_owner = int(task.get("owner_id") or 0)
+        if task_owner not in (owner_id, PUBLIC_OWNER_ID, 0):
+            continue
+        state = task.get("state") or ""
+        # **公开只显示已完成的** —— 别人进行中、失败或中止的任务
+        # 不列给其他用户，只有主人自己能看到。
+        if task_owner == PUBLIC_OWNER_ID and owner_id != PUBLIC_OWNER_ID \
+                and state != "noted":
+            continue
+        running = state in task_state.RESUMABLE_STATES
+        stage2 = await task_state.read_stage_progress(
+            task.get("id") or "", task_state.STAGE_NOTE) if running else None
+        versions.append({
+            "note_id": None,
+            "task_id": task.get("id") or "",
+            "language": language,
+            "status": state,
+            "running": running,
+            "progress": stage2 if stage2 is not None else int(
+                task.get("progress") or 0),
+            "finished": 0,
+            "total": 0,
+            "owner_id": task_owner,
+            "contributor_id": task_owner,
+            "is_public": task_owner == PUBLIC_OWNER_ID,
+            "created_time": task.get("created_time") or "",
+            "completed_time": "",
+            "has_content": False,
+        })
+        seen_languages.add(language)
+
+    # 进行中的排最前，其余按完成时间倒序。
+    versions.sort(key=lambda item: (
+        0 if item["running"] else 1,
+        -(int(item["note_id"] or 0)),
+    ))
+    return versions
+
+
+async def read_note_markdown_for_note(note: Optional[Dict[str, Any]]
+                                     ) -> Optional[str]:
+    """按笔记记录读 Markdown 原文。
+
+    **阅读页可能指定了某一条版本**（下拉框选中的那条）——
+    这时不能再用「最新完成的那条」，要按记录里的 `file_path` 读。
+
+    Args:
+        note: MySQL `note` 表的记录。
+
+    Returns:
+        Markdown 原文；记录为空、文件不存在或内容为空时返回 None。
+    """
+    if not note:
+        return None
+    path_text = note.get("file_path") or ""
+    if not path_text:
+        return None
+    path = Path(path_text)
+    if not path.exists():
+        return None
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return content if content.strip() else None
 
 
 async def find_public_book(title: str) -> Optional[Dict[str, Any]]:

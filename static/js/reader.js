@@ -11,6 +11,10 @@
   const t = T.t;
 
   const BOOK_ID = window.PAWREAD_BOOK_ID || '';
+  // 从任务卡片点进来时 URL 带 `?task_id=`（或 `?note_id=`）——
+  // 直接显示那条任务的版本，不再按语言猜。
+  const INITIAL_TASK_ID = new URLSearchParams(location.search).get('task_id') || '';
+  const INITIAL_NOTE_ID = new URLSearchParams(location.search).get('note_id') || '';
   const mdRoot = document.getElementById('mdRoot');
   // 滚动容器 —— 正文区的滚动发生在这里，
   // 不是 window。侧边栏是 flex 兄弟节点，页面整体不滚。
@@ -886,7 +890,13 @@
     const sequence = requestSequence;
     const started = Date.now();
     try {
-      data = await api(`/api/notes/${encodeURIComponent(reference)}/live`);
+      const params = new URLSearchParams();
+      if (selectedVersion.note_id) params.set('note_id', selectedVersion.note_id);
+      if (selectedVersion.task_id) params.set('task_id', selectedVersion.task_id);
+      // 界面语言 —— 后端按它优先挑同语言的笔记版本。
+      if (T.getLang && T.getLang()) params.set('lang', T.getLang());
+      const query = params.toString() ? `?${params.toString()}` : '';
+      data = await api(`/api/notes/${encodeURIComponent(reference)}/live${query}`);
       if (sequence !== requestSequence || reference !== currentReference) return;
     } catch (e) {
       if (sequence !== requestSequence || reference !== currentReference) return;
@@ -1031,6 +1041,9 @@
     if (!reference) {
       // 没有选中书籍 —— 回到阅读首页状态。
       currentReference = '';
+      selectedVersion = { note_id: '', task_id: '' };
+      noteVersions = [];
+      renderNoteTaskMenu();
       stopLive();
       showEmpty();
       renderSide();
@@ -1046,6 +1059,17 @@
     requestSequence += 1;
     const sequence = requestSequence;
     pendingReference = reference;
+    // 换书了 —— 之前选中的版本属于上一本书，清掉。
+    // **首次打开保留 URL 指定的版本**（从任务卡片点进来时带的
+    // `task_id` / `note_id`），不能一进来就被清掉。
+    if (reference !== currentReference) {
+      if (!initialSelectionPending) {
+        selectedVersion = { note_id: '', task_id: '' };
+      }
+      initialSelectionPending = false;
+      noteVersions = [];
+      renderNoteTaskMenu();
+    }
     currentReference = reference;
     // 换书了 —— 目录重新展开。用户收起的是上一本书的目录。
     tocExpanded = true;
@@ -1054,7 +1078,13 @@
 
     try {
       const liveStarted = Date.now();
-      const data = await api(`/api/notes/${encodeURIComponent(reference)}/live`);
+      const params = new URLSearchParams();
+      if (selectedVersion.note_id) params.set('note_id', selectedVersion.note_id);
+      if (selectedVersion.task_id) params.set('task_id', selectedVersion.task_id);
+      // 界面语言 —— 后端按它优先挑同语言的笔记版本。
+      if (T.getLang && T.getLang()) params.set('lang', T.getLang());
+      const query = params.toString() ? `?${params.toString()}` : '';
+      const data = await api(`/api/notes/${encodeURIComponent(reference)}/live${query}`);
       // 过期响应 —— 用户已经切到别的书了，丢弃。
       if (sequence !== requestSequence) return;
 
@@ -1100,6 +1130,8 @@
         history.pushState({ reference }, '',
                           `/pawnotes/${encodeURIComponent(reference)}`);
       }
+      // 版本列表跟着当前书刷新。
+      loadNoteVersions();
     } catch (e) {
       if (sequence !== requestSequence) return;
       showBody();
@@ -1191,6 +1223,166 @@
       trigger: document.getElementById('noteTaskTrigger'),
       menu: document.getElementById('noteTaskMenu') },
   ];
+
+  /* ------------------------------------- 笔记版本下拉框 */
+
+  const noteTaskLabel = document.getElementById('noteTaskLabel');
+  const noteTaskMeta = document.getElementById('noteTaskMeta');
+  const noteTaskRing = document.getElementById('noteTaskRing');
+  const noteTaskMetaWrap = document.getElementById('noteTaskMetaWrap');
+  const noteTaskOptions = document.getElementById('noteTaskOptions');
+  const noteTaskCount = document.getElementById('noteTaskCount');
+
+  /** 后端返回的版本列表。 */
+  let noteVersions = [];
+  /** 当前选中的版本 `{ note_id, task_id }`；空表示由后端按语言挑默认。 */
+  let selectedVersion = {
+    note_id: INITIAL_NOTE_ID,
+    task_id: INITIAL_TASK_ID,
+  };
+  /** 首次打开时 URL 指定的版本还没被用掉。 */
+  let initialSelectionPending = Boolean(INITIAL_TASK_ID || INITIAL_NOTE_ID);
+  /** 语言代码对应的显示名。 */
+  const NOTE_LANG_NAMES = {
+    zh: '简体中文', cn: '简体中文', en: 'English', es: 'Español',
+    de: 'Deutsch', ja: '日本語', ko: '한국어', fr: 'Français',
+  };
+  function noteLangName(code) {
+    return NOTE_LANG_NAMES[code] || code || '—';
+  }
+  /**
+   * 版本时间文本。
+   *
+   * 后端给的是 Unix 时间戳（字符串或数字），也可能是空串。
+   * 直接显示会露出原始数字，这里按界面语言格式化。
+   *
+   * @param {string|number} value 时间戳。
+   * @returns {string} 本地化文本；空值返回空串。
+   */
+  function formatVersionTime(value) {
+    if (!value) return '';
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return String(value);
+    const date = new Date(number * 1000);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const localeMap = {
+      cn: 'zh-CN', en: 'en-US', es: 'es-ES', de: 'de-DE',
+      ja: 'ja-JP', ko: 'ko-KR', fr: 'fr-FR',
+    };
+    const locale = localeMap[T.getLang()] || 'en-US';
+    const day = date.toLocaleDateString(locale, {
+      month: 'short', day: '2-digit', year: 'numeric',
+    });
+    const time = date.toLocaleTimeString(locale, {
+      hour: '2-digit', minute: '2-digit',
+    });
+    return `${day} ${time}`;
+  }
+  /** 版本状态转成一句话。 */
+  function versionStatusText(v) {
+    if (v.running) return t('reader.versionRunning', { percent: v.progress || 0 });
+    if (v.status === 'complete' || v.status === 'noted') return t('reader.versionDone');
+    if (v.status === 'failed') return t('reader.versionFailed');
+    if (v.status === 'cancelled') return t('reader.versionCancelled');
+    return t('reader.versionPending');
+  }
+  /** 弹窗里的一项。 */
+  function versionOptionHtml(v, index) {
+    const active = String(v.note_id || '') === String(selectedVersion.note_id || '')
+      && String(v.task_id || '') === String(selectedVersion.task_id || '');
+    const badge = v.is_public ? t('reader.versionPublic') : t('reader.versionPrivate');
+    const icon = v.is_public ? 'public' : 'lock';
+    const percent = Math.max(0, Math.min(100, Number(v.progress) || 0));
+    const taskId = v.task_id ? `<span class="text-[11px] font-mono text-on-surface-variant">#${esc(v.task_id)}</span>` : '';
+    // 时间统一格式化 —— 后端给的是 Unix 时间戳或空串，
+    // 直接显示会露出原始数字（如 `1796642828`）。
+    const when = formatVersionTime(v.completed_time || v.created_time || '');
+    // 状态图标随状态变化 —— 失败与中止不能用「完成」的勾。
+    const statusIcon = v.running ? ''
+      : (v.status === 'complete' || v.status === 'noted'
+        ? '<span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>'
+        : (v.status === 'failed'
+          ? '<span class="material-symbols-outlined text-[13px] text-crimson-ink">error</span>'
+          : '<span class="material-symbols-outlined text-[13px] text-on-surface-variant">block</span>'));
+    // 只有已完成的历史版本才叫「历史生成版本」，
+    // 失败、中止、进行中的都是「生成任务」。
+    const kindLabel = v.running || !(v.status === 'complete' || v.status === 'noted')
+      ? t('reader.versionTask') : t('reader.versionHistory');
+    return `
+      <button type="button" data-version-index="${index}" class="note-task-opt flex flex-col gap-1 px-3 py-2.5 text-left transition-all ${active ? 'bg-rose-soft/80' : 'hover:bg-surface-container-low/80'}">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <span class="px-1.5 py-0.5 rounded ${active ? 'bg-white' : 'bg-surface-container-low'} text-on-surface text-[10.5px] font-semibold">${esc(noteLangName(v.language))}</span>
+            <span class="inline-flex items-center gap-0.5 text-[11.5px] ${v.is_public ? 'text-rose-accent font-medium' : 'text-on-surface-variant'}">
+              <span class="material-symbols-outlined text-[13px] ${v.is_public ? '' : 'opacity-75'}">${icon}</span>
+              <span>${esc(badge)}</span>
+            </span>
+            ${taskId}
+          </div>
+          <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold ${v.running ? 'text-rose-accent' : 'text-on-surface'} tabular-nums shrink-0">
+            ${statusIcon}
+            ${esc(versionStatusText(v))}
+          </span>
+        </div>
+        ${v.running ? `
+        <div class="w-full h-1 rounded-full bg-white/90 overflow-hidden">
+          <div class="h-full rounded-full bg-gradient-to-r from-[#f472b6] to-[#c084fc]" style="width:${percent}%"></div>
+        </div>` : ''}
+        <div class="flex items-center justify-between text-[11px] text-on-surface-variant">
+          <span>${esc(kindLabel)}</span>
+          <span class="tabular-nums">${esc(when)}</span>
+        </div>
+      </button>`;
+  }
+  /** 重画下拉框与触发按钮。 */
+  function renderNoteTaskMenu() {
+    if (!noteTaskOptions) return;
+    noteTaskOptions.innerHTML = noteVersions.length
+      ? noteVersions.map(versionOptionHtml).join('')
+      : `<div class="px-3 py-2 text-[12px] text-on-surface-variant">${esc(t('reader.versionNoVersions'))}</div>`;
+    if (noteTaskCount) {
+      noteTaskCount.textContent = t('reader.versionsAvailable', { count: noteVersions.length });
+    }
+    // 触发按钮显示当前选中的版本（没有选中就用第一条）。
+    const current = noteVersions.find(v =>
+      String(v.note_id || '') === String(selectedVersion.note_id || '')
+      && String(v.task_id || '') === String(selectedVersion.task_id || ''))
+      || noteVersions[0];
+    if (!current) {
+      if (noteTaskLabel) noteTaskLabel.classList.add('hidden');
+      if (noteTaskMetaWrap) { noteTaskMetaWrap.classList.add('hidden'); noteTaskMetaWrap.classList.remove('inline-flex'); }
+      return;
+    }
+    if (noteTaskLabel) {
+      noteTaskLabel.textContent = noteLangName(current.language);
+      noteTaskLabel.classList.remove('hidden');
+    }
+    if (noteTaskMetaWrap) {
+      noteTaskMetaWrap.classList.remove('hidden');
+      noteTaskMetaWrap.classList.add('inline-flex');
+    }
+    const percent = Math.max(0, Math.min(100, Number(current.progress) || 0));
+    if (noteTaskMeta) noteTaskMeta.textContent = versionStatusText(current);
+    if (noteTaskRing) {
+      noteTaskRing.style.background = `conic-gradient(#BE185D ${percent}%, #FBCFE8 0)`;
+    }
+  }
+  /** 拉一次版本列表。 */
+  async function loadNoteVersions() {
+    if (!currentReference) { noteVersions = []; renderNoteTaskMenu(); return; }
+    const sequence = requestSequence;
+    try {
+      const data = await api(`/api/notes/${encodeURIComponent(currentReference)}/versions`);
+      if (sequence !== requestSequence) return;
+      noteVersions = data.versions || [];
+    } catch (e) {
+      if (sequence !== requestSequence) return;
+      noteVersions = [];
+      pawreadLog('versions_failed', { book: currentReference, error: String(e && e.message || e) });
+    }
+    renderNoteTaskMenu();
+  }
+
   function closeNoteSelectionMenus() {
     noteSelectionMenus.forEach(({ trigger, menu }) => {
       if (menu) menu.classList.add('hidden');
@@ -1205,8 +1397,33 @@
       setHeaderLangMenuOpen(false);
       menu.classList.toggle('hidden', !open);
       trigger.setAttribute('aria-expanded', String(open));
+      // 打开时刷新一次版本列表 —— 进度可能刚变过。
+      if (open) loadNoteVersions();
     });
   });
+  if (noteTaskOptions) {
+    noteTaskOptions.addEventListener('click', event => {
+      const btn = event.target.closest('[data-version-index]');
+      if (!btn) return;
+      const version = noteVersions[Number(btn.dataset.versionIndex)];
+      if (!version) return;
+      selectedVersion = {
+        note_id: version.note_id || '',
+        task_id: version.task_id || '',
+      };
+      renderNoteTaskMenu();
+      closeNoteSelectionMenus();
+      // 地址栏同步选中的版本 —— 刷新后还是同一版本。
+      const params = new URLSearchParams();
+      if (selectedVersion.task_id) params.set('task_id', selectedVersion.task_id);
+      if (selectedVersion.note_id) params.set('note_id', selectedVersion.note_id);
+      const query = params.toString() ? `?${params.toString()}` : '';
+      history.replaceState({ reference: currentReference }, '',
+                           `/pawnotes/${encodeURIComponent(currentReference)}${query}`);
+      // 用选中的版本重新打开当前书。
+      openBook(currentReference, { pushState: false });
+    });
+  }
   document.addEventListener('click', event => {
     if (!noteSelectionMenus.some(({ wrapper }) => wrapper && wrapper.contains(event.target))) {
       closeNoteSelectionMenus();
@@ -1380,6 +1597,9 @@
     renderScopeOptions();
     renderPaperOptions();
     renderSide();
+    // 版本下拉框是 JS 渲染的，也要重画 —— 否则切语言后
+    // 里面的状态文案还是上一种语言。
+    renderNoteTaskMenu();
   });
 
   // 侧边栏的收起状态记住 —— 下次进来还是收着的。
@@ -1410,8 +1630,10 @@
     history.replaceState({ reference: '' }, '', '/pawnotes');
   } else {
     // 有书 —— 写入初始历史记录，popstate 才有依据。
+    // 保留 URL 里的 `task_id` / `note_id`，刷新后仍是同一版本。
+    const search = location.search || '';
     history.replaceState({ reference: BOOK_ID }, '',
-                          `/pawnotes/${encodeURIComponent(BOOK_ID)}`);
+                          `/pawnotes/${encodeURIComponent(BOOK_ID)}${search}`);
     openBook(BOOK_ID, { pushState: false });
   }
 })();

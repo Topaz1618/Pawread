@@ -126,7 +126,8 @@ class ChunkNote:
         chapter: 所属章节名。
         note: 笔记正文；被跳过时为空串。
         skipped: 是否被判定为装饰性内容。
-        skip_reason: 跳过原因。
+        skip_reason: 跳过原因（给用户看的包装文案）。
+        error: 真实错误原文，只进日志、不展示给前端。
         usage: 本次调用的用量记录。
         chapter_title: 章节标题（原文）。来源优先级：
             配置文件里的 `chapters` > LLM 提炼 > 切分时的运行头。
@@ -140,6 +141,7 @@ class ChunkNote:
     note: str = ""
     skipped: bool = False
     skip_reason: str = ""
+    error: str = ""
     usage: Optional[LLMUsage] = None
     chapter_title: str = ""
     chapter_title_zh: str = ""
@@ -158,6 +160,8 @@ class ChunkNote:
             "note": self.note,
             "skipped": self.skipped,
             "skip_reason": self.skip_reason,
+            # 真实错误只进日志与排查，前端只用 skip_reason。
+            "error": self.error,
             "usage": self.usage.to_dict() if self.usage else None,
             "chapter_title": self.chapter_title,
             "chapter_title_zh": self.chapter_title_zh,
@@ -810,7 +814,9 @@ def read_chunks(client: LLMClient,
                     end_page=chunk.end_page,
                     chapter=chunk.chapter,
                     skipped=True,
+                    # 对外文案是包装过的，日志与排查仍要看到真实原因。
                     skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+                    error=judge_error,
                 ))
                 continue
             if _is_skip(verdict):
@@ -1242,6 +1248,7 @@ async def _read_one_chunk(client: LLMClient,
                 chapter=chunk.chapter,
                 skipped=True,
                 skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+                error=judge_error,
             )
         if _is_skip(verdict):
             return ChunkNote(
@@ -1268,6 +1275,7 @@ async def _read_one_chunk(client: LLMClient,
             chapter=chunk.chapter,
             skipped=True,
             skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+            error=f"{type(exc).__name__}: {exc}",
         )
 
     # **生成阶段也可能返回 SKIP** —— `v1` 提示词的第一步就是

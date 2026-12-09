@@ -124,7 +124,7 @@ class JudgeErrorNotMaskedAsSkipTest(unittest.TestCase):
     """
 
     def test_error_branch_reports_the_real_reason(self) -> None:
-        """判断调用失败时，跳过原因里要带上原始错误。
+        """判断调用失败时：用户看到包装文案，真实错误留在 `error`。
 
         Returns:
             无。
@@ -165,9 +165,12 @@ class JudgeErrorNotMaskedAsSkipTest(unittest.TestCase):
 
         note = asyncio.run(run())
         self.assertTrue(note.skipped)
-        self.assertIn("判断调用失败", note.skip_reason)
-        self.assertIn("Access denied", note.skip_reason)
+        # 前端只看到包装过的文案，裸报错不外露。
+        self.assertIn("笔记生成服务暂不可用", note.skip_reason)
+        self.assertNotIn("Access denied", note.skip_reason)
         self.assertNotIn("装饰性", note.skip_reason)
+        # 真实错误留给日志与排查。
+        self.assertIn("Access denied", note.error)
 
 
 class OnProgressCallbackTest(unittest.TestCase):

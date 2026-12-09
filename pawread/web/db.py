@@ -408,6 +408,29 @@ async def fetch_book(book_id: int) -> Optional[Dict[str, Any]]:
     return record.to_dict() if record else None
 
 
+async def list_books_by_title(title: str) -> List[Dict[str, Any]]:
+    """按归一后的书名列出全部书籍。
+
+    **同一书名可以有多条记录** —— 公共库一条（`owner_id = 0`），
+    每个上传过它的用户各一条。只取第一条会选错：
+    `find_book_by_title` 按 `owner_id` 排序，公共库永远排最前，
+    于是用户点开自己的书，看到的却是公共库里的空壳记录。
+
+    Args:
+        title: 归一后的书名。
+
+    Returns:
+        书籍记录字典列表，按 `owner_id`、`id` 升序；没有时返回空列表。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Book)
+            .where(Book.normalized_title == title)
+            .order_by(Book.owner_id, Book.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
 async def find_book_by_title(title: str,
                              visibility: Optional[str] = None
                              ) -> Optional[Dict[str, Any]]:

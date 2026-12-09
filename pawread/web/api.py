@@ -829,6 +829,45 @@ class NoteHandler(BaseHandler):
         self.write_json({"book_id": book_id, "markdown": note})
 
 
+class NoteVersionsHandler(BaseHandler):
+    """一本书的全部笔记版本（阅读页下拉框）。
+
+    **列出真实版本** —— 同一本书可能被不同语言、不同任务
+    处理过多次。前端拿它渲染下拉框，再带 `note_id` / `task_id`
+    去请求 `/api/notes/<reference>/live`。
+
+    Args:
+        book_id: 书籍标识 —— 书名 slug 或 MySQL `book.id`。
+    """
+
+    async def get(self, book_id: str) -> None:
+        """返回版本列表与当前默认版本。
+
+        Args:
+            book_id: 书籍标识。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        resolved = await pipeline.resolve_book_reference(book_id, owner_id)
+        if resolved is None:
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        mysql_book_id = resolved["mysql_id"]
+        book = await db.fetch_book(mysql_book_id)
+        if book is None or not pipeline.book_is_accessible(book, owner_id):
+            self.write_json({"error": "没有权限看这本书"}, 403)
+            return
+        versions = await pipeline.list_note_versions(mysql_book_id, owner_id)
+        self.write_json({
+            "book_id": book_id,
+            "title": resolved["title"],
+            "versions": versions,
+        })
+
+
 class LiveNoteHandler(BaseHandler):
     """生成中的笔记与进度。
 
@@ -854,35 +893,81 @@ class LiveNoteHandler(BaseHandler):
         # 局部导入 —— `resume` 依赖 `reader`，模块级导入会成环。
         from . import resume
 
-        resolved = await pipeline.resolve_book_reference(book_id)
+        # 下拉框可以指定某一条版本（笔记 id 或任务 id）——
+        # 指定了就精确显示它，不再按语言猜。
+        note_id_param = self.get_argument("note_id", "").strip()
+        task_id_param = self.get_argument("task_id", "").strip()
+        # 用户界面语言 —— 前端 localStorage 里存着，每次请求带过来。
+        # 有它时优先显示用户语言的版本，没有才退回任意可用版本。
+        lang_param = self.get_argument("lang", "").strip().lower()
+        if lang_param in ("cn", "zh-cn", "zh-hans"):
+            lang_param = "zh"
+
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        resolved = await pipeline.resolve_book_reference(book_id, owner_id)
         if resolved is None:
             self.write_json({"error": "没有这本书"}, 404)
             return
         mysql_book_id = resolved["mysql_id"]
         title = resolved["title"]
 
-        # ★ 先确定这次要看哪种语言的笔记 ——
-        # ★ 同一本书可能有多个任务（用户用不同语言跑了好几遍）。
-        # ★ 不按语言分开找的话，「刚建的中文任务」会被旧的英文任务
-        # ★ 顶掉，阅读页显示的是旧任务的进度，新任务看着像没进度。
+        # ★ 选版本的优先级：
+        # ★ 1. URL 指定的 note_id / task_id（从任务点进来时带的就是它）；
+        # ★ 2. 用户界面语言的那条；
+        # ★ 3. 最近完成的那条。
         notes = await db.list_notes_for_book(mysql_book_id)
         completed = sorted(
             (n for n in notes if n.get("status") == "complete"),
             key=lambda n: n.get("id", 0),
         )
-        # ★ 用「最近完成的那条笔记」的语言 ——
+        # ★ 用「最近完成的那条笔记」的语言兜底 ——
         # ★ 侧边栏与阅读页显示的都是它，两边要对得上。
         note_language = (completed[-1].get("language") or "") if completed else ""
+        if lang_param:
+            same_lang = [n for n in completed
+                         if (n.get("language") or "") == lang_param]
+            if same_lang:
+                note_language = lang_param
 
-        task = await task_state.find_task_by_book_id(mysql_book_id, note_language)
+        selected_note = None
+        task = None
+        if note_id_param.isdigit():
+            selected_note = next(
+                (n for n in notes if int(n.get("id") or 0) == int(note_id_param)),
+                None)
+            if selected_note is not None:
+                note_language = selected_note.get("language") or note_language
+        if task_id_param:
+            task = await task_state.read_task(task_id_param)
+            if task is not None and int(task.get("book_id") or 0) != mysql_book_id:
+                task = None
+            if task is not None:
+                note_language = task.get("note_language") or note_language
+        if task is None:
+            task = await task_state.find_task_by_book_id(mysql_book_id,
+                                                         note_language)
         if task is None:
             # 没有正在生成的任务 —— 走完整笔记。
-            note = await pipeline.read_note_markdown(mysql_book_id)
+            note = None
+            if selected_note is not None:
+                note = await pipeline.read_note_markdown_for_note(selected_note)
+            if note is None and lang_param:
+                # 用户语言优先：同一语言有多条时取最新完成的那条。
+                same_lang = [n for n in completed
+                             if (n.get("language") or "") == lang_param]
+                if same_lang:
+                    note = await pipeline.read_note_markdown_for_note(
+                        same_lang[-1])
+            if note is None:
+                note = await pipeline.read_note_markdown(mysql_book_id)
             if note is None:
                 self.write_json({"error": "这本书还没有笔记"}, 404)
                 return
             self.write_json({
                 "book_id": book_id,
+                "task_id": "",
+                "note_id": (selected_note or {}).get("id"),
                 "markdown": note,
                 "complete": True,
                 "live": False,
@@ -914,6 +999,7 @@ class LiveNoteHandler(BaseHandler):
         self.write_json({
             "book_id": book_id,
             "task_id": task_id,
+            "note_id": (selected_note or {}).get("id"),
             "markdown": partial["markdown"],
             "finished": partial["finished"],
             "total": partial["total"],

@@ -158,7 +158,7 @@
       // 查看笔记 + 下载 —— 两个都是真动作。
       if (job.book_id) {
         buttons.push(`
-          <a class="${BTN_SECONDARY}" href="/pawnotes/${encodeURIComponent(job.book_id)}">
+          <a class="${BTN_SECONDARY}" href="/pawnotes/${encodeURIComponent(job.book_id)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}">
             <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">menu_book</span>
             <span>${esc(t('ingest.readNote'))}</span>
           </a>`);
