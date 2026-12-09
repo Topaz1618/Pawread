@@ -853,6 +853,27 @@
   }
 
   /**
+   * 阶段说明文字 —— 按当前界面语言渲染。
+   *
+   * **后端给的是「翻译键 + 参数」**，`stageX_detail` 只是中文兜底。
+   * 直接显示原文的话，英文界面里这一段就是中文。
+   *
+   * @param {string} key 翻译键。
+   * @param {string} paramsJson 插值参数（JSON 串）。
+   * @param {string} fallback 后端给的中文原文。
+   * @returns {string} 说明文字。
+   */
+  function resolveProgressDetail(key, paramsJson, fallback) {
+    if (!key) return fallback || '';
+    let params = {};
+    if (paramsJson) {
+      try { params = JSON.parse(paramsJson); } catch (e) { params = {}; }
+    }
+    const translated = t(key, params);
+    return translated && translated !== key ? translated : (fallback || '');
+  }
+
+  /**
    * 更新两条进度条。
    *
    * @param {object} data 接口返回的数据。
@@ -866,10 +887,14 @@
     if (liveStage2Bar) liveStage2Bar.style.width = stage2 + '%';
     if (liveStage2Percent) liveStage2Percent.textContent = stage2 + '%';
     if (liveStage1Detail) {
-      liveStage1Detail.textContent = data.stage1_detail || '';
+      liveStage1Detail.textContent = resolveProgressDetail(
+        data.stage1_detail_key, data.stage1_detail_params,
+        data.stage1_detail);
     }
     if (liveStage2Detail) {
-      liveStage2Detail.textContent = data.stage2_detail || '';
+      liveStage2Detail.textContent = resolveProgressDetail(
+        data.stage2_detail_key, data.stage2_detail_params,
+        data.stage2_detail);
     }
     if (liveChunkCount) {
       liveChunkCount.textContent = data.total

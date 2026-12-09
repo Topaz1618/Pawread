@@ -984,6 +984,10 @@ class LiveNoteHandler(BaseHandler):
                 "stage2_progress": 100,
                 "stage1_detail": "",
                 "stage2_detail": "",
+                "stage1_detail_key": "",
+                "stage2_detail_key": "",
+                "stage1_detail_params": "",
+                "stage2_detail_params": "",
                 "state": "noted",
             })
             return
@@ -1016,6 +1020,11 @@ class LiveNoteHandler(BaseHandler):
             "stage2_progress": stage2 if stage2 is not None else 0,
             "stage1_detail": details["stage1_detail"],
             "stage2_detail": details["stage2_detail"],
+            # 翻译键 + 参数 —— 前端按界面语言渲染，不显示中文原文。
+            "stage1_detail_key": details["stage1_detail_key"],
+            "stage2_detail_key": details["stage2_detail_key"],
+            "stage1_detail_params": details["stage1_detail_params"],
+            "stage2_detail_params": details["stage2_detail_params"],
             "state": state,
         })
 
