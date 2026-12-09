@@ -209,12 +209,22 @@ async def write_chunk_manifest(task_id: str,
         return False
     try:
         client = get_redis()
+        key = chunks_key(task_id)
+        # **已存在的块记录要保留** —— 恢复任务时会重新切块并再调一次
+        # 这个函数。整份覆盖会把断点清单里的 done / skipped 状态和
+        # note_path 全部改回 pending，已完成的块被当成没跑过，
+        # 进度也从 0 开始。只补清单里还没有的块。
+        existing = await client.hkeys(key)
+        existing_keys = {k.decode() if isinstance(k, bytes) else str(k)
+                         for k in existing}
         mapping = {
             str(chunk.index): json.dumps(
                 chunk_record(chunk), ensure_ascii=False)
             for chunk in chunks
+            if str(chunk.index) not in existing_keys
         }
-        await client.hset(chunks_key(task_id), mapping=mapping)
+        if mapping:
+            await client.hset(key, mapping=mapping)
         await client.set(chunk_total_key(task_id), str(len(chunks)))
         return True
     except RedisError:

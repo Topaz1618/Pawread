@@ -685,13 +685,48 @@ class JobRunner:
         resource = await task_state.read_resource(job.task_id)
         return job.to_dict(resource)
 
+    def find_duplicate(self, title: str, owner_id: int,
+                       note_language: str) -> Optional[Job]:
+        """找同一用户同一本书同一语言已有的任务。
+
+        **一个用户一本书一种语言只应该有一个任务** —— 同一份笔记
+        只有一个文件、一行 `note` 记录，两个任务同时跑就是两个线程
+        写同一份笔记。重复提交时这里返回已有的那个，由调用方跳过。
+
+        **已终结的任务也算** —— 完成了就是「已有版本」，
+        失败了可以重试、中止了可以继续，都不该再建一个新任务。
+
+        Args:
+            title: 书名。
+            owner_id: 发起者 id。
+            note_language: 笔记语言。
+
+        Returns:
+            已有任务；没有时返回 None。
+        """
+        normalized = pipeline.normalize_title(title)
+        with self._lock:
+            for task_id in self._order:
+                job = self._jobs.get(task_id)
+                if job is None:
+                    continue
+                if job.owner_id != owner_id:
+                    continue
+                if job.note_language != note_language:
+                    continue
+                if pipeline.normalize_title(job.title) != normalized:
+                    continue
+                return job
+        return None
+
     # ---------------------------------------------------------------- 提交
 
     def submit(self, titles: List[str],
                authors: Optional[List[str]] = None,
                owner_id: int = 0,
                note_language: str = "cn",
-               visibility: str = "private") -> List[Job]:
+               visibility: str = "private",
+               skipped: Optional[List[Dict[str, Any]]] = None) -> List[Job]:
         """提交一批书名。
 
         Args:
@@ -700,6 +735,8 @@ class JobRunner:
             owner_id: 发起者 id。
             note_language: 笔记输出语言。
             visibility: 可见性。
+            skipped: 可选。重复被跳过的条目会追加到这里，
+                每项含 `title`、`task_id`、`state`。
 
         Returns:
             创建的任务列表。超过上限时只取前 `MAX_BATCH` 个。
@@ -710,6 +747,18 @@ class JobRunner:
             if not title:
                 continue
             author = authors[i] if authors and i < len(authors) else ""
+            # 同一用户同一本书同一语言只留一个任务。
+            # 有进行中的就是「正在处理」，有已完成的版本就是「已有版本」。
+            duplicate = self.find_duplicate(title, owner_id, note_language)
+            if duplicate is not None:
+                _log("task_duplicate", task_id="", title=title,
+                     owner=owner_id, note_language=note_language,
+                     existing=duplicate.task_id, state=duplicate.state)
+                if skipped is not None:
+                    skipped.append({"title": title,
+                                    "task_id": duplicate.task_id,
+                                    "state": duplicate.state})
+                continue
             task_id = task_state.new_task_id()
             job = Job(task_id, title, owner_id=owner_id, author=author,
                       note_language=note_language, visibility=visibility)
@@ -746,7 +795,8 @@ class JobRunner:
     def submit_uploads(self, files: List[Dict[str, Any]],
                        owner_id: int = 0,
                        note_language: str = "cn",
-                       visibility: str = "private") -> List[Job]:
+                       visibility: str = "private",
+                       skipped: Optional[List[Dict[str, Any]]] = None) -> List[Job]:
         """为一批待上传的文件创建任务。
 
         **任务先建，文件后传** —— 用户点「确认开始」的那一刻
@@ -777,7 +827,20 @@ class JobRunner:
                 file_bytes = 0
             task_id = task_state.new_task_id()
             # 标题用文件名去掉扩展名 —— PDF 里没书名时用户也能认出来。
-            job = Job(task_id, Path(filename).stem, owner_id=owner_id,
+            title = Path(filename).stem
+            # 同一用户同一本书同一语言只留一个任务 —— 已有任务就跳过
+            # 这个文件，不新建。否则同一份笔记会有两个任务在写。
+            duplicate = self.find_duplicate(title, owner_id, note_language)
+            if duplicate is not None:
+                _log("task_duplicate", task_id, title=title, owner=owner_id,
+                     note_language=note_language, filename=filename,
+                     existing=duplicate.task_id, state=duplicate.state)
+                if skipped is not None:
+                    skipped.append({"title": title,
+                                    "task_id": duplicate.task_id,
+                                    "state": duplicate.state})
+                continue
+            job = Job(task_id, title, owner_id=owner_id,
                       note_language=note_language, visibility=visibility,
                       origin=task_state.ORIGIN_UPLOAD)
             job.upload_filename = filename
@@ -1326,6 +1389,8 @@ class JobRunner:
         await upload_module.clear_task_upload_index(task_id)
         await resume.clear_chunk_manifest(task_id)
         shutil.rmtree(resume.note_dir(task_id), ignore_errors=True)
+        # 下载到任务目录里的文件也要清 —— 任务删了它就是垃圾。
+        shutil.rmtree(BOOKS_DIR / task_id, ignore_errors=True)
         _log("task_delete", task_id, title=job.title, owner=job.owner_id,
              state=job.state, progress=job.progress)
         return True
@@ -1510,8 +1575,9 @@ class JobRunner:
     def _book_lock_key(self, job: Job) -> str:
         """取这本书的串行化锁键。
 
-        **键是「所有者 + 归一书名」** —— 同一用户同一本书的多个
-        任务共用一把锁，不同用户或不同的书各用各的。
+        **键是「所有者 + 归一书名 + 笔记语言」** —— 同一用户同一本书
+        同一语言的多个任务共用一把锁；不同用户、不同书、或同一本书
+        的不同笔记语言各用各的，可以并行。
 
         **为什么需要锁** —— `book` 表的唯一键是
         `(owner_id, normalized_title)`，`note` 表的唯一键是
@@ -1524,8 +1590,10 @@ class JobRunner:
         Returns:
             锁键字符串。
         """
+        # 锁键带语言 —— 同一本书不同语言的笔记写不同的文件和
+        # 不同的 `note` 行，可以并行；只有同语言才共用同一份笔记。
         normalized = pipeline.normalize_title(job.title)
-        return f"{job.owner_id}:{normalized}"
+        return f"{job.owner_id}:{normalized}:{job.note_language}"
 
     def _book_lock(self, key: str) -> asyncio.Lock:
         """取这本书的锁，没有就建一把。
@@ -1554,11 +1622,12 @@ class JobRunner:
         **用户确认过的任务**（Redis 里已有 `file` 且之前命中过库）
         直接从笔记阶段开始，不重复走外网检索。
 
-        **同一本书串行处理** —— 整段流程都在这本书的锁里。
+        **同一本书同一语言串行处理** —— 整段流程都在那把锁里。
         落库（`book` / `book_version` / `note` 三张表的唯一键）
         与写笔记 Markdown 文件都是「查不到就插入 / 覆盖」，
-        两个 worker 同时做同一本书会撞唯一键、也会把同一个
-        `.md` 文件写花。不同的书之间完全并行。
+        两个 worker 同时做同一本书同一语言会撞唯一键、也会把同一个
+        `.md` 文件写花。不同的书、不同的用户、同一本书的不同语言
+        之间完全并行。
 
         Args:
             job: 任务。
@@ -1952,6 +2021,10 @@ class JobRunner:
 
         from ..logging_setup import RunLogger
         logger = RunLogger()
+        # **下载到任务自己的目录** —— 不同用户处理同一本书时
+        # 各自下载同一个文件名，共用一个目录会互相覆盖，
+        # 一个任务失败时的清理还会删掉另一个任务正在读的文件。
+        dest_dir = BOOKS_DIR / job.task_id
         for index, cand in enumerate(candidates[:3]):
             # 下载阶段 20-55% —— 按候选逐个推进。
             progress = 20 + int(35 * (index + 1) / 3)
@@ -1963,7 +2036,7 @@ class JobRunner:
                                      "total": min(3, len(candidates)),
                                  })
             got = download_candidate(session, cand, job.title, job.author,
-                                     BOOKS_DIR, logger)
+                                     dest_dir, logger)
             if got:
                 # 等写入落地 —— 下一阶段（校验、落库）要读这些字段。
                 pending = self._write_resource_async(
@@ -2053,7 +2126,23 @@ class JobRunner:
             return
 
         # 切片信息写 Redis —— 这是断点的依据。
+        # **已有的块状态要保留**：恢复任务时重新切块，已完成的块
+        # 不能被打回 pending。
         await resume.write_chunk_manifest(job.task_id, chunks)
+
+        # 进度从断点算起，不从 0 开始。
+        # 恢复的任务里已完成的块直接读回磁盘，不重跑；
+        # 进度要是从 0 起，界面上看着就像之前的进度丢了。
+        finished_before = await resume.count_finished_chunks(job.task_id)
+        if finished_before:
+            percent_before = int(100 * finished_before / len(chunks))
+            job.stage2_progress = percent_before
+            job.progress = percent_before
+            await task_state.write_stage_progress(
+                job.task_id, task_state.STAGE_NOTE, percent_before)
+            _log("resume_from_breakpoint", job.task_id,
+                 finished=finished_before, total=len(chunks),
+                 percent=percent_before)
 
         client = self._get_llm_client(LLMClient)
 

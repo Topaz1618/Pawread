@@ -151,9 +151,10 @@ class IngestHandler(BaseHandler):
             visibility = "private"
 
         JOB_RUNNER.start()
+        skipped: List[Dict[str, Any]] = []
         jobs = JOB_RUNNER.submit(cleaned, authors, owner_id=owner_id,
                             note_language=note_language,
-                            visibility=visibility)
+                            visibility=visibility, skipped=skipped)
         # 资源信息在 Redis —— 逐个读回来拼进响应。
         payloads = []
         for job in jobs:
@@ -164,6 +165,9 @@ class IngestHandler(BaseHandler):
             "count": len(jobs),
             "note_language": note_language,
             "jobs": payloads,
+            # 同一本书同一语言已有任务时跳过不建新任务。
+            # 每项含 `title`、`task_id`（已有任务）、`state`。
+            "skipped": skipped,
         })
 
 
@@ -437,9 +441,10 @@ class UploadTasksHandler(BaseHandler):
         if visibility == "public":
             owner_id = pipeline.PUBLIC_OWNER_ID
 
+        skipped: List[Dict[str, Any]] = []
         jobs = JOB_RUNNER.submit_uploads(files, owner_id=owner_id,
                                     note_language=note_language,
-                                    visibility=visibility)
+                                    visibility=visibility, skipped=skipped)
 
         # 任务建好了就写进 Redis —— 页面刷新后还能看到。
         for job in jobs:
@@ -478,6 +483,8 @@ class UploadTasksHandler(BaseHandler):
             "ok": True,
             "task_ids": [job.task_id for job in jobs],
             "tasks": payloads,
+            # 同一本书同一语言已有任务时跳过不建新任务。
+            "skipped": skipped,
         })
 
 
