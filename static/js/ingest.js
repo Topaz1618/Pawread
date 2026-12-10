@@ -541,11 +541,16 @@
     }
     submitBtn.disabled = true;
     try {
-      await api('/api/ingest', {
+      const payload = await api('/api/ingest', {
         method: 'POST',
         body: { titles },
       });
-      toast(t('ingest.submitted', { n: titles.length }));
+      if ((payload.skipped || []).length) {
+        toast(t('t5.toastDuplicateTask', { n: payload.skipped.length }), true);
+      }
+      if ((payload.jobs || []).length) {
+        toast(t('ingest.submitted', { n: payload.jobs.length }));
+      }
       input.value = '';
       updateCount();
     } catch (e) {

@@ -863,7 +863,12 @@
       },
     });
     (payload.jobs || []).forEach(upsert);
-    toast(t('t5.toastSubmitted', { n: titles.length }));
+    if ((payload.skipped || []).length) {
+      toast(t('t5.toastDuplicateTask', { n: payload.skipped.length }), true);
+    }
+    if ((payload.jobs || []).length) {
+      toast(t('t5.toastSubmitted', { n: payload.jobs.length }));
+    }
     titleInput.value = '';
     updateCount();
   }
@@ -1019,14 +1024,19 @@
       return;
     }
 
-    const taskIds = created.task_ids || [];
-    items.forEach((item, index) => {
-      item.taskId = taskIds[index] || '';
+    // 有重复时后端只给部分文件建任务，所以按文件名对应，
+    // 不能按下标 —— 否则后面的任务 id 会错位挂到别的文件上。
+    (created.tasks || []).forEach((task) => {
+      const item = items.find((entry) => entry.name === task.upload_filename);
+      if (item) item.taskId = task.task_id;
     });
     // 任务已经建好了 —— 立刻出现在列表里。
     (created.tasks || []).forEach(upsert);
+    // 已有的重复任务不重传，从这一批里去掉。
+    const toUpload = items.filter((item) => item.taskId);
+    const skippedCount = items.length - toUpload.length;
 
-    const results = await Promise.all(items.map(uploadFile));
+    const results = await Promise.all(toUpload.map(uploadFile));
     const failed = results.filter((ok) => !ok).length;
     const total = items.length;
 
@@ -1035,6 +1045,10 @@
 
     if (failed) {
       toast(t('t5.toastUploadPartial', { done: total - failed, total: total }), true);
+    } else if (skippedCount) {
+      // 有文件因为同书同语言已有任务被跳过 —— 说明已有任务在处理，
+      // 不再重复上传。
+      toast(t('t5.toastDuplicateTask', { n: skippedCount }), true);
     } else {
       toast(t('t5.toastUploadAllDone', { total: total }));
     }
