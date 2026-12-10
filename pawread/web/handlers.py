@@ -75,6 +75,8 @@ class PageHandler(tornado.web.RequestHandler):
                 # 阅读入口是 `/pawnotes` —— 全部笔记都在那边。
                 {"key": "reader", "label": "阅读", "href": "/pawnotes",
                  "i18n": "nav.reader"},
+                {"key": "profile", "label": "用户中心", "href": "/profile",
+                 "i18n": "nav.profile"},
             ],
         }
 
@@ -107,6 +109,24 @@ class LibraryHandler(PageHandler):
     """
 
     page = "library"
+
+    def get(self) -> None:
+        """渲染页面。
+
+        Returns:
+            无。
+        """
+        self.render(self.get_template_name(), **self.shell_data())
+
+
+class ProfileHandler(PageHandler):
+    """用户中心页面（`/profile`）。
+
+    **未登录也能打开**，但只显示登录引导 —— 模型配置与额度都
+    属于具体用户，没有用户就没有可显示的数据。
+    """
+
+    page = "profile"
 
     def get(self) -> None:
         """渲染页面。
@@ -166,8 +186,13 @@ class PawnotesHandler(PageHandler):
             return
 
         note = ""
+        # 指定语言时读那个语言的笔记；不指定时取最新完成的那条。
+        language = self.get_argument("lang", "")
         if book.get("has_note"):
-            note = await pipeline.read_note_markdown(book["mysql_id"]) or ""
+            note = await pipeline.read_note_markdown(
+                book["mysql_id"], language) or ""
+            if note and language:
+                book["note_language"] = language
 
         data = self.shell_data()
         # 阅读页顶栏的「阅读」项指向当前这本书

@@ -51,6 +51,7 @@ from .. import logging_util as _logging_util
 from ..env import get_int, get_str
 from ..logging_util import log as _log
 from . import db, pipeline, task_state
+from .quota import tokens_to_micro_cny
 from .state import ROOT
 
 #: 书籍文件目录。
@@ -1178,6 +1179,53 @@ class JobRunner:
         self._enqueue(task_id, job, "确认命中")
         return True
 
+    async def submit_note_for_book(self, book_id: int, version_id: int,
+                                   title: str, note_language: str,
+                                   owner_id: int = 0, author: str = "",
+                                   book_slug: str = "",
+                                   file_path: str = "") -> Optional[Job]:
+        """为一本已在库里的书生成指定语言的笔记。
+
+        **不检索、不下载** —— 文件已经在 `book_version` 里，
+        任务直接从「已确认文件」那条路进入笔记阶段
+        （`_persist_note` → `_read`）。
+
+        **资源信息先写进 Redis 再入队** —— worker 处理时
+        从 Redis 读文件路径；先入队后写会让它读到空路径。
+
+        Args:
+            book_id: MySQL `book.id`。
+            version_id: MySQL `book_version.id`。
+            title: 书名。
+            note_language: 笔记输出语言。
+            owner_id: 发起者 id。
+            author: 作者。
+            book_slug: 阅读页标识。
+            file_path: 版本的磁盘路径。
+
+        Returns:
+            创建的任务；同一本书同一语言已有在跑的任务时返回 None。
+        """
+        for existing in self._jobs.values():
+            if (existing.book_id == book_id
+                    and existing.note_language == note_language
+                    and existing.state in task_state.RESUMABLE_STATES):
+                return None
+        task_id = task_state.new_task_id()
+        # 先写资源信息，再入队 —— 顺序不能反。
+        await task_state.write_resource(task_id, file=file_path)
+        job = Job(task_id, title, owner_id=owner_id, author=author,
+                  note_language=note_language)
+        job.book_id = book_id
+        job.version_id = version_id
+        job.book_slug = book_slug
+        with self._lock:
+            self._jobs[task_id] = job
+            self._order.append(task_id)
+        self._enqueue(task_id, job, "为已有书籍生成笔记",
+                      book_id=book_id, language=note_language)
+        return job
+
     async def cancel(self, task_id: str) -> bool:
         """中止任务。
 
@@ -1589,6 +1637,7 @@ class JobRunner:
             job: 任务。
             loop: 事件循环。
         """
+        from ..llm import QuotaExhaustedError
         try:
             # 任务信息一次性写进 Redis —— 发起人、创建时间、书名都在这。
             await task_state.write_task(job.task_id, {
@@ -1705,6 +1754,12 @@ class JobRunner:
                                   "正在生成笔记",
                                   detail_key="job.detail.noting")
             await self._read(job)
+        except QuotaExhaustedError:
+            # 免费额度用尽不是故障，是产品提示 —— 引导用户配自己的 Key。
+            await self._set_state(
+                job, task_state.STATE_FAILED, 0,
+                "免费测试额度已耗尽，请配置自己的 API Key 后继续",
+                detail_key="job.detail.freeQuotaExhausted")
         except Exception as exc:  # noqa: BLE001 - 单本失败不阻断队列
             job.error = f"{type(exc).__name__}: {exc}"
             await self._set_state(job, task_state.STATE_FAILED, 0, job.error)
@@ -2015,13 +2070,17 @@ class JobRunner:
         走断点续传的路径 —— 切片信息存 Redis，笔记落磁盘，
         每处理完一块就更新一次 Redis 里的块状态。
 
+        **按任务所有者选客户端**：用户配置了自己的模型就用它，
+        否则用平台客户端并受免费额度约束。额度耗尽时任务停在
+        `failed`，说明里引导用户去配置自己的 Key。
+
         Args:
             job: 任务。
         """
         from ..extract import build_chunks
-        from ..llm import LLMClient
+        from ..llm import LLMClient, QuotaExhaustedError
         from ..reader import BookNotes, read_chunks_resumable
-        from . import resume
+        from . import resume, user_llm
 
         resource = await task_state.read_resource(job.task_id)
         file_path = resource.get("file", "")
@@ -2055,7 +2114,11 @@ class JobRunner:
         # 切片信息写 Redis —— 这是断点的依据。
         await resume.write_chunk_manifest(job.task_id, chunks)
 
-        client = self._get_llm_client(LLMClient)
+        # ★ 按任务所有者选客户端：
+        # ★ 用户配了自己的 Key → 用他的，不占免费额度；
+        # ★ 没配 → 平台客户端 + 免费额度闸门。
+        client = await user_llm.client_for_user(job.owner_id, llm_tier())
+        self._llm_client = client
 
         # 块级进度回调 —— 每处理完一块就广播一次。
         # 不这样的话，前端在整个处理期间只能看到一个不动的百分比
@@ -2117,7 +2180,6 @@ class JobRunner:
             # ★ 提示词里的 `{note_language}` 靠它填。
             # ★ 原文语言不传，由 `reader` 按块自动识别。
             note_language=job.note_language)
-
         finished = await resume.count_finished_chunks(job.task_id)
         total = len(chunks)
         progress = int(100 * finished / total) if total else 100
@@ -2225,10 +2287,60 @@ class JobRunner:
 
         await self._set_state(job, task_state.STATE_NOTED, 100, "已完成",
                               detail_key="job.detail.completed")
+        # 核心：落用量账。额度在调用时就已逐次回填，
+        # 这里只记业务侧的汇总与明细。
+        await self._record_usage(job, client, total)
         _log("finished", job.task_id, title=job.title, owner=job.owner_id,
              note_id=job.note_id, book_id=job.book_id,
              chunks=f"{finished}/{total}",
              tokens=client.summary()["pool"]["total_tokens"])
+
+    async def _record_usage(self, job: Job, client: Any, chunk_total: int) -> None:
+        """把这次任务的用量落账。
+
+        **汇总行和明细行一起写**：汇总行供资料页统计卡直接读，
+        明细行供使用记录列表读。两者在同一个请求里写，
+        不会出现「有明细没汇总」的半截状态。
+
+        **只记有主人的任务**：未登录任务（`owner_id = 0`）没有对应的
+        用户行，写进 `usage_log` 反而会污染统计。
+
+        Args:
+            job: 任务。
+            client: 本次使用的 LLM 客户端。
+            chunk_total: 处理的总块数。
+
+        Returns:
+            无。
+        """
+        if not job.owner_id:
+            return
+        summary = client.summary() if hasattr(client, "summary") else {}
+        calls = summary.get("calls") or []
+        prompt_tokens = sum(int(c.get("prompt_tokens") or 0) for c in calls)
+        completion_tokens = sum(int(c.get("completion_tokens") or 0)
+                                for c in calls)
+        # 逐次调用求和 —— 池汇总的口径与它不同（含失败的调用），
+        # 资料页展示的应当是真实消耗。
+        total_tokens = prompt_tokens + completion_tokens
+        models = sorted({str(c.get("model") or "") for c in calls
+                         if c.get("model")})
+        used_own_key = bool(getattr(client, "base_url", ""))
+        # 平台额度不花钱，成本只对自带 Key 有意义；
+        # 但用量本身两种模式都记，资料页要显示。
+        cost = 0 if used_own_key else tokens_to_micro_cny(total_tokens)
+        duration_ms = int((time.time() - job.created_at) * 1000)
+        try:
+            await db.add_user_usage(job.owner_id, prompt_tokens,
+                                    completion_tokens, total_tokens, cost)
+            await db.add_usage_log(
+                job.owner_id, job.task_id, job.title, job.note_language,
+                ",".join(models), prompt_tokens, completion_tokens,
+                total_tokens, cost, duration_ms=duration_ms,
+                book_id=job.book_id, used_own_key=used_own_key)
+        except Exception as exc:  # noqa: BLE001 - 记账失败不影响任务结果
+            _log("usage_record_failed", job.task_id,
+                 error=f"{type(exc).__name__}: {exc}", chunk_total=chunk_total)
 
     def _set_state_sync(self, job: Job, state: str, progress: int = 0,
                          detail: str = "", detail_key: str = "",

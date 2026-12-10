@@ -322,6 +322,101 @@ def _book_entry_rank(entry: Dict[str, Any], owner_id: int) -> Tuple[int, int, in
     )
 
 
+async def list_library_entries(owner_id: int) -> Dict[str, Any]:
+    """书库页的数据：书 + 版本 + 笔记 + 收藏，按当前用户视角合成。
+
+    **不做同名去重** —— 书库页要展示「我的」「公共」「我的上传」
+    「我的收藏」四个独立分类，同名书在公共库和我的名下各有一条
+    记录是正常现象。去重只用于阅读页侧边栏（`list_accessible_books`）。
+
+    每本书的 `notes` 是**去重后的笔记语言列表**（只算已完成、
+    有文件、至少属于一个可访问版本的笔记），`source_languages`
+    是版本语言（原书语言）的去重列表。
+
+    Args:
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        `{"books": [...], "counts": {...}}`。每本书含：
+        `mysql_id`、`reference`、`title`、`author`、`book_language`、
+        `visibility`、`owner_id`、`owner_name`、`is_mine`、
+        `is_public`、`is_uploaded`、`is_favorite`、`formats`、
+        `pages`、`updated_time`、`notes`、`source_languages`。
+    """
+    books = await db.list_library_books(owner_id)
+    book_ids = [int(b["id"]) for b in books]
+    versions = await db.list_versions_for_books(book_ids)
+    notes = await db.list_notes_for_books(book_ids)
+    favorite_ids = set(await db.list_favorite_book_ids(owner_id))
+
+    versions_by_book: Dict[int, List[Dict[str, Any]]] = {}
+    for version in versions:
+        versions_by_book.setdefault(int(version["book_id"]), []).append(version)
+    notes_by_book: Dict[int, List[Dict[str, Any]]] = {}
+    for note in notes:
+        notes_by_book.setdefault(int(note["book_id"]), []).append(note)
+
+    # 所有者显示名 —— 只有非公共库的书需要，按 owner_id 去重查询。
+    owner_names: Dict[int, str] = {PUBLIC_OWNER_ID: "Pawread"}
+    for book in books:
+        book_owner = int(book.get("owner_id") or 0)
+        if book_owner in owner_names:
+            continue
+        user = await db.fetch_user_by_id(book_owner)
+        owner_names[book_owner] = (user or {}).get("username") or ""
+
+    entries: List[Dict[str, Any]] = []
+    for book in books:
+        book_id = int(book["id"])
+        book_owner = int(book.get("owner_id") or 0)
+        book_versions = versions_by_book.get(book_id, [])
+        book_notes = notes_by_book.get(book_id, [])
+        version_ids = {int(v["id"]) for v in book_versions}
+
+        # 只算「已完成、有文件、挂在可访问版本上」的笔记。
+        completed_notes = [
+            n for n in book_notes
+            if n.get("status") == "complete"
+            and n.get("file_path")
+            and int(n.get("book_version_id") or 0) in version_ids
+        ]
+        note_languages = sorted({n.get("language") or "" for n in completed_notes} - {""})
+        source_languages = sorted({v.get("language") or "" for v in book_versions} - {""})
+        formats = sorted({(v.get("file_format") or "").upper()
+                          for v in book_versions} - {""})
+        pages = max((int(v.get("page_count") or 0) for v in book_versions),
+                    default=0)
+
+        entries.append({
+            "mysql_id": book_id,
+            "reference": book_reference(book),
+            "title": book.get("title") or "",
+            "author": book.get("author") or "",
+            "book_language": book.get("book_language") or "",
+            "visibility": book.get("visibility") or "private",
+            "owner_id": book_owner,
+            "owner_name": owner_names.get(book_owner, ""),
+            "is_mine": bool(owner_id) and book_owner == owner_id,
+            "is_public": book_owner == PUBLIC_OWNER_ID,
+            "is_uploaded": (bool(owner_id) and book_owner == owner_id
+                            and int(book.get("uploader_id") or 0) == owner_id),
+            "is_favorite": book_id in favorite_ids,
+            "formats": formats,
+            "pages": pages,
+            "updated_time": (book.get("updated_time") or "")[:10],
+            "notes": note_languages,
+            "source_languages": source_languages,
+        })
+
+    counts = {
+        "mine": sum(1 for e in entries if e["is_mine"]),
+        "public": sum(1 for e in entries if e["is_public"]),
+        "uploads": sum(1 for e in entries if e["is_uploaded"]),
+        "favorites": sum(1 for e in entries if e["is_favorite"]),
+    }
+    return {"books": entries, "counts": counts}
+
+
 async def resolve_accessible_book(reference: str, owner_id: int
                                   ) -> Optional[Dict[str, Any]]:
     """按 URL 标识查书，并校验当前用户能不能看。
@@ -407,7 +502,8 @@ async def resolve_accessible_book(reference: str, owner_id: int
     }
 
 
-async def read_note_markdown(book_id: int) -> Optional[str]:
+async def read_note_markdown(book_id: int,
+                             language: str = "") -> Optional[str]:
     """读一本书的笔记正文。
 
     **笔记文件在 MySQL 的 `note.file_path` 里** ——
@@ -416,6 +512,7 @@ async def read_note_markdown(book_id: int) -> Optional[str]:
 
     Args:
         book_id: MySQL `book.id`。
+        language: 指定笔记语言；空串表示取最新完成的那条。
 
     Returns:
         Markdown 原文；没有笔记或文件不在时返回 None。
@@ -423,6 +520,10 @@ async def read_note_markdown(book_id: int) -> Optional[str]:
     notes = await db.list_notes_for_book(book_id)
     if not notes:
         return None
+    if language:
+        notes = [n for n in notes if n.get("language") == language]
+        if not notes:
+            return None
 
     # 优先读已完成的那条。
     ordered = sorted(notes, key=lambda item: (

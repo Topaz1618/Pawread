@@ -389,6 +389,22 @@ class LLMError(RuntimeError):
         self.message = message
 
 
+class QuotaExhaustedError(LLMError):
+    """免费额度耗尽。
+
+    **是 `LLMError` 的子类**：调用方现有的错误处理不用改，
+    只有需要区分「额度用尽」与「别的失败」的地方额外判断。
+
+    字段:
+        scope: `global`（全站预算用尽）或 `user`（个人额度用尽）。
+    """
+
+    def __init__(self, scope: str, message: str = "") -> None:
+        super().__init__(message or f"免费额度已耗尽：{scope}",
+                         status=0, error_type="quota_exhausted")
+        self.scope = scope
+
+
 @dataclass
 class LLMUsage:
     """一次 LLM 调用的用量记录。
@@ -771,7 +787,11 @@ class LLMClient:
                  pool: Optional[ModelPool] = None,
                  api_key: Optional[str] = None,
                  timeout: int = 180,
-                 fallback: bool = True) -> None:
+                 fallback: bool = True,
+                 base_url: str = "",
+                 model_chain: Optional[List[str]] = None,
+                 quota_gate: Optional[Any] = None,
+                 owner_id: str = "") -> None:
         """初始化客户端。
 
         **不创建 HTTP 客户端** —— 异步客户端必须绑定事件循环，
@@ -782,15 +802,30 @@ class LLMClient:
         Args:
             tier: 使用的模型档位。默认 `test`（`qwen-flash`）。
             pool: 模型池。缺省时按配置文件新建。
-            api_key: 百炼 API Key。缺省读 `DASHSCOPE_API_KEY` 环境变量。
+            api_key: API Key。缺省读 `DASHSCOPE_API_KEY` 环境变量。
             timeout: 单次请求超时秒数。
             fallback: 档位额度用尽时是否自动降档。
+            base_url: 用户自带的 OpenAI 兼容接口地址。非空时
+                **所有请求都发往它**，不走百炼的两个端点。
+            model_chain: 用户选定的模型顺序。非空时按它取模型，
+                不再走档位轮转；前面的失败才用后面的。
+            quota_gate: 免费额度闸门。与 `owner_id` 同时给出时
+                每次调用都会预占并回填额度。
+            owner_id: 任务所有者 id。空串表示不记额度
+                （CLI、脚本、测试都不限额）。
         """
         self.tier = tier
         self.pool = pool or ModelPool()
         self.api_key = api_key or get_str("DASHSCOPE_API_KEY")
         self.timeout = timeout
         self.fallback = fallback
+        #: 用户自带的接口地址。非空时改走 OpenAI 兼容协议。
+        self.base_url = (base_url or "").rstrip("/")
+        #: 用户选定的模型顺序。
+        self.model_chain = list(model_chain or [])
+        #: 免费额度闸门与归属用户。
+        self.quota_gate = quota_gate
+        self.owner_id = owner_id or ""
         self.usages: List[LLMUsage] = []
         # ★ 保护 usages 与额度记账。
         # ★ RLock 而不是 Lock —— `record()` 内部会调 `budget()`，
@@ -1299,6 +1334,9 @@ class LLMClient:
     async def _post_async(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """异步发起一次请求，原生端点不支持时自动改走兼容端点。
 
+        **用户自带接口地址时只走那一个**：OpenAI 兼容协议是通用格式，
+        不需要在百炼的原生端点之间回退。
+
         **原生端点优先** —— 联网搜索只在原生端点生效。
 
         Args:
@@ -1310,6 +1348,8 @@ class LLMClient:
         Raises:
             LLMError: 缺少凭据或两个端点都失败时抛出。
         """
+        if self.base_url:
+            return await self._post_custom_async(payload)
         if not self.api_key:
             self._load_env()
             self.api_key = get_str("DASHSCOPE_API_KEY")
@@ -1323,6 +1363,78 @@ class LLMClient:
             if not self._is_endpoint_unsupported(exc.message):
                 raise
             return await self._post_compat_async(payload)
+
+    async def _post_custom_async(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """向用户自带的 OpenAI 兼容接口发一次请求。
+
+        Args:
+            payload: 原生端点格式的请求体，内部会转成兼容格式。
+
+        Returns:
+            解析后的响应体（OpenAI 格式）。
+
+        Raises:
+            LLMError: 请求失败时抛出。
+        """
+        client = self._get_async_client()
+        url = f"{self.base_url}/chat/completions"
+        try:
+            response = await client.post(url,
+                                         json=self._compat_payload(payload),
+                                         headers=self._headers())
+        except httpx.HTTPError as exc:
+            raise LLMError(f"网络错误：{exc}") from exc
+        if response.status_code >= 400:
+            self._raise_from_response(response)
+        return response.json()
+
+    async def list_models(self) -> List[str]:
+        """列出接口可用的模型。
+
+        **只对用户自带的接口有意义**：百炼的模型清单在
+        `data/model_pool.json` 里，不需要在线查。
+
+        Args:
+            无。
+
+        Returns:
+            模型名列表；接口不支持或请求失败时返回空列表。
+        """
+        if not self.base_url:
+            return []
+        client = self._get_async_client()
+        try:
+            response = await client.get(f"{self.base_url}/models",
+                                        headers=self._headers())
+        except httpx.HTTPError as exc:
+            raise LLMError(f"网络错误：{exc}") from exc
+        if response.status_code >= 400:
+            self._raise_from_response(response)
+        try:
+            body = response.json()
+        except ValueError:
+            return []
+        items = body.get("data") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            return []
+        return [str(item.get("id")) for item in items
+                if isinstance(item, dict) and item.get("id")]
+
+    def next_model(self, failed: str) -> Optional[str]:
+        """取模型顺序里失败模型的下一个。
+
+        Args:
+            failed: 刚失败的模型名。
+
+        Returns:
+            下一个模型名；已是最后一个时返回 None。
+        """
+        if not self.model_chain or failed not in self.model_chain:
+            return None
+        index = self.model_chain.index(failed)
+        if index + 1 < len(self.model_chain):
+            return self.model_chain[index + 1]
+        return None
 
     def _post(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """向百炼发起一次同步请求，原生端点不支持时自动改走兼容端点。
@@ -1379,6 +1491,9 @@ class LLMClient:
             LLMError: 档位内所有模型额度用尽时抛出。
         """
         target = model
+        if target is None and self.model_chain:
+            # 用户自带模型顺序 —— 取第一个，失败时由 complete_async 顺延。
+            target = self.model_chain[0]
         if target is None:
             target = self.pool.pick(self.tier, estimate)
             if target is None:
@@ -1538,7 +1653,70 @@ class LLMClient:
                              temperature: float = 0.3,
                              estimate: int = 0,
                              task_id: str = "") -> tuple:
-        """调用模型生成文本。**异步主路径。**
+        """调用模型生成文本。**异步主路径，带免费额度闸门。**
+
+        **额度在调用前预占、调用后回填**：并发块同时请求时，
+        只在实际扣减的写法拦不住超发。没有额度闸门或没有
+        `owner_id` 时（CLI、脚本、测试）行为与原来完全一致。
+
+        Args:
+            prompt: 用户提示词。
+            model: 指定模型。缺省时按用户模型顺序或档位挑选。
+            search: 是否开启联网搜索。
+            json_output: 是否要求 JSON 输出。
+            max_tokens: 最大输出 token。
+            temperature: 采样温度。
+            estimate: 预估 token 消耗。额度预占也用它。
+            task_id: 任务 id。**只用于日志**。
+
+        Returns:
+            `(文本, LLMUsage)` 二元组。
+
+        Raises:
+            QuotaExhaustedError: 免费额度不足时抛出。
+            LLMError: 无可用模型或调用失败时抛出。
+        """
+        reservation = None
+        if self.quota_gate is not None and self.owner_id:
+            from .web.quota import QuotaExceeded
+            try:
+                reservation = await self.quota_gate.reserve(
+                    self.owner_id, self._estimate_tokens(prompt, max_tokens,
+                                                        estimate))
+            except QuotaExceeded as exc:
+                raise QuotaExhaustedError(exc.scope) from exc
+        actual_tokens = 0
+        try:
+            result = await self._complete_async_impl(
+                prompt, model, search, json_output, max_tokens,
+                temperature, estimate, task_id)
+            actual_tokens = result[1].total_tokens
+            return result
+        finally:
+            if reservation is not None:
+                await self.quota_gate.settle(reservation, actual_tokens)
+
+    def _estimate_tokens(self, prompt: str, max_tokens: int,
+                         estimate: int) -> int:
+        """估算一次调用的 token 消耗。
+
+        **调用方给了 estimate 就用它**；否则按「提示词长度 +
+        最大输出」粗估。字符数与 token 数的比例对英文约 4:1、
+        对中文约 1.5:1，取保守的 2:1，宁可多占一点。
+        """
+        if estimate > 0:
+            return estimate
+        return max(1, len(prompt) // 2 + max_tokens)
+
+    async def _complete_async_impl(self, prompt: str,
+                                   model: Optional[str] = None,
+                                   search: bool = False,
+                                   json_output: bool = False,
+                                   max_tokens: int = 2048,
+                                   temperature: float = 0.3,
+                                   estimate: int = 0,
+                                   task_id: str = "") -> tuple:
+        """`complete_async` 的实际实现，不含额度预占。
 
         **为什么必须有这个方法** —— `urllib.request.urlopen` 是同步
         阻塞的，只能靠 `to_thread` 丢进线程池，**线程数就成了并发
@@ -1587,6 +1765,17 @@ class LLMClient:
                  latency_ms=usage.latency_ms, gate_wait_ms=gate_wait_ms,
                  gate_active=gate_state["active"], gate_waiting=gate_state["waiting"],
                  error=exc.message[:120])
+            # 额度用尽或模型失败 —— 有用户配置的模型顺序时顺延到下一个。
+            next_model = self.next_model(target)
+            if next_model is not None and self.fallback \
+                    and not self._is_account_unavailable(exc.message):
+                _log("llm_chain_next", task_id, model=target,
+                     next_model=next_model, reason=exc.message[:80])
+                return await self._complete_async_impl(
+                    prompt, model=next_model, search=search,
+                    json_output=json_output, max_tokens=max_tokens,
+                    temperature=temperature, estimate=estimate,
+                    task_id=task_id)
             # 额度用尽 —— 换模型重试，而不是整本失败。
             if (self.fallback
                     and not self._is_account_unavailable(exc.message)
@@ -1595,7 +1784,7 @@ class LLMClient:
                 if self._retry_after_quota_error(target):
                     _log("llm_fallback", task_id, model=target,
                          reason=exc.message[:80])
-                    return await self.complete_async(
+                    return await self._complete_async_impl(
                         prompt, model=model, search=search,
                         json_output=json_output, max_tokens=max_tokens,
                         temperature=temperature, estimate=estimate,

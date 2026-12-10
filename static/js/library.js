@@ -1,9 +1,8 @@
-/* 书单页：过滤 + 卡片列表
+/* 书库页：四个分类 + 语言筛选 + 卡片/列表视图 + 书籍操作
  *
- * 布局与样式严格照抄 templates/orders.html：
- *  - 工具条 = orders.html 的 Filter & Search Toolbar
- *  - 列表项 = orders.html 的 order-card
- * 这里只负责生成 DOM 与数据绑定。
+ * 渲染代码逐行照抄 templates/lib.html 原型的样式与结构，
+ * 只把数据来源换成 `GET /api/library`，把按钮动作换成真实 API 调用。
+ * 不要在这里重写原型里的 Tailwind class。
  */
 
 (function () {
@@ -12,258 +11,684 @@
   const T = window.PawreadI18n;
   const t = T.t;
 
-  const libList = document.getElementById('libList');
-  const searchInput = document.getElementById('searchInput');
-  const toolbarSearch = document.getElementById('toolbarSearch');
-  const stateFilters = document.getElementById('stateFilters');
-  const paginationCountText = document.getElementById('paginationCountText');
+  const PAGE_SIZE = 8;
 
-  /** 全部书。 */
-  let books = [];
-
-  /** 当前过滤条件。 */
-  const filter = {
-    states: new Set(),
-    keyword: '',
-  };
-
-  /** 优先级显示名。 */
-  function prioLabel(lv) { return t('prio.' + lv); }
-
-  /** 状态分组。 */
-  const STATE_GROUPS = [
-    { key: 'noted', i18n: 'group.noted' },
-    { key: 'active', i18n: 'group.active' },
-    { key: 'unavailable', i18n: 'group.unavailable' },
-    { key: 'failed', i18n: 'group.failed' },
-    { key: 'pending', i18n: 'group.pending' },
+  const LANG_OPTIONS = [
+    { code: 'zh', label: '中文' },
+    { code: 'en', label: 'English' },
+    { code: 'ja', label: '日本語' },
+    { code: 'ko', label: '한국어' },
+    { code: 'es', label: 'Español' },
+    { code: 'de', label: 'Deutsch' },
+    { code: 'fr', label: 'Français' },
   ];
 
-  /** 判断状态属于哪一组。 */
-  function stateGroup(state) {
-    if (state === 'noted' || state === 'available') return 'noted';
-    if (state === 'failed') return 'failed';
-    if (state === 'unavailable') return 'unavailable';
-    if (state === 'pending') return 'pending';
-    return 'active';
+  const LANG_LABEL_MAP = Object.fromEntries(LANG_OPTIONS.map(l => [l.code, l.label]));
+
+  // 书籍数据（由 API 返回，字段名与原型保持一致，见 adaptBook）
+  let books = [];
+  let ownerId = 0;
+  let pendingAction = null;
+
+  let state = {
+    category: 'mine', // mine | public | uploads | favorites
+    onlyWithNotes: false,
+    selectedLangs: [], // empty = all
+    viewMode: 'grid', // grid | list
+    search: '',
+    page: 1,
+    openDropdown: null, // e.g. "gen:bk_01"
+  };
+
+  // DOM refs
+  const categoryTabsEl = document.getElementById('categoryTabs');
+  const onlyWithNotesCheckbox = document.getElementById('onlyWithNotesCheckbox');
+  const onlyWithNotesVisual = document.getElementById('onlyWithNotesVisual');
+  const langFilterWrap = document.getElementById('langFilterWrap');
+  const langFilterBtn = document.getElementById('langFilterBtn');
+  const langFilterLabel = document.getElementById('langFilterLabel');
+  const langFilterDropdown = document.getElementById('langFilterDropdown');
+  const langFilterOptions = document.getElementById('langFilterOptions');
+  const resetLangFilterBtn = document.getElementById('resetLangFilterBtn');
+  const viewGridBtn = document.getElementById('viewGridBtn');
+  const viewListBtn = document.getElementById('viewListBtn');
+  const searchInput = document.getElementById('searchInput');
+  const clearSearchBtn = document.getElementById('clearSearchBtn');
+  const booksContainer = document.getElementById('booksContainer');
+  const paginationCountText = document.getElementById('paginationCountText');
+  const paginationControls = document.getElementById('paginationControls');
+  const confirmModal = document.getElementById('confirmModal');
+  const confirmStatusPill = document.getElementById('confirmStatusPill');
+  const confirmTitle = document.getElementById('confirmTitle');
+  const confirmMessage = document.getElementById('confirmMessage');
+  const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+  const confirmOkBtn = document.getElementById('confirmOkBtn');
+  const toastHost = document.getElementById('toastHost');
+
+  /** 转义 HTML 文本。 */
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
-  /** 过滤按钮样式 —— 与 templates/orders.html 的 filter-btn 一致。
-   *
-   * 未选中态不填充背景，只靠 hover 变色；
-   * 选中态是纯黑胶囊。
-   */
-  const CHIP_ACTIVE = 'bg-[#000000] text-white font-semibold shadow-sm';
-  const CHIP_OFF = 'text-on-surface-variant hover:bg-pink-50/70 hover:text-black';
-
-  /** 画过滤条 —— 与 orders.html 的 statusFilterGroup 一致（单排）。 */
-  function renderFilters() {
-    stateFilters.innerHTML = '';
-
-    // 优先级 pill
-    [0, 1, 2, 3].forEach(lv => {
-      const n = books.filter(b => b.priority === lv).length;
-      if (!n) return;
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = `filter-btn px-space-md py-2 rounded-full font-label-lg text-label-lg transition-all whitespace-nowrap ${CHIP_OFF}`;
-      chip.innerHTML = `${esc(prioLabel(lv))} (${n})`;
-      chip.dataset.state = `prio:${lv}`;
-      chip.addEventListener('click', () => {
-        const k = `prio:${lv}`;
-        if (filter.states.has(k)) filter.states.delete(k);
-        else filter.states.add(k);
-        renderFilters();
-        render();
-      });
-      stateFilters.appendChild(chip);
-    });
-
-    // 状态 pill
-    STATE_GROUPS.forEach((g) => {
-      const n = books.filter(b => stateGroup(b.state) === g.key).length;
-      if (!n) return;
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = `filter-btn px-space-md py-2 rounded-full font-label-lg text-label-lg transition-all whitespace-nowrap ${CHIP_OFF}`;
-      chip.innerHTML = `${esc(t(g.i18n))} (${n})`;
-      chip.dataset.state = g.key;
-      chip.addEventListener('click', () => {
-        if (filter.states.has(g.key)) filter.states.delete(g.key);
-        else filter.states.add(g.key);
-        renderFilters();
-        render();
-      });
-      stateFilters.appendChild(chip);
-    });
+  /** 把 API 返回的一本书转换成原型使用的字段名。 */
+  function adaptBook(raw) {
+    return {
+      id: String(raw.mysql_id),
+      reference: raw.reference,
+      title: raw.title || '',
+      author: raw.author || '',
+      format: (raw.formats && raw.formats[0]) || 'TXT',
+      bookLang: (raw.book_language || '').toUpperCase(),
+      pages: raw.pages || 0,
+      updatedAt: raw.updated_time || '',
+      owner: raw.owner_name || '',
+      isMine: !!raw.is_mine,
+      isUploaded: !!raw.is_uploaded,
+      isPublic: !!raw.is_public,
+      isVisiblePublic: raw.visibility === 'public',
+      isFavorite: !!raw.is_favorite,
+      notes: Array.isArray(raw.notes) ? raw.notes : [],
+      generatingLang: null,
+    };
   }
 
-  /** 应用过滤。 */
-  function visible() {
+  document.addEventListener('click', (e) => {
+    if (!langFilterWrap.contains(e.target)) {
+      langFilterDropdown.classList.add('hidden');
+    }
+    if (state.openDropdown && !e.target.closest('[data-dropdown-wrap]')) {
+      state.openDropdown = null;
+      renderBooks();
+    }
+  });
+
+  function showToast(msg, type = 'success') {
+    if (!toastHost) return;
+    const toast = document.createElement('div');
+    const iconName = type === 'danger' ? 'delete' : (type === 'info' ? 'menu_book' : 'check_circle');
+    const iconColor = type === 'danger' ? 'text-[#be123c]' : (type === 'info' ? 'text-on-surface' : 'text-[#059669]');
+    toast.className = 'flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
+    toast.innerHTML = `<span class="material-symbols-outlined text-[17px] ${iconColor}">${iconName}</span><span>${esc(msg)}</span>`;
+    toastHost.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateY(-6px)';
+      setTimeout(() => toast.remove(), 220);
+    }, 2600);
+  }
+
+  function matchesCategory(book, cat) {
+    if (cat === 'mine') return book.isMine;
+    if (cat === 'public') return book.isPublic;
+    if (cat === 'uploads') return book.isUploaded;
+    if (cat === 'favorites') return book.isFavorite;
+    return true;
+  }
+
+  function getFilteredBooks() {
+    const q = state.search.trim().toLowerCase();
     return books.filter(b => {
-      if (filter.states.size) {
-        const ok = Array.from(filter.states).some(k => {
-          if (k.startsWith('prio:')) return String(b.priority) === k.slice(5);
-          return stateGroup(b.state) === k;
-        });
-        if (!ok) return false;
+      if (!matchesCategory(b, state.category)) return false;
+      if (state.onlyWithNotes && b.notes.length === 0) return false;
+      if (state.selectedLangs.length > 0) {
+        const hasAnyLang = state.selectedLangs.some(code => b.notes.includes(code));
+        if (!hasAnyLang) return false;
       }
-      if (filter.keyword) {
-        const kw = filter.keyword.toLowerCase();
-        const hay = `${b.original_title || ''} ${b.display_title || ''}`.toLowerCase();
-        if (!hay.includes(kw)) return false;
+      if (q) {
+        const langNames = b.notes.map(c => LANG_LABEL_MAP[c] || c).join(' ').toLowerCase();
+        const hay = `${b.title} ${b.author} ${b.format} ${langNames}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
   }
 
-  /** 状态胶囊 —— 与 orders.html 的状态胶囊一致。 */
-  function statePill(b) {
-    if (b.has_note) {
-      return `<span class="px-space-sm py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-800 font-label-sm text-label-sm font-semibold flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> ${esc(t('lib.hasNote'))}</span>`;
-    }
-    const s = b.state;
-    if (s === 'unavailable') {
-      const reason = (b.reasons && b.reasons[0] && b.reasons[0].detail) || '';
-      return `<span class="px-space-sm py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-medium flex items-center gap-1" title="${esc(reason)}"><span class="w-1.5 h-1.5 rounded-full bg-outline"></span> ${esc(t('state.unavailable'))}</span>`;
-    }
-    if (s === 'failed') {
-      return `<span class="px-space-sm py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-medium flex items-center gap-1" title="${esc(b.state_detail || '')}"><span class="w-1.5 h-1.5 rounded-full bg-outline"></span> ${esc(t('state.failed'))}</span>`;
-    }
-    if (s === 'pending') {
-      return `<span class="px-space-sm py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold">${esc(t('state.pending'))}</span>`;
-    }
-    if (s === 'noted') {
-      return `<span class="px-space-sm py-0.5 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-800 font-label-sm text-label-sm font-semibold flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> ${esc(t('state.noted'))}</span>`;
-    }
-    return `<span class="px-space-sm py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold">${esc(t('state.' + s) || s)}</span>`;
-  }
-
-  /** 渲染卡片列表 —— order-card 结构。 */
-  function render() {
-    const list = visible();
-
-    if (!list.length) {
-      libList.innerHTML = `
-        <div class="p-space-lg rounded-lg bg-surface-container-lowest/80 backdrop-blur-2xl border border-pink-100/80 shadow-[0_12px_32px_-8px_rgba(244,162,140,0.08)]">
-          <div class="text-center py-space-xl">
-            <div class="w-12 h-12 mx-auto rounded-full bg-pink-50 border border-pink-200/60 flex items-center justify-center mb-space-md">
-              <span class="material-symbols-outlined text-outline text-[24px]">filter_alt_off</span>
-            </div>
-            <div class="font-headline-sm text-headline-sm text-on-surface">${esc(t('lib.empty'))}</div>
-          </div>
-        </div>`;
-      if (paginationCountText) {
-        paginationCountText.innerHTML = `Showing <strong>0</strong> of <strong>${books.length}</strong> books`;
-      }
-      return;
-    }
-
-    libList.innerHTML = list.map(b => {
-      // 原书名做主标题，当前语言的译名放元信息行
-      const title = b.original_title || b.title?.text || b.display_title || '';
-      const zh = b.display_title && b.display_title !== title ? b.display_title : '';
-
-      // 标题行 pills：书名 + 优先级 + 状态（与 orders.html 的 title pills 一致）
-      const prio = b.priority == null
-        ? `<span class="px-space-xs py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm font-semibold">${esc(t('lib.unranked'))}</span>`
-        : `<span class="px-space-xs py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold">${esc(prioLabel(b.priority))}</span>`;
-
-      // 元信息行：编号 • 译名（与 orders.html 的 meta 行一致）
-      // 作者放在右侧主位，meta 行不重复。
-      const meta = [];
-      if (b.id) meta.push(`<span class="font-mono text-[#9d5b74] font-medium">#${esc(b.id)}</span>`);
-      if (zh) meta.push(`<span class="text-[#9d5b74] font-medium">${esc(zh)}</span>`);
-      const metaHtml = meta.length
-        ? meta.map((m, i) => (i ? '<span>•</span>' : '') + m).join('')
-        : '';
-
-      const iconCls = b.has_note
-        ? 'bg-purple-100/70 border-purple-200/60 text-[#7a5980]'
-        : 'bg-surface-container-highest border-zinc-200 text-on-surface-variant';
-      const iconName = b.has_note ? 'menu_book' : 'hourglass_empty';
-
-      // 右侧：主位 + 补充说明（与 orders.html 的右侧结构一致）
-      // 主位放作者，补充说明放状态理由 —— 状态本身已经在标题行的胶囊里，不重复。
-      const detail = b.state_detail || '';
-      const sub = detail || b.license || b.source || '';
-
+  function renderCategoryTabs() {
+    const defs = [
+      { key: 'mine', label: t('library.catMine'), count: books.filter(b => b.isMine).length },
+      { key: 'public', label: t('library.catPublic'), count: books.filter(b => b.isPublic).length },
+      { key: 'uploads', label: t('library.catUploads'), count: books.filter(b => b.isUploaded).length },
+      { key: 'favorites', label: t('library.catFavorites'), count: books.filter(b => b.isFavorite).length },
+    ];
+    categoryTabsEl.innerHTML = defs.map(d => {
+      const active = state.category === d.key;
       return `
-      <div class="order-card p-space-lg rounded-lg bg-surface-container-lowest/80 backdrop-blur-2xl border border-pink-100/80 shadow-[0_12px_32px_-8px_rgba(244,162,140,0.08)] hover:shadow-[0_18px_40px_-10px_rgba(244,162,140,0.16)] transition-all flex flex-col xl:flex-row xl:items-center justify-between gap-space-lg group"
-           data-href="/pawnotes/${encodeURIComponent(b.id)}">
-        <div class="flex items-start sm:items-center gap-space-md flex-wrap sm:flex-nowrap">
-          <div class="w-12 h-12 rounded-full ${iconCls} flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-            <span class="material-symbols-outlined text-[24px]">${iconName}</span>
-          </div>
-          <div class="flex flex-col">
-            <div class="flex items-center gap-space-xs flex-wrap">
-              <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">${esc(title)}</span>
-              ${prio}
-              ${statePill(b)}
-            </div>
-            <div class="flex items-center gap-space-sm mt-1 text-on-surface-variant font-label-md text-label-md flex-wrap">
-              ${metaHtml}
-            </div>
-          </div>
-        </div>
-        <div class="flex items-center justify-between xl:justify-end gap-space-lg pt-space-sm xl:pt-0">
-          <div class="flex flex-col text-left xl:text-right">
-            <span class="font-headline-sm text-headline-sm text-on-surface font-bold">${esc(b.author || t('lib.unranked'))}</span>
-            <span class="font-label-sm text-label-sm text-on-surface-variant">${esc(sub)}</span>
-          </div>
-          <div class="flex items-center gap-space-xs shrink-0 flex-wrap sm:flex-nowrap">
-            <a class="px-space-md py-2 rounded-full bg-white/90 border border-pink-200/80 hover:bg-pink-50/50 text-on-surface font-label-md text-label-md transition-all flex items-center gap-1 shadow-sm"
-               href="/pawnotes/${encodeURIComponent(b.id)}">
-              <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">download</span>
-              <span class="hidden sm:inline">${esc(t('lib.read'))}</span>
-            </a>
-            <a class="px-space-md py-2 rounded-full bg-[#000000] text-white hover:bg-[#1f2937] font-label-md text-label-md transition-all flex items-center gap-1 shadow-sm"
-               href="/pawnotes/${encodeURIComponent(b.id)}">
-              <span>${esc(t('lib.read'))}</span>
-              <span class="material-symbols-outlined text-[14px]">north_east</span>
-            </a>
-          </div>
-        </div>
-      </div>`;
+        <button type="button" data-cat="${d.key}" class="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[13px] transition-colors whitespace-nowrap ${
+          active
+            ? 'bg-obsidian text-white shadow-sm'
+            : 'bg-white/80 hover:bg-white text-on-surface-variant hover:text-on-surface'
+        }">
+          <span>${esc(d.label)}</span>
+          <span class="text-[11px] tabular-nums px-1.5 py-0.5 rounded-full ${
+            active ? 'bg-white/20 text-white' : 'bg-black/[0.05] text-ink-muted'
+          }">${d.count}</span>
+        </button>
+      `;
     }).join('');
 
-    libList.querySelectorAll('.order-card[data-href]').forEach(card => {
-      card.addEventListener('click', ev => {
-        if (ev.target.closest('a')) return;
-        location.href = card.dataset.href;
+    categoryTabsEl.querySelectorAll('button[data-cat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.category = btn.dataset.cat;
+        state.page = 1;
+        state.openDropdown = null;
+        renderAll();
+      });
+    });
+  }
+
+  function renderFilterControls() {
+    const checkIcon = onlyWithNotesVisual.querySelector('span');
+    if (state.onlyWithNotes) {
+      onlyWithNotesVisual.classList.remove('border-black/20', 'bg-transparent');
+      onlyWithNotesVisual.classList.add('border-obsidian', 'bg-obsidian');
+      checkIcon.classList.remove('hidden');
+    } else {
+      onlyWithNotesVisual.classList.add('border-black/20', 'bg-transparent');
+      onlyWithNotesVisual.classList.remove('border-obsidian', 'bg-obsidian');
+      checkIcon.classList.add('hidden');
+    }
+
+    if (state.selectedLangs.length === 0) {
+      langFilterLabel.textContent = t('library.langAll');
+    } else if (state.selectedLangs.length === 1) {
+      langFilterLabel.textContent = t('library.langOne', { lang: LANG_LABEL_MAP[state.selectedLangs[0]] });
+    } else {
+      langFilterLabel.textContent = t('library.langMany', { n: state.selectedLangs.length });
+    }
+
+    langFilterOptions.innerHTML = LANG_OPTIONS.map(opt => {
+      const checked = state.selectedLangs.includes(opt.code);
+      return `
+        <label class="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-[#f8fafc] cursor-pointer text-[13px] text-on-surface">
+          <div class="flex items-center gap-2.5">
+            <span class="w-4 h-4 rounded-full flex items-center justify-center border transition-colors ${
+              checked ? 'bg-obsidian border-obsidian text-white' : 'border-black/20 bg-white'
+            }">
+              ${checked ? '<span class="material-symbols-outlined text-[11px]">check</span>' : ''}
+            </span>
+            <span>${esc(opt.label)}</span>
+          </div>
+          <input type="checkbox" class="sr-only" data-lang-opt="${opt.code}" ${checked ? 'checked' : ''}>
+        </label>
+      `;
+    }).join('');
+
+    langFilterOptions.querySelectorAll('input[data-lang-opt]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const code = inp.dataset.langOpt;
+        if (inp.checked) {
+          if (!state.selectedLangs.includes(code)) state.selectedLangs.push(code);
+        } else {
+          state.selectedLangs = state.selectedLangs.filter(c => c !== code);
+        }
+        state.page = 1;
+        renderAll();
       });
     });
 
-    if (paginationCountText) {
-      paginationCountText.innerHTML =
-        `Showing <strong>${list.length}</strong> of <strong>${books.length}</strong> books`;
+    if (state.viewMode === 'grid') {
+      viewGridBtn.className = 'inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] bg-white text-on-surface shadow-sm transition-colors whitespace-nowrap';
+      viewListBtn.className = 'inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] text-on-surface-variant hover:text-on-surface transition-colors whitespace-nowrap';
+    } else {
+      viewListBtn.className = 'inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] bg-white text-on-surface shadow-sm transition-colors whitespace-nowrap';
+      viewGridBtn.className = 'inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] text-on-surface-variant hover:text-on-surface transition-colors whitespace-nowrap';
     }
   }
 
-  /* ---------------------------------------------------------- 初始化 */
-
-  /** 两个搜索框共用同一个关键词。 */
-  function onSearch(val) {
-    filter.keyword = val.trim();
-    if (searchInput.value !== val) searchInput.value = val;
-    if (toolbarSearch.value !== val) toolbarSearch.value = val;
-    render();
+  function renderNotesBadges(notes, reference) {
+    if (!notes || notes.length === 0) {
+      return `<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-black/[0.04] text-ink-muted text-[11px]">${esc(t('library.noNotes'))}</span>`;
+    }
+    return notes.map(code => `
+      <a href="/pawnotes/${encodeURIComponent(reference)}?lang=${encodeURIComponent(code)}" class="inline-flex items-center px-2 py-0.5 rounded-full bg-white/80 border border-black/[0.06] text-on-surface text-[11px] hover:bg-white transition-colors">${LANG_LABEL_MAP[code] || code}</a>
+    `).join('');
   }
 
-  searchInput.addEventListener('input', () => onSearch(searchInput.value));
-  toolbarSearch.addEventListener('input', () => onSearch(toolbarSearch.value));
+  function renderVisibilityBadge(book) {
+    if (!book.isMine) {
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/[0.05] text-on-surface-variant text-[11px]"><span class="material-symbols-outlined text-[12px]">public</span>${esc(t('library.publicTag'))}</span>`;
+    }
+    return `
+      <button type="button" data-action="toggle-visibility" data-id="${book.id}" class="inline-flex items-center p-0.5 rounded-full bg-black/[0.045] backdrop-blur-md border border-black/[0.05] text-[10.5px] transition-colors whitespace-nowrap" title="${esc(book.isVisiblePublic ? t('library.switchToPrivate') : t('library.switchToPublic'))}">
+        <span class="material-symbols-outlined text-[11.5px] pl-1.5 pr-1 text-on-surface-variant">${book.isVisiblePublic ? 'lock_open' : 'lock'}</span>
+        <span class="px-2 py-0.5 rounded-full transition-all ${!book.isVisiblePublic ? 'bg-white/65 backdrop-blur-md border border-white/80 text-on-surface shadow-[0_1px_4px_rgba(22,28,39,0.07)]' : 'border border-transparent text-ink-muted'}">${esc(t('library.privateTag'))}</span>
+        <span class="px-2 py-0.5 rounded-full transition-all ${book.isVisiblePublic ? 'bg-white/65 backdrop-blur-md border border-white/80 text-on-surface shadow-[0_1px_4px_rgba(22,28,39,0.07)]' : 'border border-transparent text-ink-muted'}">${esc(t('library.publicTag'))}</span>
+      </button>
+    `;
+  }
 
-  const lang = T.getLang();
-  api(`/api/books?lang=${encodeURIComponent(lang)}`)
-    .then(data => {
-      books = data.books || [];
-      renderFilters();
-      render();
-    })
-    .catch(e => {
-      libList.innerHTML = `
-        <div class="p-space-lg rounded-lg bg-surface-container-lowest/80 border border-pink-100/80">
-          <div class="text-center py-space-xl font-body-md text-body-md text-on-surface-variant">${esc(e.message)}</div>
-        </div>`;
+  function renderBookActions(book, mode = 'grid') {
+    const hasNotes = book.notes.length > 0;
+    const isGenOpen = state.openDropdown === `gen:${book.id}`;
+
+    // 1. 查看笔记按钮
+    const enterNoteBtn = `
+      <button type="button" data-action="enter-note" data-id="${book.id}" data-href="/pawnotes/${encodeURIComponent(book.reference)}" ${!hasNotes ? 'disabled' : ''} class="${mode === 'grid' ? 'flex-1 justify-center' : ''} inline-flex items-center gap-1 h-8 px-3 rounded-full text-[12px] transition-colors whitespace-nowrap ${
+        hasNotes
+          ? 'bg-obsidian hover:bg-[#1e293b] text-white'
+          : 'bg-[#f1f5f9] text-ink-muted cursor-not-allowed'
+      }" title="${esc(hasNotes ? t('library.viewNote') : t('library.noNoteYet'))}">
+        <span class="material-symbols-outlined text-[14px]">menu_book</span>
+        <span>${esc(t('library.viewNote'))}</span>
+      </button>
+    `;
+
+    // 2. 生成笔记下拉框
+    const genDropdownHtml = isGenOpen ? `
+      <div class="absolute ${mode === 'grid' ? 'right-0' : 'left-0'} top-full mt-2 w-56 rounded-2xl bg-white/95 backdrop-blur-xl shadow-[0_16px_40px_rgba(22,28,39,0.16)] border border-black/[0.06] p-2 z-30">
+        <div class="px-2.5 py-1.5 text-[11px] text-ink-muted">${esc(t('library.genPickLang'))}</div>
+        <div class="h-px bg-black/[0.05] my-1"></div>
+        <div class="flex flex-col gap-0.5 max-h-56 overflow-y-auto">
+          ${LANG_OPTIONS.map(opt => {
+            const exists = book.notes.includes(opt.code);
+            const isGeneratingThis = book.generatingLang === opt.code;
+            return `
+              <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[#f8fafc] text-[12.5px]">
+                <span class="text-on-surface">${opt.label}</span>
+                ${exists
+                  ? `<button type="button" disabled class="px-2.5 py-1 rounded-full bg-black/[0.04] text-ink-muted/70 text-[11px] cursor-not-allowed">${esc(t('library.generated'))}</button>`
+                  : `<button type="button" data-action="generate-lang" data-id="${book.id}" data-lang="${opt.code}" ${book.generatingLang ? 'disabled' : ''} class="px-2.5 py-1 rounded-full bg-obsidian hover:bg-[#1e293b] text-white text-[11px] transition-colors">${isGeneratingThis ? esc(t('library.generating')) : esc(t('library.generate'))}</button>`
+                }
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const genDropdownBtn = `
+      <div class="relative ${mode === 'grid' ? 'flex-1' : ''}" data-dropdown-wrap>
+        <button type="button" data-action="toggle-gen-dropdown" data-id="${book.id}" class="${mode === 'grid' ? 'w-full justify-center' : ''} inline-flex items-center gap-1 h-8 px-3 rounded-full bg-white/90 hover:bg-white border border-black/[0.06] text-on-surface text-[12px] transition-colors whitespace-nowrap">
+          <span>${book.generatingLang ? esc(t('library.generating')) : esc(t('library.generateNote'))}</span>
+          <span class="material-symbols-outlined text-[14px] text-on-surface-variant">expand_more</span>
+        </button>
+        ${genDropdownHtml}
+      </div>
+    `;
+
+    const favBtn = (sizeClass = 'w-6 h-6', iconSize = 'text-[14px]') => `
+      <button type="button" data-action="toggle-fav" data-id="${book.id}" class="${sizeClass} rounded-full hover:bg-black/[0.05] inline-flex items-center justify-center transition-colors shrink-0" title="${esc(book.isFavorite ? t('library.unfavorite') : t('library.favorite'))}">
+        <span class="material-symbols-outlined ${iconSize} ${book.isFavorite ? 'text-[#e11d48]' : 'text-ink-muted hover:text-on-surface'}" ${book.isFavorite ? 'style="font-variation-settings: \'FILL\' 1;"' : ''}>favorite</span>
+      </button>
+    `;
+
+    if (mode === 'grid') {
+      const deleteBookLink = book.isMine ? `
+        <button type="button" data-action="delete-book" data-id="${book.id}" class="inline-flex items-center justify-center text-ink-muted hover:text-[#be123c] transition-colors shrink-0" title="${esc(t('library.deleteBook'))}">
+          <span class="material-symbols-outlined text-[13px]">delete_outline</span>
+        </button>
+      ` : '';
+
+      return `
+        <div class="flex flex-col gap-2.5">
+          <div class="flex items-center gap-2">
+            ${enterNoteBtn}
+            ${genDropdownBtn}
+          </div>
+          <div class="pt-2.5 border-t border-black/[0.06] flex items-center justify-between gap-2">
+            <div class="inline-flex items-center gap-1 text-[11.5px] text-ink-muted truncate">
+              <span class="material-symbols-outlined text-[13px] text-on-surface-variant/70">person</span>
+              <span class="truncate">${esc(book.owner)}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${favBtn('w-6 h-6', 'text-[14px]')}
+              ${deleteBookLink}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // List view inline actions
+    const deleteBookBtn = book.isMine ? `
+      <button type="button" data-action="delete-book" data-id="${book.id}" class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/80 hover:bg-[#fff1f2] border border-black/[0.05] text-on-surface-variant hover:text-[#be123c] transition-colors" title="${esc(t('library.deleteBook'))}">
+        <span class="material-symbols-outlined text-[14px]">delete_outline</span>
+      </button>
+    ` : '';
+
+    return `${enterNoteBtn}${genDropdownBtn}${favBtn('w-8 h-8 bg-white/80 hover:bg-white border border-black/[0.05]', 'text-[15px]')}${deleteBookBtn}`;
+  }
+
+  function renderBooks() {
+    const filtered = getFilteredBooks();
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (state.page > totalPages) state.page = totalPages;
+
+    const startIdx = (state.page - 1) * PAGE_SIZE;
+    const pageItems = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+    if (total === 0) {
+      booksContainer.className = 'min-h-[280px] flex items-center justify-center';
+      booksContainer.innerHTML = `
+        <div class="text-center py-12 px-6 rounded-2xl bg-white/75 backdrop-blur-xl max-w-md w-full shadow-[0_12px_36px_-12px_rgba(22,28,39,0.06)]">
+          <div class="w-12 h-12 rounded-2xl bg-rose-soft text-rose-accent flex items-center justify-center mx-auto mb-3">
+            <span class="material-symbols-outlined text-[24px]">menu_book</span>
+          </div>
+          <p class="text-[15px] text-on-surface font-medium">${esc(t('library.emptyTitle'))}</p>
+          <p class="text-[13px] text-on-surface-variant mt-1">${esc(t('library.emptyDesc'))}</p>
+        </div>
+      `;
+    } else if (state.viewMode === 'grid') {
+      booksContainer.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5';
+      booksContainer.innerHTML = pageItems.map(book => `
+        <article class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} h-[348px] rounded-2xl bg-gradient-to-b from-white/92 via-white/75 to-[#fdf2f8]/60 backdrop-blur-2xl border border-white/90 border-l-[3px] border-l-black/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_20px_rgba(22,28,39,0.025)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_12px_32px_rgba(22,28,39,0.055)] p-5 flex flex-col justify-between">
+          <!-- 顶部：EPUB/PDF + 语言 tag ｜ 权限 + 收藏 -->
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1">
+              <span class="px-2 py-0.5 rounded-md bg-black/[0.05] text-[10.5px] font-medium text-on-surface-variant tracking-wide">${esc(book.format)}</span>
+              <span class="px-2 py-0.5 rounded-md bg-black/[0.05] text-[10.5px] text-on-surface-variant">${esc(book.bookLang)}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              ${renderVisibilityBadge(book)}
+            </div>
+          </div>
+
+          <!-- 中部：书名、作者、页数与「笔记语言」标题+标签 -->
+          <div class="my-auto flex flex-col gap-2.5 py-2">
+            <div>
+              <h3 class="text-[16px] text-on-surface font-medium leading-snug line-clamp-2">${esc(book.title)}</h3>
+              <p class="text-[12.5px] text-ink-muted mt-1 truncate">${esc(book.author)}</p>
+            </div>
+            <div class="text-[11px] text-ink-muted tabular-nums">
+              ${book.pages ? `${book.pages} ${esc(t('library.pagesUnit'))} · ` : ''}${esc(book.updatedAt)}
+            </div>
+            <div class="flex flex-col gap-1.5 pt-1 border-t border-black/[0.05]">
+              <div class="text-[11.5px] font-medium text-on-surface">${esc(t('library.noteLanguages'))}</div>
+              <div class="flex flex-wrap items-center gap-1">
+                ${renderNotesBadges(book.notes, book.reference)}
+              </div>
+            </div>
+          </div>
+
+          <!-- 底部操作区：查看笔记 + 生成笔记 ▾ ｜ 所有者 + 收藏 + 删除书籍 -->
+          ${renderBookActions(book, 'grid')}
+        </article>
+      `).join('');
+    } else {
+      // 列表视图
+      booksContainer.className = 'flex flex-col gap-3.5';
+      booksContainer.innerHTML = pageItems.map(book => `
+        <article class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} bg-white/85 backdrop-blur-2xl rounded-2xl px-5 py-4 shadow-[0_4px_20px_rgba(22,28,39,0.025)] border border-white/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-white/95 hover:shadow-[0_10px_28px_rgba(22,28,39,0.05)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+            <div class="w-11 h-16 rounded-lg bg-gradient-to-b from-white/95 to-[#fdf2f8]/60 border border-black/[0.06] border-l-[3px] border-l-black/[0.1] flex flex-col items-center justify-center gap-0.5 shrink-0 shadow-sm">
+              <span class="text-[10px] font-medium text-on-surface">${esc(book.format)}</span>
+              <span class="text-[9.5px] text-ink-muted">${esc(book.bookLang)}</span>
+            </div>
+
+            <div class="min-w-0 flex-1 flex flex-col gap-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-[15px] text-on-surface font-medium truncate">${esc(book.title)}</h3>
+                ${renderVisibilityBadge(book)}
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-muted tabular-nums">
+                <span>${esc(book.author)}</span>
+                <span>·</span>
+                <span>${esc(t('library.ownerLabel'))}：${esc(book.owner)}</span>
+                ${book.pages ? `<span>·</span><span>${book.pages} ${esc(t('library.pagesUnit'))}</span>` : ''}
+                <span>·</span>
+                <span>${esc(book.updatedAt)}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span class="text-[11.5px] text-ink-muted mr-0.5">${esc(t('library.noteLanguages'))}:</span>
+                ${renderNotesBadges(book.notes, book.reference)}
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            ${renderBookActions(book, 'list')}
+          </div>
+        </article>
+      `).join('');
+    }
+
+    bindBookActions();
+    renderPagination(total, startIdx, pageItems.length, totalPages);
+  }
+
+  function renderPagination(total, startIdx, count, totalPages) {
+    if (total === 0) {
+      paginationCountText.innerHTML = t('library.countZero');
+    } else {
+      paginationCountText.innerHTML = t('library.countRange', { from: startIdx + 1, to: startIdx + count, total });
+    }
+
+    const prevDisabled = state.page <= 1;
+    const nextDisabled = state.page >= totalPages;
+
+    let pagesHtml = `
+      <button type="button" data-page="${state.page - 1}" ${prevDisabled ? 'disabled' : ''} class="w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+        prevDisabled ? 'bg-black/[0.04] text-outline/50 cursor-not-allowed' : 'bg-white hover:bg-[#f1f5f9] text-on-surface shadow-sm'
+      }">
+        <span class="material-symbols-outlined text-[18px]">chevron_left</span>
+      </button>
+    `;
+
+    for (let p = 1; p <= totalPages; p++) {
+      const active = p === state.page;
+      pagesHtml += `
+        <button type="button" data-page="${p}" class="w-8 h-8 rounded-full text-[12.5px] tabular-nums flex items-center justify-center transition-colors ${
+          active ? 'bg-obsidian text-white shadow-sm' : 'bg-white/80 hover:bg-white text-on-surface-variant'
+        }">${p}</button>
+      `;
+    }
+
+    pagesHtml += `
+      <button type="button" data-page="${state.page + 1}" ${nextDisabled ? 'disabled' : ''} class="w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+        nextDisabled ? 'bg-black/[0.04] text-outline/50 cursor-not-allowed' : 'bg-white hover:bg-[#f1f5f9] text-on-surface shadow-sm'
+      }">
+        <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+      </button>
+    `;
+
+    paginationControls.innerHTML = pagesHtml;
+    paginationControls.querySelectorAll('button[data-page]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        state.page = Number(btn.dataset.page);
+        state.openDropdown = null;
+        renderBooks();
+        window.scrollTo({ top: 220, behavior: 'smooth' });
+      });
     });
+  }
+
+  /* ---------------------------------------------------------- 真实数据与操作 */
+
+  /** 请求 JSON。 */
+  async function api(url, options) {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  /** POST JSON。 */
+  function postJson(url, body) {
+    return api(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  /** 从服务端重新加载书库。 */
+  async function reload() {
+    const data = await api('/api/library');
+    books = (data.books || []).map(adaptBook);
+    ownerId = data.owner_id || 0;
+    renderAll();
+  }
+
+  function openConfirmModal(actionType, book) {
+    pendingAction = { actionType, bookId: book.id };
+    const safeTitle = esc(book.title);
+
+    if (actionType === 'toggle-visibility') {
+      const targetPublic = !book.isVisiblePublic;
+      confirmStatusPill.innerHTML = targetPublic
+        ? `<span>${esc(t('library.privateTag'))}</span><span class="text-ink-muted/50">→</span><span class="text-on-surface font-semibold">${esc(t('library.publicTag'))}</span>`
+        : `<span>${esc(t('library.publicTag'))}</span><span class="text-ink-muted/50">→</span><span class="text-on-surface font-semibold">${esc(t('library.privateTag'))}</span>`;
+      confirmTitle.textContent = targetPublic ? t('library.confirmPublicTitle') : t('library.confirmPrivateTitle');
+      confirmMessage.innerHTML = targetPublic
+        ? t('library.confirmPublicMsg', { title: `<span class="font-medium text-on-surface">《${safeTitle}》</span>` })
+        : t('library.confirmPrivateMsg', { title: `<span class="font-medium text-on-surface">《${safeTitle}》</span>` });
+    } else if (actionType === 'delete-book') {
+      confirmStatusPill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-on-surface"></span><span>${esc(t('library.transferPill'))}</span>`;
+      confirmTitle.textContent = t('library.confirmDeleteTitle');
+      confirmMessage.innerHTML = t('library.confirmDeleteMsg', { title: `<span class="font-medium text-on-surface">《${safeTitle}》</span>` });
+    }
+
+    confirmOkBtn.className = 'h-9 rounded-full bg-obsidian hover:bg-obsidian/85 text-[13px] font-medium text-white transition-colors cursor-pointer';
+    confirmModal.classList.remove('hidden');
+  }
+
+  function closeConfirmModal() {
+    confirmModal.classList.add('hidden');
+    pendingAction = null;
+  }
+
+  confirmCancelBtn.addEventListener('click', closeConfirmModal);
+  confirmModal.addEventListener('click', (e) => {
+    if (e.target === confirmModal) closeConfirmModal();
+  });
+
+  confirmOkBtn.addEventListener('click', async () => {
+    if (!pendingAction) return;
+    const { actionType, bookId } = pendingAction;
+    const book = books.find(b => b.id === bookId);
+    closeConfirmModal();
+    if (!book) return;
+
+    try {
+      if (actionType === 'toggle-visibility') {
+        const next = book.isVisiblePublic ? 'private' : 'public';
+        await postJson(`/api/books/${bookId}/visibility`, { visibility: next });
+        showToast(next === 'public' ? t('library.toastPublic') : t('library.toastPrivate'));
+      } else if (actionType === 'delete-book') {
+        await postJson(`/api/books/${bookId}/delete`);
+        showToast(t('library.toastDeleted'), 'danger');
+      }
+      await reload();
+    } catch (err) {
+      showToast(err.message, 'danger');
+    }
+  });
+
+  function bindBookActions() {
+    booksContainer.querySelectorAll('button[data-action]').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.id;
+        const action = btn.dataset.action;
+        const book = books.find(b => b.id === id);
+        if (!book) return;
+
+        if (action === 'toggle-fav') {
+          try {
+            const data = await postJson(`/api/books/${id}/favorite`);
+            book.isFavorite = !!data.is_favorite;
+            showToast(book.isFavorite ? t('library.toastFavorited', { title: book.title }) : t('library.toastUnfavorited', { title: book.title }));
+            renderAll();
+          } catch (err) {
+            showToast(err.message, 'danger');
+          }
+        } else if (action === 'enter-note') {
+          if (btn.dataset.href) location.href = btn.dataset.href;
+        } else if (action === 'toggle-gen-dropdown') {
+          const key = `gen:${id}`;
+          state.openDropdown = state.openDropdown === key ? null : key;
+          renderBooks();
+        } else if (action === 'generate-lang') {
+          const langCode = btn.dataset.lang;
+          if (!langCode || book.notes.includes(langCode) || book.generatingLang) return;
+          book.generatingLang = langCode;
+          state.openDropdown = null;
+          renderBooks();
+          try {
+            await postJson(`/api/books/${id}/notes`, { language: langCode });
+            showToast(t('library.toastGenerateStarted', { lang: LANG_LABEL_MAP[langCode] || langCode }));
+          } catch (err) {
+            showToast(err.message, 'danger');
+          } finally {
+            book.generatingLang = null;
+            await reload();
+          }
+        } else if (action === 'toggle-visibility' || action === 'delete-book') {
+          state.openDropdown = null;
+          openConfirmModal(action, book);
+        }
+      });
+    });
+  }
+
+  // 事件绑定
+  onlyWithNotesCheckbox.addEventListener('change', () => {
+    state.onlyWithNotes = onlyWithNotesCheckbox.checked;
+    state.page = 1;
+    renderAll();
+  });
+
+  langFilterBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    langFilterDropdown.classList.toggle('hidden');
+  });
+
+  resetLangFilterBtn.addEventListener('click', () => {
+    state.selectedLangs = [];
+    state.page = 1;
+    renderAll();
+  });
+
+  viewGridBtn.addEventListener('click', () => {
+    state.viewMode = 'grid';
+    renderAll();
+  });
+
+  viewListBtn.addEventListener('click', () => {
+    state.viewMode = 'list';
+    renderAll();
+  });
+
+  searchInput.addEventListener('input', () => {
+    state.search = searchInput.value;
+    clearSearchBtn.classList.toggle('hidden', !state.search);
+    clearSearchBtn.classList.toggle('inline-flex', !!state.search);
+    state.page = 1;
+    renderBooks();
+  });
+
+  clearSearchBtn.addEventListener('click', () => {
+    searchInput.value = '';
+    state.search = '';
+    clearSearchBtn.classList.add('hidden');
+    clearSearchBtn.classList.remove('inline-flex');
+    state.page = 1;
+    renderBooks();
+  });
+
+  window.addEventListener('pawread:langchange', () => {
+    T.applyDom();
+    renderAll();
+  });
+
+  function renderAll() {
+    renderCategoryTabs();
+    renderFilterControls();
+    renderBooks();
+  }
+
+  T.applyDom();
+  reload().catch(e => {
+    booksContainer.className = 'min-h-[280px] flex items-center justify-center';
+    booksContainer.innerHTML = `
+      <div class="text-center py-12 px-6 rounded-2xl bg-white/75 backdrop-blur-xl max-w-md w-full">
+        <p class="text-[14px] text-on-surface-variant">${esc(e.message)}</p>
+      </div>`;
+  });
 })();

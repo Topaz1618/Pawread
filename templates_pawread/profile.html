@@ -1,0 +1,426 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="shell-type" content="web_dashboard">
+  <title>用户中心 — Pawread 笔记阅读器</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Syne:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "on-surface": "#161c27",
+            "on-surface-variant": "#444652",
+            "surface": "#f9f9ff",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f0f3ff",
+            "surface-container": "#e8eefe",
+            "surface-container-high": "#e2e8f8",
+            "outline": "#747684",
+            "rose-accent": "#9d174d",
+            "rose-soft": "#fdf2f8",
+            "ink-muted": "#646775",
+            "obsidian": "#000000"
+          },
+          fontFamily: {
+            "body-md": ["Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "headline-sm": ["Plus Jakarta Sans", "PingFang SC", "sans-serif"],
+            "headline-lg": ["Plus Jakarta Sans", "PingFang SC", "sans-serif"],
+            "label-sm": ["Manrope", "PingFang SC", "sans-serif"],
+            "label-md": ["Manrope", "PingFang SC", "sans-serif"],
+            "label-lg": ["Manrope", "PingFang SC", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    @layer base {
+      html, body { margin: 0; padding: 0; }
+      body { overscroll-behavior: none; }
+      main > :first-child { margin-top: 0 !important; }
+      main > :last-child { margin-bottom: 0 !important; }
+    }
+    ::-webkit-scrollbar { display: none; }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .pawrune-sanctuary-bg {
+      background: radial-gradient(130% 90% at 50% -10%, #fce7f3 0%, #f3e8ff 40%, #faf5ff 75%, #ffffff 100%) fixed;
+    }
+  </style>
+<style></style></head><body class="pawrune-sanctuary-bg min-h-[1024px] font-body-md text-on-surface antialiased selection:bg-[#fce7f3] selection:text-obsidian">
+
+  {% if not user %}
+  <div class="w-full max-w-[1040px] mx-auto px-5 lg:px-10 py-6 pb-16">
+    <section class="bg-white/85 backdrop-blur-2xl rounded-2xl p-8 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.16)] flex flex-col items-center text-center gap-4">
+      <div class="w-16 h-16 rounded-full bg-rose-soft flex items-center justify-center text-rose-accent">
+        <span class="material-symbols-outlined text-[28px]">lock</span>
+      </div>
+      <h1 class="text-[20px] font-medium text-on-surface" data-i18n="profile.loginTitle"></h1>
+      <p class="text-[13px] text-on-surface-variant max-w-md" data-i18n="profile.loginDesc"></p>
+      <a href="/login?next=/profile" class="px-6 py-2.5 rounded-full bg-[#161c27] hover:bg-[#2d3040] text-white text-[12.5px] font-medium transition-all" data-i18n="auth.login"></a>
+    </section>
+  </div>
+{% else %}
+<div id="profileBody" class="flex-1 flex w-full max-w-[1600px] mx-auto min-h-[1024px] lg:h-[1024px] lg:overflow-hidden">
+
+    <!-- 1. 左侧持久侧边栏（与阅读器保持一致） -->
+    
+
+    <!-- 2. 右侧主内容区 -->
+    <main class="flex-1 flex flex-col min-h-[1024px] lg:h-[1024px] lg:overflow-hidden bg-transparent min-w-0">
+
+      <!-- 透明顶栏 -->
+      <header class="h-16 shrink-0 bg-transparent px-4 lg:px-8 flex items-center justify-between gap-3 z-20">
+        <div class="flex items-center gap-2 min-w-0">
+          <a href="/pawnotes" class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/85 hover:bg-white backdrop-blur-md text-on-surface text-[12px] font-normal shadow-[0_2px_10px_rgba(22,28,39,0.05)] transition-all whitespace-nowrap">
+            <span class="material-symbols-outlined text-[15px] text-on-surface-variant">arrow_back</span>
+            <span data-i18n="profile.back">返回</span>
+          </a>
+          <div class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/75 backdrop-blur-md text-[12px] text-on-surface-variant shadow-[0_2px_10px_rgba(22,28,39,0.04)] whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#059669]"></span>
+            <span id="byokStatusText" data-i18n="profile.byokConnected">BYOK 密钥已连接</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="relative" id="headerLangDropdown">
+          <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/85 hover:bg-white text-on-surface text-[12px] font-normal shadow-[0_2px_10px_rgba(22,28,39,0.05)] whitespace-nowrap">
+            <span id="headerLangFlag" class="inline-flex items-center justify-center w-4 h-3 rounded-[2px] overflow-hidden ring-1 ring-black/10 shrink-0">
+              <svg viewBox="0 0 24 18" class="w-full h-full"><rect width="24" height="18" fill="#DE2910"></rect><circle cx="6" cy="5.5" r="2.2" fill="#FFDE00"></circle></svg>
+            </span>
+            
+            <span id="headerLangLabel" class="hidden sm:inline text-on-surface">中文</span>
+            <span class="material-symbols-outlined text-[15px] text-on-surface-variant">expand_more</span>
+          </button>
+          <div id="headerLangMenu" role="listbox" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
+            <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.headerLangTitle"></div>
+            <div id="headerLangOptions" class="flex flex-col gap-0.5"></div>
+          </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- 滚动内容区 -->
+      <div class="flex-1 overflow-y-auto">
+        <div class="w-full max-w-[1040px] mx-auto px-5 lg:px-10 py-6 pb-16 flex flex-col gap-7">
+
+          <!-- 1. 用户档案 Hero 卡（参考 user_profile.html 的 Sanctuary 布局） -->
+          <section class="relative bg-white/85 backdrop-blur-2xl rounded-2xl p-6 lg:p-8 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.16)] flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div class="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+              <!-- Avatar with soft halo -->
+              <div class="relative shrink-0">
+                <div class="w-20 h-20 rounded-full p-[2.5px] bg-gradient-to-tr from-[#fbcfe8] via-[#f3e8ff] to-white shadow-[0_8px_24px_rgba(244,114,182,0.22)]">
+                  <div id="profileAvatar" class="w-full h-full rounded-full bg-[#161c27] text-white flex items-center justify-center text-2xl font-medium">?</div>
+                </div>
+                <div class="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white shadow flex items-center justify-center text-rose-accent" title="已验证账户">
+                  <span class="material-symbols-outlined text-[15px]">verified</span>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-1.5">
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <h1 class="text-[22px] leading-tight font-medium text-on-surface tracking-tight" id="profileName"></h1>
+                  <span class="text-[12px] text-rose-accent inline-flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[14px]">auto_awesome</span>
+                    <span data-i18n="profile.roleReader">阅读者</span>
+                  </span>
+                </div>
+                <p id="profileEmail" class="text-[13px] text-on-surface-variant"></p>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[12px] text-on-surface-variant">
+                  <span class="inline-flex items-center gap-1.5 tabular-nums">
+                    <span class="material-symbols-outlined text-[14px] opacity-75">calendar_today</span>
+                    <span><span data-i18n="profile.joined">注册时间</span>：<span id="profileJoined"></span></span>
+                  </span>
+                  <span class="text-on-surface-variant/30">·</span>
+                  <span class="inline-flex items-center gap-1.5 tabular-nums">
+                    <span class="material-symbols-outlined text-[14px] opacity-75">schedule</span>
+                    <span><span data-i18n="profile.lastActive">最近活跃</span>：<span id="profileLastActive"></span></span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 w-full md:w-auto">
+              <a href="#api-config" class="flex-1 md:flex-initial px-5 py-2.5 rounded-full bg-[#161c27] hover:bg-[#2d3040] text-white text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 shadow-[0_6px_18px_rgba(22,28,39,0.16)] transition-all whitespace-nowrap">
+                <span class="material-symbols-outlined text-[16px]">key</span>
+                <span data-i18n="profile.manageKey">管理 API Key</span>
+              </a>
+              <button id="editProfileBtn" type="button" class="px-4 py-2.5 rounded-full bg-white hover:bg-rose-soft/60 text-on-surface text-[12.5px] font-normal border border-pink-100/80 shadow-sm transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+                <span class="material-symbols-outlined text-[16px] text-on-surface-variant">edit</span>
+                <span data-i18n="profile.editProfile">编辑资料</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 2. 核心用量与时间统计（4 列 Sanctuary 卡片） -->
+          <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <!-- 本月 Token 消耗 -->
+            <div class="bg-white/85 backdrop-blur-xl rounded-2xl p-5 shadow-[0_12px_32px_-10px_rgba(244,114,182,0.12)] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-[12px] text-on-surface-variant" data-i18n="profile.statMonthTokens">本月 Token 消耗</span>
+                <span class="w-8 h-8 rounded-full bg-rose-soft flex items-center justify-center text-rose-accent">
+                  <span class="material-symbols-outlined text-[17px]">token</span>
+                </span>
+              </div>
+              <div>
+                <div class="flex items-baseline gap-1.5">
+                  <span class="text-[28px] font-semibold tracking-tight text-on-surface tabular-nums leading-none" id="statMonthTokens">0</span>
+                </div>
+                <div class="w-full bg-pink-50 h-1.5 rounded-full mt-3 overflow-hidden">
+                  <div id="statMonthBar" class="h-full rounded-full bg-gradient-to-r from-[#f472b6] to-[#be185d]" style="width: 0%;"></div>
+                </div>
+              </div>
+              <span class="text-[11.5px] text-on-surface-variant tabular-nums" id="statMonthSplit"></span>
+            </div>
+
+            <!-- 累计使用时长 -->
+            <div class="bg-white/85 backdrop-blur-xl rounded-2xl p-5 shadow-[0_12px_32px_-10px_rgba(244,114,182,0.12)] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-[12px] text-on-surface-variant" data-i18n="profile.statDuration">累计阅读与生成时长</span>
+                <span class="w-8 h-8 rounded-full bg-[#f8fafc] flex items-center justify-center text-on-surface">
+                  <span class="material-symbols-outlined text-[17px]">hourglass_top</span>
+                </span>
+              </div>
+              <div>
+                <div class="flex items-baseline gap-1.5">
+                  <span class="text-[28px] font-semibold tracking-tight text-on-surface tabular-nums leading-none" id="statTotalHours">0</span>
+                  <span class="text-[13px] text-on-surface-variant" data-i18n="profile.hourUnit">小时</span>
+                </div>
+                <p class="text-[11.5px] text-on-surface-variant mt-2.5 tabular-nums" id="statWeekDuration"></p>
+              </div>
+              <span class="text-[11.5px] text-on-surface-variant tabular-nums" id="statAvgDuration"></span>
+            </div>
+
+            <!-- 已生成笔记 -->
+            <div class="bg-white/85 backdrop-blur-xl rounded-2xl p-5 shadow-[0_12px_32px_-10px_rgba(244,114,182,0.12)] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-[12px] text-on-surface-variant" data-i18n="profile.statNotes">已生成书籍笔记</span>
+                <span class="w-8 h-8 rounded-full bg-rose-soft flex items-center justify-center text-rose-accent">
+                  <span class="material-symbols-outlined text-[17px]">library_books</span>
+                </span>
+              </div>
+              <div>
+                <div class="flex items-baseline gap-1.5">
+                  <span class="text-[28px] font-semibold tracking-tight text-on-surface tabular-nums leading-none" id="statNoteCount">0</span>
+                  <span class="text-[13px] text-on-surface-variant" data-i18n="profile.bookUnit">本</span>
+                </div>
+                <p class="text-[11.5px] text-on-surface-variant mt-2.5 tabular-nums" id="statPublicNotes"></p>
+              </div>
+              <span class="text-[11.5px] text-on-surface-variant tabular-nums" id="statNoteLanguages"></span>
+            </div>
+
+            <!-- API Key 状态 -->
+            <div class="bg-white/85 backdrop-blur-xl rounded-2xl p-5 shadow-[0_12px_32px_-10px_rgba(244,114,182,0.12)] flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between">
+                <span class="text-[12px] text-on-surface-variant" data-i18n="profile.statMode">当前计费模式</span>
+                <span class="w-8 h-8 rounded-full bg-[#ecfdf5] flex items-center justify-center text-[#047857]">
+                  <span class="material-symbols-outlined text-[17px]">vpn_key</span>
+                </span>
+              </div>
+              <div>
+                <div class="flex items-baseline gap-1.5">
+                  <span id="billingModeTitle" class="text-[20px] font-semibold tracking-tight text-on-surface leading-tight"></span>
+                </div>
+                <p id="billingModeDesc" class="text-[11.5px] text-on-surface-variant mt-2.5"></p>
+              </div>
+              <span class="text-[11.5px] text-[#047857] inline-flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#059669]"></span>
+                <span id="billingStatusText"></span>
+              </span>
+            </div>
+          </section>
+
+          <!-- 3. 主配置双栏：左侧 API Key 设置，右侧 Token 使用与时间明细 -->
+          <section id="api-config" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- 左侧 (5列)：用户填入自己的 API Key -->
+            <div class="lg:col-span-5 bg-white/88 backdrop-blur-2xl rounded-2xl p-6 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.14)] flex flex-col gap-5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="w-9 h-9 rounded-full bg-rose-soft flex items-center justify-center text-rose-accent">
+                    <span class="material-symbols-outlined text-[18px]">key</span>
+                  </div>
+                  <div>
+                    <h2 class="text-[16px] font-medium text-on-surface" data-i18n="profile.keyTitle">自定义 API Key</h2>
+                    <p class="text-[12px] text-on-surface-variant" data-i18n="profile.keyDesc">密钥仅加密保存于你的个人工作区</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 服务商选择 -->
+              <div class="flex flex-col gap-2">
+                <label class="text-[12px] text-on-surface-variant" data-i18n="profile.provider">模型服务商</label>
+                <div class="grid grid-cols-2 gap-2" id="providerGrid">
+                  <button type="button" data-provider="openai" data-model="gpt-4o-mini" data-url="https://api.openai.com/v1" class="provider-btn px-3 py-2 rounded-xl bg-rose-soft/80 border border-pink-200/80 text-on-surface text-[12.5px] font-medium text-left transition-all">
+                    OpenAI
+                  </button>
+                  <button type="button" data-provider="deepseek" data-model="deepseek-chat" data-url="https://api.deepseek.com/v1" class="provider-btn px-3 py-2 rounded-xl bg-[#f8fafc] hover:bg-rose-soft/40 border border-transparent text-on-surface-variant text-[12.5px] font-normal text-left transition-all">
+                    DeepSeek
+                  </button>
+                  <button type="button" data-provider="anthropic" data-model="claude-3-5-sonnet" data-url="https://api.anthropic.com/v1" class="provider-btn px-3 py-2 rounded-xl bg-[#f8fafc] hover:bg-rose-soft/40 border border-transparent text-on-surface-variant text-[12.5px] font-normal text-left transition-all">
+                    Anthropic
+                  </button>
+                  <button type="button" data-provider="custom" data-i18n="profile.providerCustom" data-model="qwen-plus" data-url="https://your-proxy.example.com/v1" class="provider-btn px-3 py-2 rounded-xl bg-[#f8fafc] hover:bg-rose-soft/40 border border-transparent text-on-surface-variant text-[12.5px] font-normal text-left transition-all">
+                    兼容接口 (Base URL)
+                  </button>
+                </div>
+              </div>
+
+              <!-- API Key 输入框 -->
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between">
+                  <label for="apiKeyInput" class="text-[12px] text-on-surface-variant">API Key</label>
+                  <span class="text-[11px] font-mono text-on-surface-variant/75" id="apiKeyMasked"></span>
+                </div>
+                <div class="relative flex items-center">
+                  <input id="apiKeyInput" type="password" placeholder="输入 sk-... 或平台密钥" data-i18n-ph="profile.keyPlaceholder" class="w-full h-10 pl-3.5 pr-10 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12.5px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+                  <button id="toggleKeyVis" type="button" class="absolute right-2.5 w-7 h-7 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="显示/隐藏密钥">
+                    <span id="toggleKeyIcon" class="material-symbols-outlined text-[17px]">visibility</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Base URL + 测试并拉取模型按钮 -->
+              <div class="flex flex-col gap-1.5">
+                <label for="baseUrlInput" class="text-[12px] text-on-surface-variant" data-i18n="profile.baseUrlOptional">接口地址 (可选)</label>
+                <div class="flex items-center gap-2">
+                  <input id="baseUrlInput" type="text" class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+                  <button id="testKeyBtn" type="button" class="h-9 px-3.5 rounded-xl bg-white hover:bg-rose-soft/60 text-on-surface text-[12px] font-normal border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shrink-0">
+                    <span id="testKeyIcon" class="material-symbols-outlined text-[15px] text-rose-accent">sync</span>
+                    <span id="testKeyLabel" data-i18n="profile.testKey">测试并获取模型</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 模型选择与降级顺序（简洁无边框列表 + 加载骨架屏） -->
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] text-on-surface-variant" data-i18n="profile.modelsMultiSelect">可用模型（可多选，按顺序顺延）</span>
+                  <span id="modelFallbackHint" class="text-[11px] text-on-surface-variant tabular-nums"></span>
+                </div>
+
+                <!-- 加载骨架屏（点击「测试并获取模型」时显示） -->
+                <div id="modelLoadingSkeleton" class="hidden rounded-xl bg-[#f8fafc] p-3 flex flex-col gap-2.5">
+                  <div class="flex items-center gap-2 text-[11.5px] text-on-surface-variant pb-1">
+                    <span class="w-3.5 h-3.5 rounded-full border-2 border-rose-accent/30 border-t-rose-accent animate-spin shrink-0"></span>
+                    <span data-i18n="profile.testingModels">正在验证密钥并拉取可用模型列表…</span>
+                  </div>
+                  <div class="h-7 rounded-lg bg-white/90 animate-pulse flex items-center px-3 justify-between">
+                    <span class="w-28 h-2.5 rounded-full bg-black/[0.06]"></span>
+                    <span class="w-10 h-2 rounded-full bg-black/[0.05]"></span>
+                  </div>
+                  <div class="h-7 rounded-lg bg-white/90 animate-pulse flex items-center px-3 justify-between">
+                    <span class="w-24 h-2.5 rounded-full bg-black/[0.06]"></span>
+                    <span class="w-12 h-2 rounded-full bg-black/[0.05]"></span>
+                  </div>
+                  <div class="h-7 rounded-lg bg-white/90 animate-pulse flex items-center px-3 justify-between">
+                    <span class="w-32 h-2.5 rounded-full bg-black/[0.06]"></span>
+                    <span class="w-8 h-2 rounded-full bg-black/[0.05]"></span>
+                  </div>
+                </div>
+
+                <!-- 简洁模型列表 -->
+                <div id="modelList" class="rounded-xl bg-[#f8fafc] divide-y divide-black/[0.04] overflow-hidden">
+                  <!-- Populated & managed by JS -->
+                </div>
+
+                <!-- 添加自定义模型 -->
+                <div class="flex items-center gap-2 pt-0.5">
+                  <input id="customModelInput" type="text" placeholder="手动补充模型名，如 gpt-4.1" data-i18n-ph="profile.customModelPh" class="flex-1 h-8 px-3 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+                  <button id="addCustomModelBtn" type="button" data-i18n="profile.addModel" class="h-8 px-3 rounded-xl bg-white hover:bg-rose-soft/50 text-on-surface-variant hover:text-on-surface text-[12px] border border-black/[0.06] transition-all whitespace-nowrap cursor-pointer">
+                    + 添加
+                  </button>
+                </div>
+                <p class="text-[11px] text-on-surface-variant/80 leading-relaxed">
+                  <span data-i18n="profile.modelOrderNote">按勾选顺序依次调用；仅选 1 个模型时，额度用尽即停止。</span>
+                </p>
+              </div>
+
+              <!-- 操作反馈提示 -->
+              <div id="keyFeedback" class="hidden px-3.5 py-2 rounded-xl bg-[#ecfdf5] text-[#047857] text-[12px] flex items-center gap-2">
+                <span id="keyFeedbackIcon" class="material-symbols-outlined text-[15px]">check_circle</span>
+                <span id="keyFeedbackText"></span>
+              </div>
+
+              <!-- 按钮区 -->
+              <div class="flex items-center gap-2.5 pt-1">
+                <button id="saveKeyBtn" type="button" class="w-full h-10 rounded-full bg-[#161c27] hover:bg-[#2d3040] text-white text-[12.5px] font-medium transition-all shadow-[0_6px_16px_rgba(22,28,39,0.14)] cursor-pointer">
+                  <span data-i18n="profile.save">保存并启用配置</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 右侧 (7列)：Token 使用与时间明细 -->
+            <div class="lg:col-span-7 bg-white/88 backdrop-blur-2xl rounded-2xl p-6 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.14)] flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <div class="w-9 h-9 rounded-full bg-[#f8fafc] flex items-center justify-center text-on-surface">
+                    <span class="material-symbols-outlined text-[18px]">analytics</span>
+                  </div>
+                  <div>
+                    <h2 class="text-[16px] font-medium text-on-surface" data-i18n="profile.usageTitle">Token 使用与任务时间记录</h2>
+                    <p class="text-[12px] text-on-surface-variant" data-i18n="profile.usageDesc">每次书籍笔记生成的模型消耗与实际耗时</p>
+                  </div>
+                </div>
+
+                <!-- 周期切换 -->
+                <div class="inline-flex items-center gap-1 p-1 rounded-full bg-[#f8fafc] border border-pink-100/60 text-[11.5px]">
+                  <button type="button" data-range="all" class="range-btn px-3 py-1 rounded-full bg-[#161c27] text-white font-medium transition-all" data-i18n="profile.rangeAll">全部</button>
+                  <button type="button" data-range="week" class="range-btn px-3 py-1 rounded-full text-on-surface-variant hover:text-on-surface transition-all" data-i18n="profile.rangeWeek">近 7 天</button>
+                  <button type="button" data-range="month" class="range-btn px-3 py-1 rounded-full text-on-surface-variant hover:text-on-surface transition-all" data-i18n="profile.rangeMonth">本月</button>
+                </div>
+              </div>
+
+              <!-- 明细列表 -->
+              <div id="usageList" class="flex flex-col divide-y divide-pink-100/60">
+              </div>
+
+              <!-- 底部汇总 -->
+              <div class="pt-3 border-t border-pink-100/60 flex flex-wrap items-center justify-between gap-2 text-[12px] text-on-surface-variant tabular-nums">
+                <span id="usageFooterLeft"></span>
+                <span class="text-on-surface font-medium" id="usageFooterRight"></span>
+              </div>
+            </div>
+
+          </section>
+
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <div id="editProfileModal" class="hidden fixed inset-0 z-[90] bg-black/30 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl bg-white/95 backdrop-blur-xl shadow-[0_24px_60px_rgba(22,28,39,0.18)] border border-black/[0.06] p-5 flex flex-col gap-3">
+      <h3 class="text-[16px] font-medium text-on-surface" data-i18n="profile.editProfile"></h3>
+      <div class="flex flex-col gap-1.5">
+        <label for="usernameInput" class="text-[12px] text-on-surface-variant" data-i18n="profile.username"></label>
+        <input id="usernameInput" type="text" class="w-full h-10 px-3.5 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12.5px] text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="cancelEditProfileBtn" type="button" class="h-9 px-4 rounded-full bg-black/[0.04] hover:bg-black/[0.07] text-[13px] text-on-surface transition-colors" data-i18n="profile.cancel"></button>
+        <button id="saveUsernameBtn" type="button" class="h-9 px-4 rounded-full bg-obsidian hover:bg-obsidian/85 text-[13px] font-medium text-white transition-colors" data-i18n="profile.save"></button>
+      </div>
+    </div>
+  </div>
+{% end %}
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/i18n.js"></script>
+  <script src="/static/js/header.js"></script>
+  <script src="/static/js/profile.js"></script>
+</body></html>

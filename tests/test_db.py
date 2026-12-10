@@ -505,5 +505,83 @@ class DatabaseUrlTest(unittest.TestCase):
                              "mysql+asyncmy://root:pw@127.0.0.1/pawread?charset=utf8mb4")
 
 
+class LibraryOperationsTest(AsyncTestCase):
+    """书库页的数据库操作：收藏、可见性、软删除。"""
+
+    async def _make_book(self, owner_id: int = 7):
+        """建一本属于某个用户的书。
+
+        Args:
+            owner_id: 所有者 id。
+
+        Returns:
+            书籍记录字典。
+        """
+        return await db.upsert_book(
+            owner_id=owner_id,
+            title="Designing Data-Intensive Applications",
+            normalized_title="designing_data_intensive_applications",
+            author="Martin Kleppmann",
+            visibility="private",
+            uploader_id=owner_id,
+        )
+
+    async def test_toggle_favorite_roundtrip(self):
+        """收藏 → 取消，两种情况都只留一条记录。"""
+        book = await self._make_book()
+        self.assertEqual(await db.list_favorite_book_ids(7), [])
+
+        self.assertTrue(await db.toggle_book_favorite(7, book["id"]))
+        self.assertEqual(await db.list_favorite_book_ids(7), [book["id"]])
+
+        self.assertFalse(await db.toggle_book_favorite(7, book["id"]))
+        self.assertEqual(await db.list_favorite_book_ids(7), [])
+
+    async def test_toggle_favorite_is_per_user(self):
+        """收藏属于用户，不是全局的。"""
+        book = await self._make_book()
+        await db.toggle_book_favorite(7, book["id"])
+        self.assertEqual(await db.list_favorite_book_ids(8), [])
+
+    async def test_update_visibility_only_for_owner(self):
+        """只有所有者能改可见性。"""
+        book = await self._make_book(owner_id=7)
+
+        self.assertIsNone(
+            await db.update_book_visibility(book["id"], 8, "public"))
+
+        updated = await db.update_book_visibility(book["id"], 7, "public")
+        self.assertEqual(updated["visibility"], "public")
+
+    async def test_transfer_to_public_keeps_data(self):
+        """软删除只转交归属，不删书和版本。"""
+        book = await self._make_book(owner_id=7)
+        version = await db.upsert_book_version(
+            book_id=book["id"], owner_id=7, file_path="books/ddia.epub",
+            file_sha256="ddia", file_format="epub", language="en")
+
+        self.assertIsNone(
+            await db.transfer_book_to_public(book["id"], 8))
+
+        transferred = await db.transfer_book_to_public(book["id"], 7)
+        self.assertEqual(transferred["owner_id"], 0)
+        self.assertEqual(transferred["visibility"], "public")
+
+        # 书和版本都还在，只是归属变了。
+        self.assertIsNotNone(await db.fetch_book(book["id"]))
+        moved = await db.fetch_book_version(version["id"])
+        self.assertEqual(moved["owner_id"], 0)
+
+    async def test_transferred_book_is_no_longer_mine(self):
+        """转交之后它归属公共库，不再算「我的书」。"""
+        book = await self._make_book(owner_id=7)
+        await db.transfer_book_to_public(book["id"], 7)
+
+        accessible = await db.list_accessible_books(7)
+        entry = next(b for b in accessible if b["id"] == book["id"])
+        # 它对原主人依然可读（公共书），但归属已经不是他。
+        self.assertEqual(entry["owner_id"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

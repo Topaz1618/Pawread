@@ -195,7 +195,7 @@ class AuthFlowTest(AsyncHTTPTestCase):
     def test_login_button_visible_when_signed_out(self):
         """未登录时页面显示 Login 按钮。"""
         page = self.fetch("/library").body.decode("utf-8")
-        self.assertIn('data-i18n="auth.login"', page)
+        self.assertIn('data-i18n="t5.login"', page)
         self.assertNotIn('id="userMenuButton"', page)
 
     def test_logout_clears_session(self):
@@ -209,7 +209,7 @@ class AuthFlowTest(AsyncHTTPTestCase):
         cleared = self._cookies_from(out)
 
         page = self.fetch("/library", headers={"Cookie": cleared}).body.decode("utf-8")
-        self.assertIn('data-i18n="auth.login"', page)
+        self.assertIn('data-i18n="t5.login"', page)
 
     def test_logo_links_to_home_on_every_page(self):
         """三个页面的 logo 都指向首页。

@@ -44,9 +44,65 @@ CREATE TABLE IF NOT EXISTS `user` (
   `height` float DEFAULT NULL,
   `weight` float DEFAULT NULL,
   `gender` varchar(10) DEFAULT NULL,
+  -- 用户自带的模型配置（BYOK）。
+  -- `llm_api_key` 存的是 Fernet 密文，永远不存明文。
+  `llm_provider` varchar(64) NOT NULL DEFAULT '',
+  `llm_base_url` varchar(512) NOT NULL DEFAULT '',
+  `llm_api_key` varchar(1024) NOT NULL DEFAULT '',
+  `llm_models` text,
+  `llm_updated_time` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `email` (`email`),
   KEY `idx_login_service` (`login_service`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- user_usage
+-- ---------------------------------------------------------------------------
+-- 一行 = 一个用户的累计用量。
+--
+-- 为什么不每次对 usage_log 求和：明细会越来越长，资料页打开一次
+-- 就全表扫描一次。这里在记账时增量更新，读取是主键查询。
+--
+-- `cost_micro_cny` 单位是"微元人民币"（1 元 = 1,000,000），
+-- 用整数避免浮点累加误差。
+CREATE TABLE IF NOT EXISTS `user_usage` (
+  `user_id` int NOT NULL,
+  `prompt_tokens` bigint NOT NULL DEFAULT 0,
+  `completion_tokens` bigint NOT NULL DEFAULT 0,
+  `total_tokens` bigint NOT NULL DEFAULT 0,
+  `cost_micro_cny` bigint NOT NULL DEFAULT 0,
+  `task_count` int NOT NULL DEFAULT 0,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- usage_log
+-- ---------------------------------------------------------------------------
+-- 一行 = 一个任务的一次记账。
+--
+-- 按任务记而不是按每次模型调用记：一本书由几十上百次调用组成，
+-- 用户关心的是"这本书花了多少"。调用级细节在任务日志里。
+CREATE TABLE IF NOT EXISTS `usage_log` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int NOT NULL,
+  `task_id` varchar(64) NOT NULL DEFAULT '',
+  `book_id` int DEFAULT NULL,
+  -- 书名快照：书籍被删之后明细仍然可读。
+  `title` varchar(255) NOT NULL DEFAULT '',
+  `language` varchar(16) NOT NULL DEFAULT 'cn',
+  `models` varchar(512) NOT NULL DEFAULT '',
+  `prompt_tokens` int NOT NULL DEFAULT 0,
+  `completion_tokens` int NOT NULL DEFAULT 0,
+  `total_tokens` int NOT NULL DEFAULT 0,
+  `cost_micro_cny` bigint NOT NULL DEFAULT 0,
+  `duration_ms` bigint NOT NULL DEFAULT 0,
+  `used_own_key` tinyint(1) NOT NULL DEFAULT 0,
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_usage_user_time` (`user_id`, `created_time`),
+  KEY `idx_usage_task` (`task_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ---------------------------------------------------------------------------
@@ -178,4 +234,21 @@ CREATE TABLE IF NOT EXISTS `note` (
   KEY `idx_book_language` (`book_id`, `language`),
   KEY `idx_status` (`status`),
   KEY `idx_contributor` (`contributor_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- book_favorite
+-- ---------------------------------------------------------------------------
+-- 一行 = 某个用户收藏了某本书。
+--
+-- 唯一键 `user_book` 保证同一用户对同一本书只有一条收藏记录，
+-- 重复点收藏不会插出多行。
+CREATE TABLE IF NOT EXISTS `book_favorite` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int NOT NULL COMMENT '收藏者 id',
+  `book_id` int NOT NULL COMMENT '被收藏的书籍 id',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_favorite_user_book` (`user_id`, `book_id`),
+  KEY `idx_favorite_book` (`book_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

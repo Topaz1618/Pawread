@@ -22,7 +22,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List, Optional
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import LargeBinary, Text, func, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -37,9 +37,12 @@ from .orm import (
     PUBLIC_OWNER_ID,
     Base,
     Book,
+    BookFavorite,
     BookVersion,
     Note,
+    UsageLog,
     User,
+    UserUsage,
 )
 
 #: 项目根目录。
@@ -242,6 +245,11 @@ def _column_default_sql(column, dialect) -> Optional[str]:
     default = getattr(column, "default", None)
     if default is None:
         return None
+    # **MySQL 不允许 TEXT / BLOB / JSON 列带默认值**（错误 1101）：
+    # `BLOB, TEXT, GEOMETRY or JSON column 'x' can't have a default value`。
+    # 这类列直接省略 DEFAULT 子句，由 MySQL 用隐式默认值填充已有行。
+    if isinstance(column.type, (Text, LargeBinary)):
+        return None
     # `ColumnDefault` 把真正的值包在 `arg` 里。
     value = getattr(default, "arg", default)
     if callable(value):
@@ -328,7 +336,284 @@ async def upsert_google_user(email: str, username: str,
     return result
 
 
-# --------------------------------------------------------------------- book
+async def fetch_user_record(user_id: int) -> Optional[Dict[str, Any]]:
+    """按 id 取用户的完整记录（含模型配置字段）。
+
+    **与 `fetch_user_by_id` 分开**：那个只返回对外可展示的字典，
+    这个要带上 `llm_*` 字段给配置读写用。`to_dict()` 不含密钥，
+    所以这里单独取需要的列。
+
+    Args:
+        user_id: 用户 id。
+
+    Returns:
+        字段字典；查不到时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(User).where(User.id == user_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        return {
+            "id": record.id,
+            "username": record.username,
+            "email": record.email,
+            "profile_picture": record.profile_picture or "",
+            "created_time": str(record.created_time or ""),
+            "llm_provider": record.llm_provider or "",
+            "llm_base_url": record.llm_base_url or "",
+            "llm_api_key": record.llm_api_key or "",
+            "llm_models": record.llm_models or "",
+            "llm_updated_time": str(record.llm_updated_time or ""),
+        }
+
+
+async def save_user_llm_config(user_id: int, provider: str, base_url: str,
+                               api_key_cipher: str, models_json: str) -> bool:
+    """保存用户的模型配置。
+
+    Args:
+        user_id: 用户 id。
+        provider: 服务商标识。
+        base_url: 接口地址。
+        api_key_cipher: Key 的密文。
+        models_json: 模型顺序的 JSON 字符串。
+
+    Returns:
+        用户存在并写入成功返回 True。
+    """
+    from datetime import datetime
+
+    async with db_session() as session:
+        row = await session.execute(
+            select(User).where(User.id == user_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return False
+        record.llm_provider = provider
+        record.llm_base_url = base_url
+        record.llm_api_key = api_key_cipher
+        record.llm_models = models_json
+        record.llm_updated_time = datetime.now()
+    return True
+
+
+# ------------------------------------------------------------------ usage
+
+async def get_user_usage(user_id: int) -> Optional[Dict[str, Any]]:
+    """取用户的累计用量。
+
+    Args:
+        user_id: 用户 id。
+
+    Returns:
+        汇总字典；还没有用量记录时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserUsage).where(UserUsage.user_id == user_id).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def add_user_usage(user_id: int, prompt_tokens: int,
+                         completion_tokens: int, total_tokens: int,
+                         cost_micro_cny: int) -> None:
+    """累加一次任务的用量到汇总行。
+
+    **增量更新而不是重算**：明细表会越来越长，
+    每次都对它求和代价随数据量增长。这里只做一次主键读写。
+
+    Args:
+        user_id: 用户 id。
+        prompt_tokens: 本次输入 token。
+        completion_tokens: 本次输出 token。
+        total_tokens: 本次总 token。
+        cost_micro_cny: 本次成本（微元人民币）。
+
+    Returns:
+        无。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserUsage).where(UserUsage.user_id == user_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            record = UserUsage(user_id=user_id)
+            session.add(record)
+        record.prompt_tokens += max(0, prompt_tokens)
+        record.completion_tokens += max(0, completion_tokens)
+        record.total_tokens += max(0, total_tokens)
+        record.cost_micro_cny += max(0, cost_micro_cny)
+        record.task_count += 1
+
+
+async def add_usage_log(user_id: int, task_id: str, title: str,
+                        language: str, models: str, prompt_tokens: int,
+                        completion_tokens: int, total_tokens: int,
+                        cost_micro_cny: int, duration_ms: int = 0,
+                        book_id: Optional[int] = None,
+                        used_own_key: bool = False) -> None:
+    """写一条用量明细。
+
+    Args:
+        user_id: 用户 id。
+        task_id: 任务 id。
+        title: 书名快照。
+        language: 笔记语言。
+        models: 用到的模型，逗号分隔。
+        prompt_tokens: 输入 token。
+        completion_tokens: 输出 token。
+        total_tokens: 总 token。
+        cost_micro_cny: 成本（微元人民币）。
+        duration_ms: 任务耗时毫秒。
+        book_id: 书籍 id。
+        used_own_key: 是否用了用户自带的 Key。
+
+    Returns:
+        无。
+    """
+    async with db_session() as session:
+        session.add(UsageLog(
+            user_id=user_id,
+            task_id=task_id,
+            book_id=book_id,
+            title=title,
+            language=language,
+            models=models,
+            prompt_tokens=max(0, prompt_tokens),
+            completion_tokens=max(0, completion_tokens),
+            total_tokens=max(0, total_tokens),
+            cost_micro_cny=max(0, cost_micro_cny),
+            duration_ms=max(0, duration_ms),
+            used_own_key=used_own_key,
+        ))
+
+
+async def list_usage_logs(user_id: int, since: Optional[Any] = None,
+                          limit: int = 50) -> List[Dict[str, Any]]:
+    """列出用户的用量明细，最新的在前。
+
+    Args:
+        user_id: 用户 id。
+        since: 只取这个时间之后的记录。`None` 表示不限。
+        limit: 最多返回条数。
+
+    Returns:
+        明细字典列表。
+    """
+    async with db_session() as session:
+        conditions = [UsageLog.user_id == user_id]
+        if since is not None:
+            conditions.append(UsageLog.created_time >= since)
+        row = await session.execute(
+            select(UsageLog)
+            .where(*conditions)
+            .order_by(UsageLog.id.desc())
+            .limit(limit))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def update_username(user_id: int, username: str) -> bool:
+    """更新用户名。
+
+    Args:
+        user_id: 用户 id。
+        username: 新用户名（调用方已去空格并校验非空）。
+
+    Returns:
+        用户存在并写入成功返回 True。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(User).where(User.id == user_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return False
+        record.username = username
+    return True
+
+
+async def get_profile_stats(user_id: int) -> Dict[str, Any]:
+    """取资料页原型统计卡需要的聚合数据。
+
+    Args:
+        user_id: 用户 id。
+
+    Returns:
+        本月/本周/累计用量、耗时、笔记语言与公开笔记数、最近活跃时间。
+    """
+    from datetime import datetime, timedelta
+
+    now = datetime.now()
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    week_start = now - timedelta(days=7)
+    async with db_session() as session:
+        month_row = (await session.execute(
+            select(func.coalesce(func.sum(UsageLog.prompt_tokens), 0),
+                   func.coalesce(func.sum(UsageLog.completion_tokens), 0),
+                   func.coalesce(func.sum(UsageLog.total_tokens), 0))
+            .where(UsageLog.user_id == user_id,
+                   UsageLog.created_time >= month_start))).first()
+        week_row = (await session.execute(
+            select(func.coalesce(func.sum(UsageLog.duration_ms), 0))
+            .where(UsageLog.user_id == user_id,
+                   UsageLog.created_time >= week_start))).first()
+        total_row = (await session.execute(
+            select(func.coalesce(func.sum(UsageLog.duration_ms), 0),
+                   func.coalesce(func.count(UsageLog.id), 0),
+                   func.max(UsageLog.created_time))
+            .where(UsageLog.user_id == user_id))).first()
+        note_row = (await session.execute(
+            select(func.count(func.distinct(Note.book_id)))
+            .where(Note.contributor_id == user_id,
+                   Note.status == "complete"))).first()
+        public_row = (await session.execute(
+            select(func.count(func.distinct(Note.book_id)))
+            .join(Book, Book.id == Note.book_id)
+            .where(Note.contributor_id == user_id,
+                   Note.status == "complete",
+                   or_(Book.owner_id == PUBLIC_OWNER_ID,
+                       Book.visibility == "public")))).first()
+        lang_rows = (await session.execute(
+            select(func.distinct(Note.language))
+            .where(Note.contributor_id == user_id,
+                   Note.status == "complete")
+            .order_by(Note.language))).scalars().all()
+    total_ms = int(total_row[0] or 0) if total_row else 0
+    log_count = int(total_row[1] or 0) if total_row else 0
+    return {
+        "month_prompt_tokens": int(month_row[0] or 0) if month_row else 0,
+        "month_completion_tokens": int(month_row[1] or 0) if month_row else 0,
+        "month_total_tokens": int(month_row[2] or 0) if month_row else 0,
+        "week_duration_ms": int(week_row[0] or 0) if week_row else 0,
+        "total_duration_ms": total_ms,
+        "avg_duration_ms": (total_ms // log_count) if log_count else 0,
+        "last_active": str(total_row[2] or "") if total_row and total_row[2] else "",
+        "note_book_count": int(note_row[0] or 0) if note_row else 0,
+        "public_note_count": int(public_row[0] or 0) if public_row else 0,
+        "note_languages": [str(x) for x in lang_rows if x],
+    }
+
+
+async def count_notes_by_contributor(user_id: int) -> int:
+    """统计某个用户完成的笔记数。
+
+    Args:
+        user_id: 用户 id。
+
+    Returns:
+        已完成的笔记数量。
+    """
+    async with db_session() as session:
+        result = await session.execute(
+            select(func.count(Note.id)).where(
+                Note.contributor_id == user_id,
+                Note.status == "complete"))
+        total = result.scalar() or 0
+    return int(total)
 
 async def upsert_book(owner_id: int, title: str,
                        author: str = "",
@@ -839,3 +1124,186 @@ async def ping() -> bool:
         return True
     except SQLAlchemyError:
         return False
+
+
+# ------------------------------------------------------------- library 页面
+
+async def list_library_books(owner_id: int) -> List[Dict[str, Any]]:
+    """列出书库页要展示的书。
+
+    **范围与 `list_accessible_books` 一致**：公共库的书（`owner_id = 0`），
+    加上登录用户自己的书。未登录时只有公共库。
+
+    Args:
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        书籍记录字典列表，按 id 升序。
+    """
+    return await list_accessible_books(owner_id)
+
+
+async def list_versions_for_books(book_ids: List[int]
+                                  ) -> List[Dict[str, Any]]:
+    """批量列出多本书的版本。
+
+    书库页每张卡片要显示格式、页数与原书语言，逐个版本查会产生
+    N+1 次查询，所以一次查回。
+
+    Args:
+        book_ids: 书籍 id 列表。
+
+    Returns:
+        版本记录字典列表，按 id 升序。
+    """
+    if not book_ids:
+        return []
+    async with db_session() as session:
+        row = await session.execute(
+            select(BookVersion)
+            .where(BookVersion.book_id.in_(book_ids))
+            .order_by(BookVersion.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def list_notes_for_books(book_ids: List[int]
+                               ) -> List[Dict[str, Any]]:
+    """批量列出多本书的笔记。
+
+    书库页要按语言汇总每本书已有的笔记、并按语言筛选，
+    逐本查询同样是 N+1。
+
+    Args:
+        book_ids: 书籍 id 列表。
+
+    Returns:
+        笔记记录字典列表，按 id 升序。
+    """
+    if not book_ids:
+        return []
+    async with db_session() as session:
+        row = await session.execute(
+            select(Note)
+            .where(Note.book_id.in_(book_ids))
+            .order_by(Note.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def list_favorite_book_ids(user_id: int) -> List[int]:
+    """列出某个用户收藏的书籍 id。
+
+    Args:
+        user_id: 用户 id。
+
+    Returns:
+        书籍 id 列表。
+    """
+    if not user_id:
+        return []
+    async with db_session() as session:
+        row = await session.execute(
+            select(BookFavorite.book_id)
+            .where(BookFavorite.user_id == user_id)
+            .order_by(BookFavorite.id))
+        ids = row.scalars().all()
+    return [int(i) for i in ids]
+
+
+async def toggle_book_favorite(user_id: int, book_id: int) -> bool:
+    """切换收藏状态。
+
+    已收藏则取消，未收藏则加入。
+
+    Args:
+        user_id: 用户 id。
+        book_id: 书籍 id。
+
+    Returns:
+        操作之后是否处于收藏状态。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(BookFavorite).where(
+                BookFavorite.user_id == user_id,
+                BookFavorite.book_id == book_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is not None:
+            await session.delete(record)
+            favorited = False
+        else:
+            session.add(BookFavorite(user_id=user_id, book_id=book_id))
+            favorited = True
+        await session.commit()
+    return favorited
+
+
+async def update_book_visibility(book_id: int, owner_id: int,
+                                 visibility: str) -> Optional[Dict[str, Any]]:
+    """修改自己的书的可见性。
+
+    **只允许所有者操作**：`owner_id` 不匹配时返回 None，
+    不修改任何行。
+
+    Args:
+        book_id: 书籍 id。
+        owner_id: 当前用户 id。
+        visibility: `private` 或 `public`。
+
+    Returns:
+        修改后的书籍记录；无权修改或不存在时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Book).where(
+                Book.id == book_id,
+                Book.owner_id == owner_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        record.visibility = visibility
+        await session.commit()
+        await session.refresh(record)
+    return record.to_dict()
+
+
+async def transfer_book_to_public(book_id: int, owner_id: int
+                                  ) -> Optional[Dict[str, Any]]:
+    """把自己的书转交给公共库（软删除）。
+
+    **不删任何数据**：`book` 与它名下 `book_version` 的所有者
+    改为公共库（`owner_id = 0`），可见性改为 `public`。
+    文件、笔记 Markdown、任务记录全部保留。
+
+    转交之后它出现在「公共书籍」里，不再出现在原主人的
+    「我的书籍」里。
+
+    Args:
+        book_id: 书籍 id。
+        owner_id: 当前用户 id。必须是这本书的所有者。
+
+    Returns:
+        转交后的书籍记录；无权操作或不存在时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Book).where(
+                Book.id == book_id,
+                Book.owner_id == owner_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        record.owner_id = PUBLIC_OWNER_ID
+        record.visibility = "public"
+        versions = await session.execute(
+            select(BookVersion).where(BookVersion.book_id == book_id))
+        for version in versions.scalars().all():
+            if version.owner_id == owner_id:
+                version.owner_id = PUBLIC_OWNER_ID
+        await session.commit()
+        await session.refresh(record)
+    return record.to_dict()

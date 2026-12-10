@@ -491,6 +491,7 @@ async def _complete_async(client: LLMClient, prompt: str, task_id: str = "",
             raise
         finally:
             llm_tasks.unregister(task_id, call)
+
     # ★ 兼容层 —— 只有同步接口的老客户端走线程池。
     return await asyncio.to_thread(client.complete, prompt, **kwargs)
 

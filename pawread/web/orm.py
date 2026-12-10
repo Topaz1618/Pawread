@@ -105,8 +105,31 @@ class User(Base):
     weight: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     gender: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
 
+    # ---- 用户自带的模型配置（BYOK）----
+    #:
+    #: 服务商标识，例如 `openai` / `deepseek` / `custom`。
+    #: 只用于界面回显，真正调用只认 `llm_base_url`。
+    llm_provider: Mapped[str] = mapped_column(String(64), default="",
+                                              nullable=False)
+    #: OpenAI 兼容接口地址，例如 `https://api.openai.com/v1`。
+    llm_base_url: Mapped[str] = mapped_column(String(512), default="",
+                                              nullable=False)
+    #: API Key 的密文（`pawread/web/security.py` 的 Fernet 加密）。
+    #: **永远不存明文**，接口也永远不回传明文。
+    llm_api_key: Mapped[str] = mapped_column(String(1024), default="",
+                                             nullable=False)
+    #: 用户选定的模型名，JSON 数组，按调用顺序排列。
+    #: 前面的模型失败时才用后面的。
+    llm_models: Mapped[str] = mapped_column(Text, default="",
+                                            nullable=False)
+    #: 模型配置最后一次修改时间。
+    llm_updated_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
+
     def to_dict(self) -> Dict[str, Any]:
         """转为字典。
+
+        **不含密钥字段**：`llm_api_key` 是密文，任何调用方都不需要它，
+        带进字典只会增加泄露面。
 
         Returns:
             含常用字段的字典。
@@ -118,6 +141,8 @@ class User(Base):
             "profile_picture": self.profile_picture or "",
             "is_deleted": self.is_deleted,
             "login_service": self.login_service,
+            "created_time": str(self.created_time or ""),
+            "has_custom_llm": bool(self.llm_base_url and self.llm_api_key),
         }
 
 
@@ -354,4 +379,156 @@ class Note(Base):
             "created_time": str(self.created_time or ""),
             "completed_time": str(self.completed_time or ""),
             "updated_time": str(self.updated_time or ""),
+        }
+
+
+class UserUsage(Base):
+    """用户累计用量。
+
+    一行一个用户，保存「注册以来一共用了多少」。
+    资料页顶部的统计卡和免费额度的展示都读它。
+
+    **为什么要有单独的汇总表**：明细表 `usage_log` 会越来越长，
+    每次打开资料页都对它做全表求和既慢又没必要。
+    汇总行在每次记账时增量更新，读取是一次主键查询。
+    """
+
+    __tablename__ = "user_usage"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                         autoincrement=False)
+    #: 累计输入 token。
+    prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 累计输出 token。
+    completion_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 累计总 token。
+    total_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 累计成本，单位「微元人民币」（1 元 = 1,000,000）。
+    #: 用整数存，避免浮点累加误差。
+    cost_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 累计任务数。
+    task_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典，成本附带换算好的元数。
+        """
+        return {
+            "user_id": self.user_id,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "cost_micro_cny": self.cost_micro_cny,
+            "cost_cny": round(self.cost_micro_cny / 1_000_000, 4),
+            "task_count": self.task_count,
+            "updated_time": str(self.updated_time or ""),
+        }
+
+
+class UsageLog(Base):
+    """用量明细。一行 = 一个任务的一次记账。
+
+    资料页的「Token 使用与任务时间记录」列表读它，成本核算也读它。
+
+    **为什么按任务记而不是按每次模型调用记**：一次调用只有几十个
+    token 的粒度对用户没有意义，一本书的笔记由几十上百次调用组成，
+    用户关心的是「这本书花了多少」。调用级的细节在任务日志里。
+    """
+
+    __tablename__ = "usage_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                    autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    task_id: Mapped[str] = mapped_column(String(64), default="",
+                                         nullable=False)
+    book_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    #: 书名快照。书籍被删之后明细仍然可读。
+    title: Mapped[str] = mapped_column(String(255), default="",
+                                       nullable=False)
+    #: 笔记语言。
+    language: Mapped[str] = mapped_column(String(16), default="cn",
+                                          nullable=False)
+    #: 这次任务用到的模型，逗号分隔。
+    models: Mapped[str] = mapped_column(String(512), default="",
+                                        nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_micro_cny: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 任务耗时，毫秒。
+    duration_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 是否使用用户自带的 Key。免费额度的账只记在平台 Key 上。
+    used_own_key: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_usage_user_time", "user_id", "created_time"),
+        Index("idx_usage_task", "task_id"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "task_id": self.task_id,
+            "book_id": self.book_id,
+            "title": self.title,
+            "language": self.language,
+            "models": self.models,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "cost_micro_cny": self.cost_micro_cny,
+            "cost_cny": round(self.cost_micro_cny / 1_000_000, 4),
+            "duration_ms": self.duration_ms,
+            "used_own_key": bool(self.used_own_key),
+            "created_time": str(self.created_time or ""),
+        }
+
+
+class BookFavorite(Base):
+    """收藏表。
+
+    一行 = 某个用户收藏了某本书。
+    唯一键 `user_book` 保证同一用户对同一本书只有一条收藏记录。
+    """
+
+    __tablename__ = "book_favorite"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    #: 收藏者 id。
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 被收藏的书籍 id。
+    book_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_favorite_user_book", "user_id", "book_id", unique=True),
+        Index("idx_favorite_book", "book_id"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "book_id": self.book_id,
+            "created_time": str(self.created_time or ""),
         }

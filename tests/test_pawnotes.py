@@ -400,5 +400,89 @@ class AccessibleBooksQueryTest(AsyncTestCase):
         self.assertIsNone(found)
 
 
+class LibraryEntriesTest(AsyncTestCase):
+    """书库页的数据组装：笔记语言、收藏、分类归属。"""
+
+    async def _make_book_with_notes(self, owner_id: int = 0):
+        """建一本书，带两个版本的两种语言笔记（一个完成、一个未完成）。
+
+        Args:
+            owner_id: 所有者 id。
+
+        Returns:
+            `(book, version_en, version_zh, note_zh, note_en_partial)`。
+        """
+        book = await db.upsert_book(
+            owner_id=owner_id, title="Thinking, Fast and Slow",
+            normalized_title=pipeline.normalize_title("Thinking, Fast and Slow"),
+            author="Daniel Kahneman", visibility="public",
+            uploader_id=owner_id)
+        version_en = await db.upsert_book_version(
+            book_id=book["id"], owner_id=owner_id, file_path="/tmp/tfs.pdf",
+            file_sha256="tfs-en", file_format="pdf", language="en",
+            page_count=499)
+        version_zh = await db.upsert_book_version(
+            book_id=book["id"], owner_id=owner_id, file_path="/tmp/tfs-zh.epub",
+            file_sha256="tfs-zh", file_format="epub", language="zh",
+            page_count=480)
+        note_zh = await db.upsert_note(book_version_id=version_zh["id"],
+                                       book_id=book["id"], language="zh")
+        note_en = await db.upsert_note(book_version_id=version_en["id"],
+                                       book_id=book["id"], language="en")
+        return book, version_en, version_zh, note_zh, note_en
+
+    async def test_notes_list_only_counts_completed_notes(self):
+        """只有「已完成 + 有文件」的笔记算进笔记语言。"""
+        book, _, _, note_zh, note_en = await self._make_book_with_notes()
+        await db.update_note(note_zh["id"], status="complete",
+                             file_path="/tmp/zh.md")
+        await db.update_note(note_en["id"], status="partial")
+
+        data = await pipeline.list_library_entries(0)
+        entry = next(e for e in data["books"] if e["mysql_id"] == book["id"])
+        self.assertEqual(entry["notes"], ["zh"])
+        self.assertEqual(entry["source_languages"], ["en", "zh"])
+        self.assertEqual(entry["formats"], ["EPUB", "PDF"])
+        self.assertEqual(entry["pages"], 499)
+
+    async def test_favorite_and_counts(self):
+        """收藏之后进「我的收藏」，计数同步。"""
+        book, _, _, _, _ = await self._make_book_with_notes()
+        await db.toggle_book_favorite(42, book["id"])
+
+        data = await pipeline.list_library_entries(42)
+        entry = next(e for e in data["books"] if e["mysql_id"] == book["id"])
+        self.assertTrue(entry["is_favorite"])
+        self.assertEqual(data["counts"]["favorites"], 1)
+
+    async def test_soft_deleted_book_leaves_mine(self):
+        """转交公共库之后不再算「我的」，也不算「我的上传」。"""
+        book, _, _, _, _ = await self._make_book_with_notes(owner_id=42)
+        before = await pipeline.list_library_entries(42)
+        self.assertEqual(before["counts"]["mine"], 1)
+        self.assertEqual(before["counts"]["uploads"], 1)
+
+        await db.transfer_book_to_public(book["id"], 42)
+        after = await pipeline.list_library_entries(42)
+        self.assertEqual(after["counts"]["mine"], 0)
+        self.assertEqual(after["counts"]["uploads"], 0)
+        entry = next(e for e in after["books"] if e["mysql_id"] == book["id"])
+        self.assertTrue(entry["is_public"])
+
+    async def test_read_note_markdown_by_language(self):
+        """按语言读笔记；指定语言没有笔记时返回 None。"""
+        import tempfile
+        book, _, _, note_zh, _ = await self._make_book_with_notes()
+        with tempfile.NamedTemporaryFile("w", suffix=".md",
+                                         delete=False) as handle:
+            handle.write("# 中文笔记")
+            path = handle.name
+        await db.update_note(note_zh["id"], status="complete", file_path=path)
+
+        self.assertEqual(await pipeline.read_note_markdown(book["id"], "zh"),
+                         "# 中文笔记")
+        self.assertIsNone(await pipeline.read_note_markdown(book["id"], "en"))
+
+
 if __name__ == "__main__":
     unittest.main()

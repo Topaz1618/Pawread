@@ -20,3 +20,9 @@ PyMySQL>=1.0
 # Redis 4.2 起自带 redis.asyncio。aioredis 在 Python 3.11 上导入即报错
 # （与内置 TimeoutError 冲突），所以不用它。
 redis>=5.0
+
+# 加密
+#
+# 用户自带的 API Key 必须可逆加密后存库（调用模型时要原样发出去）。
+# Fernet 是 AES-CBC + HMAC 的标准组合，不需要自己拼加密原语。
+cryptography>=41.0

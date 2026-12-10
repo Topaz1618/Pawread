@@ -195,46 +195,61 @@
   font-size: 11px;
   font-weight: 700;
 }
+
+/* 顶栏：与首页 templates_pawread/home.html 保持一致 */
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
 </style>
 </head>
 <body class="pawrune-sanctuary-bg min-h-screen font-body-md text-body-md text-on-surface antialiased selection:bg-[#fce7f3] selection:text-[#000000]">
 
 {% block topbar %}
-<!-- 顶栏：与 templates/report.html 一致 -->
-<header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl ">
-  <div class="h-20 w-full px-6 lg:px-margin flex items-center justify-between gap-4">
-    <a class="flex items-center gap-3 shrink-0 group" href="/" aria-label="Pawread home" data-i18n-title="t5.ariaHome">
-      <div class="w-10 h-10 rounded-full bg-white flex items-center justify-center transition-transform group-hover:scale-105">
-        <span class="material-symbols-outlined text-[#000000] text-[22px]">pets</span>
+<!-- 顶栏：与首页 templates_pawread/home.html 保持一致 -->
+<header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl border-b border-pink-100/50">
+  <div class="h-20 max-w-[1440px] mx-auto px-6 lg:px-margin flex items-center justify-between gap-4">
+    <a class="flex items-center gap-2.5 shrink-0 group" href="/" aria-label="Pawread home" data-i18n-title="t5.ariaHome">
+      <div class="w-9 h-9 rounded-full bg-white border border-pink-100/80 shadow-[0_2px_10px_rgba(244,114,182,0.1)] flex items-center justify-center transition-transform group-hover:scale-105">
+        <span class="material-symbols-outlined text-[#000000] text-[20px]">pets</span>
       </div>
-      <div class="flex flex-col">
-        <span class="font-headline-sm text-headline-sm tracking-tight text-on-surface font-semibold">Pawread</span>
-        {# <span class="font-label-sm text-label-sm text-on-surface-variant tracking-wider uppercase">Get 10× More from Every Book</span> #}
-      </div>
+      <span class="font-headline-sm text-[17px] tracking-tight text-on-surface font-bold">Pawread</span>
     </a>
 
-    <nav class="hidden xl:flex items-center gap-1.5 bg-white/60 p-1.5 rounded-full backdrop-blur-md shadow-[0_2px_8px_rgba(167,139,250,0.04)] ml-auto">
+    <nav class="hidden md:flex items-center gap-8">
       {% for item in nav %}
       {% set active = item['key'] == page %}
-      <a class="font-label-md text-label-md px-3 py-1.5 transition-colors {% if active %}bg-[#000000] text-white rounded-full font-semibold px-3.5 py-1.5 shadow-sm{% else %}text-on-surface-variant hover:text-on-surface{% end %}"
-         href="{{ item['href'] }}" data-i18n="{{ item['i18n'] }}"></a>
+      <a class="relative py-2 font-label-md text-[14px] transition-colors {% if active %}text-[#000000] font-semibold{% else %}text-on-surface-variant hover:text-[#000000] font-medium{% end %}"
+         href="{{ item['href'] }}" data-i18n="{{ item['i18n'] }}">
+        {% if active %}<span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      </a>
       {% end %}
     </nav>
 
-    <div class="flex items-center gap-3 shrink-0">
-      <!-- 语言切换 -->
-      <div class="flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/80 backdrop-blur-md shadow-[0_2px_12px_rgba(244,114,182,0.15)]" id="langSwitch">
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="cn" type="button">中</button>
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="en" type="button">EN</button>
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="es" type="button">ES</button>
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="de" type="button">DE</button>
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="ja" type="button">日</button>
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="ko" type="button">한</button>
-        <button class="px-2 py-0.5 rounded-full font-label-sm text-label-sm text-on-surface-variant hover:text-on-surface transition-colors" data-lang="fr" type="button">FR</button>
+    <div class="flex items-center gap-2.5 shrink-0">
+      <!-- 顶部界面语言下拉框（带国旗） -->
+      <div class="relative" id="headerLangDropdown">
+        <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-2 h-10 px-3.5 rounded-full bg-white/85 hover:bg-white border border-pink-100/90 text-on-surface font-label-md text-[13px] font-medium shadow-[0_2px_10px_rgba(244,114,182,0.08)] transition-all cursor-pointer">
+          <span id="headerLangFlag" class="inline-flex items-center justify-center w-4 h-3 rounded-[2px] overflow-hidden ring-1 ring-black/10 shrink-0"><svg viewBox="0 0 24 18" class="w-full h-full"><rect width="24" height="18" fill="#FFFFFF"></rect><rect width="24" height="2" y="0" fill="#B22234"></rect><rect width="24" height="2" y="4" fill="#B22234"></rect><rect width="24" height="2" y="8" fill="#B22234"></rect><rect width="24" height="2" y="12" fill="#B22234"></rect><rect width="24" height="2" y="16" fill="#B22234"></rect><rect width="11" height="10" fill="#3C3B6E"></rect></svg></span>
+          <span id="headerLangLabel" class="hidden sm:inline">English</span>
+          <span id="headerLangChevron" class="material-symbols-outlined text-[16px] text-neutral-400 transition-transform duration-200">expand_more</span>
+        </button>
+
+        <div id="headerLangMenu" role="listbox" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
+          <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.headerLangTitle"></div>
+          <div id="headerLangOptions" class="flex flex-col gap-0.5"></div>
+        </div>
       </div>
 
       {# 账号区：未登录显示 Login 按钮，已登录显示头像下拉。
-         样式沿用 Pawrune 的 _header_foxgody.html。 #}
+         样式沿用首页 templates_pawread/home.html。 #}
       {% if user %}
         <div class="relative" id="userMenuWrap">
           <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
@@ -263,8 +278,8 @@
           </div>
         </div>
       {% else %}
-        <a class="inline-flex items-center justify-center px-6 py-2.5 rounded-full font-label-lg text-label-lg transition-all bg-white/80 text-on-surface hover:bg-white shadow-[0_8px_22px_-8px_rgba(0,0,0,0.18)] hover:shadow-[0_10px_24px_-8px_rgba(0,0,0,0.24)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
-           href="/login?next={{ request.uri }}" data-i18n="auth.login"></a>
+        <a class="inline-flex items-center justify-center h-10 px-5 rounded-full font-label-md text-[13.5px] font-semibold transition-all bg-white/90 text-on-surface hover:bg-white border border-pink-100/90 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.14)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
+           href="/login?next={{ request.uri }}" data-i18n="t5.login"></a>
       {% end %}
     </div>
   </div>
@@ -277,6 +292,7 @@
 
 <script src="/static/js/common.js"></script>
 <script src="/static/js/i18n.js"></script>
+<script src="/static/js/header.js"></script>
 {% block scripts %}{% end %}
 </body>
 </html>

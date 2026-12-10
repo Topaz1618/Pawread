@@ -41,8 +41,12 @@ import tornado.web
 import tornado.websocket
 
 from . import auth, db, pipeline, task_state
+from . import user_llm
 from .base import BaseHandler
 from .jobs import MAX_BATCH, JOB_RUNNER
+from .quota import quota_gate
+from .security import encrypt_api_key, mask_api_key
+from ..llm import LLMClient, LLMError
 from .state import (ROOT, find_book, list_books, load_state,
                     read_note, save_state)
 from .upload import (ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES,
@@ -794,20 +798,198 @@ class PawnotesBooksHandler(BaseHandler):
 class BookHandler(BaseHandler):
     """单本详情。"""
 
-    def get(self, book_id: str) -> None:
+    async def get(self, book_id: str) -> None:
         """返回一本书的详情。
 
         Args:
-            book_id: 条目 id。
+            book_id: MySQL `book.id`。
 
         Returns:
             无。
         """
-        book = find_book(book_id)
+        if not book_id.isdigit():
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        book = await db.fetch_book(int(book_id))
         if book is None:
             self.write_json({"error": "没有这本书"}, 404)
             return
         self.write_json(book)
+
+
+class LibraryHandler(BaseHandler):
+    """书库页的数据。
+
+    **一次性返回书 + 版本 + 笔记 + 收藏** —— 页面有四个分类、
+    语言筛选与笔记语言标签，全部依赖这些字段；拆成多个请求
+    会让页面先渲染一半再跳变。
+    """
+
+    async def get(self) -> None:
+        """返回书库条目与分类计数。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        owner_id = int(user["id"]) if user else 0
+        data = await pipeline.list_library_entries(owner_id)
+        self.write_json({
+            "books": data["books"],
+            "counts": data["counts"],
+            "total": len(data["books"]),
+            "owner_id": owner_id,
+            "lang": self.get_argument("lang", ""),
+        })
+
+
+class BookFavoriteHandler(BaseHandler):
+    """收藏 / 取消收藏一本书。"""
+
+    async def post(self, book_id: str) -> None:
+        """切换收藏状态。
+
+        Args:
+            book_id: 书籍 id。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "请先登录"}, 401)
+            return
+        if not book_id.isdigit():
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        book = await db.fetch_book(int(book_id))
+        if book is None:
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        favorited = await db.toggle_book_favorite(int(user["id"]), int(book_id))
+        self.write_json({"ok": True, "book_id": int(book_id),
+                         "is_favorite": favorited})
+
+
+class BookVisibilityHandler(BaseHandler):
+    """切换自己书籍的可见性（私密 / 公开）。"""
+
+    async def post(self, book_id: str) -> None:
+        """修改可见性。
+
+        请求体：`{"visibility": "private" | "public"}`。
+
+        Args:
+            book_id: 书籍 id。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "请先登录"}, 401)
+            return
+        if not book_id.isdigit():
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        visibility = (self.json_body().get("visibility") or "").strip()
+        if visibility not in ("private", "public"):
+            self.write_json({"error": "visibility 只能是 private 或 public"},
+                            400)
+            return
+        book = await db.update_book_visibility(
+            int(book_id), int(user["id"]), visibility)
+        if book is None:
+            self.write_json({"error": "没有这本书，或它不是你的"}, 404)
+            return
+        self.write_json({"ok": True, "book": book})
+
+
+class BookDeleteHandler(BaseHandler):
+    """把自己的书转交给公共库（软删除）。"""
+
+    async def post(self, book_id: str) -> None:
+        """转交书籍。
+
+        **不删任何数据** —— 书籍与版本的所有者改为公共库，
+        可见性改为公开。文件、笔记、任务记录全部保留。
+
+        Args:
+            book_id: 书籍 id。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "请先登录"}, 401)
+            return
+        if not book_id.isdigit():
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        book = await db.transfer_book_to_public(int(book_id), int(user["id"]))
+        if book is None:
+            self.write_json({"error": "没有这本书，或它不是你的"}, 404)
+            return
+        self.write_json({"ok": True, "book": book})
+
+
+class BookNoteHandler(BaseHandler):
+    """为一本已在库里的书生成指定语言的笔记。"""
+
+    async def post(self, book_id: str) -> None:
+        """创建笔记生成任务。
+
+        请求体：`{"language": "zh" | "en" | ...}`。
+
+        Args:
+            book_id: 书籍 id。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "请先登录"}, 401)
+            return
+        if not book_id.isdigit():
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        language = (self.json_body().get("language") or "").strip()
+        if language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
+            self.write_json({"error": "不支持这个笔记语言"}, 400)
+            return
+        book = await db.fetch_book(int(book_id))
+        if book is None or not pipeline.book_is_accessible(book, int(user["id"])):
+            self.write_json({"error": "没有这本书"}, 404)
+            return
+        versions = await db.list_book_versions(int(book_id))
+        if not versions:
+            self.write_json({"error": "这本书还没有可读的文件"}, 400)
+            return
+        version = versions[0]
+        note = await db.find_note_by_version_language(
+            int(version["id"]), language)
+        if note is not None and note.get("status") == "complete":
+            self.write_json({"error": "这个语言的笔记已经存在"}, 400)
+            return
+
+        JOB_RUNNER.start()
+        job = await JOB_RUNNER.submit_note_for_book(
+            book_id=int(book_id),
+            version_id=int(version["id"]),
+            title=book.get("title") or "",
+            note_language=language,
+            owner_id=int(user["id"]),
+            author=book.get("author") or "",
+            book_slug=pipeline.book_reference(book),
+            file_path=version.get("file_path") or "",
+        )
+        if job is None:
+            self.write_json({"error": "这本书这个语言正在生成中"}, 409)
+            return
+        self.write_json({"ok": True, "task_id": job.task_id,
+                         "language": language})
 
 
 class NoteHandler(BaseHandler):
@@ -1070,6 +1252,203 @@ class ProgressHandler(BaseHandler):
         except (OSError, json.JSONDecodeError):
             return {}
         return data if isinstance(data, dict) else {}
+
+
+class ProfileApiHandler(BaseHandler):
+    """用户中心的资料与模型配置。
+
+    - `GET /api/profile` —— 资料、模型配置（Key 只返回掩码）、免费额度
+    - `POST /api/profile` —— 保存模型配置
+    """
+
+    async def get(self) -> None:
+        """返回资料与配置。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "login required"}, 401)
+            return
+        self.write_json(await profile_payload(int(user["id"])))
+
+    async def post(self) -> None:
+        """保存模型配置。
+
+        请求体：`{"provider": "...", "base_url": "...",
+        "api_key": "...", "models": ["..."]}`。
+        `api_key` 为空表示沿用已保存的 Key。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "login required"}, 401)
+            return
+        body = self.json_body()
+        # 编辑资料弹窗只提交用户名 —— 只改名，不动模型配置。
+        if "username" in body and "provider" not in body:
+            username = str(body.get("username") or "").strip()
+            if not username:
+                self.write_json({"error": "用户名不能为空"}, 400)
+                return
+            await db.update_username(int(user["id"]), username)
+            self.write_json(await profile_payload(int(user["id"])))
+            return
+        base_url = str(body.get("base_url") or "").strip().rstrip("/")
+        provider = str(body.get("provider") or "").strip()
+        models = body.get("models") or []
+        if not isinstance(models, list):
+            self.write_json({"error": "models 必须是数组"}, 400)
+            return
+        cleaned = [str(m).strip() for m in models if str(m).strip()]
+        if base_url and not cleaned:
+            self.write_json({"error": "请至少选择一个模型"}, 400)
+            return
+
+        # Key 为空时沿用旧的密文；给了新 Key 就重新加密。
+        record = await db.fetch_user_record(int(user["id"])) or {}
+        api_key = str(body.get("api_key") or "").strip()
+        if api_key:
+            cipher = encrypt_api_key(api_key)
+        else:
+            cipher = record.get("llm_api_key") or ""
+
+        await db.save_user_llm_config(
+            int(user["id"]), provider, base_url, cipher,
+            json.dumps(cleaned, ensure_ascii=False))
+        # 配置变了，旧客户端必须失效。
+        user_llm.invalidate(int(user["id"]))
+        self.write_json(await profile_payload(int(user["id"])))
+
+
+class TestKeyApiHandler(BaseHandler):
+    """测试用户的 API Key 并拉取模型列表。
+
+    `POST /api/profile/test-key`
+    请求体：`{"base_url": "...", "api_key": "..."}`。
+    """
+
+    async def post(self) -> None:
+        """发一次最小的真实调用，成功后返回模型列表。
+
+        **真实调用而不是只看格式**：只有真正发出去才知道 Key 有没有效、
+        地址对不对。用 `max_tokens=8` 把成本压到最低。
+
+        Returns:
+            无。
+        """
+        body = self.json_body()
+        base_url = str(body.get("base_url") or "").strip().rstrip("/")
+        api_key = str(body.get("api_key") or "").strip()
+        if not base_url or not api_key:
+            self.write_json({"ok": False,
+                             "error": "请填写接口地址与 API Key"}, 400)
+            return
+        client = LLMClient(api_key=api_key, base_url=base_url)
+        try:
+            models = await client.list_models()
+            # 模型列表拉不到时仍验证连通性 —— 有些兼容接口没有 /models。
+            probe_model = models[0] if models else None
+            await client.complete_async("ping", model=probe_model,
+                                        max_tokens=8, temperature=0.0)
+        except LLMError as exc:
+            self.write_json({"ok": False, "error": exc.message}, 400)
+            return
+        finally:
+            await client.close()
+        self.write_json({"ok": True, "models": models})
+
+
+class UsageApiHandler(BaseHandler):
+    """用量记录。
+
+    `GET /api/profile/usage?range=all|week|month`
+    """
+
+    async def get(self) -> None:
+        """返回明细列表与汇总。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error": "login required"}, 401)
+            return
+        user_id = int(user["id"])
+        window = self.get_argument("range", "all")
+        since = _range_start(window)
+        logs = await db.list_usage_logs(user_id, since=since, limit=100)
+        summary = await db.get_user_usage(user_id) or {}
+        summary["duration_ms"] = (
+            await db.get_profile_stats(user_id))["total_duration_ms"]
+        self.write_json({"range": window, "summary": summary,
+                         "items": logs})
+
+
+def _range_start(window: str) -> Optional[Any]:
+    """把时间范围参数换成起始时间。
+
+    Args:
+        window: `all` / `week` / `month`。
+
+    Returns:
+        起始时间；`all` 返回 None。
+    """
+    from datetime import datetime, timedelta
+
+    now = datetime.now()
+    if window == "week":
+        return now - timedelta(days=7)
+    if window == "month":
+        return now.replace(day=1, hour=0, minute=0, second=0,
+                           microsecond=0)
+    return None
+
+
+async def profile_payload(user_id: int) -> Dict[str, Any]:
+    """组装用户中心的完整数据。
+
+    **Key 只出掩码**：接口永远不回传明文，前端也只能显示掩码。
+
+    Args:
+        user_id: 用户 id。
+
+    Returns:
+        含资料、配置、额度、统计的字典。
+    """
+    record = await db.fetch_user_record(user_id) or {}
+    config = await user_llm.load_config(user_id)
+    quota = await quota_gate().remaining(user_id)
+    usage = await db.get_user_usage(user_id) or {}
+    note_count = await db.count_notes_by_contributor(user_id)
+    stats = await db.get_profile_stats(user_id)
+    return {
+        "user": {
+            "id": user_id,
+            "username": record.get("username") or "",
+            "email": record.get("email") or "",
+            "profile_picture": record.get("profile_picture") or "",
+            "created_time": record.get("created_time") or "",
+            "avatar": auth.avatar_style(record.get("username")
+                                        or record.get("email") or ""),
+        },
+        "llm": {
+            "provider": config["provider"],
+            "base_url": config["base_url"],
+            "models": config["models"],
+            "api_key_masked": mask_api_key(config["api_key"]),
+            "has_key": user_llm.has_own_key(config),
+            "updated_time": record.get("llm_updated_time") or "",
+        },
+        "quota": quota,
+        "usage": usage,
+        "note_count": note_count,
+        "stats": stats,
+    }
 
 
 class JobsSocketHandler(tornado.websocket.WebSocketHandler):

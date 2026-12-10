@@ -1552,7 +1552,9 @@
   }
 
   // 顶栏界面语言。
-  if (headerLangTrigger) {
+  // **header.js 已经接管了这个下拉框**（它先加载并绑定）。
+  // 这里只在没有 header.js 的场合兜底。
+  if (headerLangTrigger && !window.PawreadHeaderBound) {
     headerLangTrigger.addEventListener('click', event => {
       event.stopPropagation();
       setScopeMenuOpen(false);

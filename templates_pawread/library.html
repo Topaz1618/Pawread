@@ -1,62 +1,126 @@
 {% extends "base.html" %}
-{% block title %}Pawread{% end %}
+{% block title %}书库 · Pawread{% end %}
 
 {% block body %}
-<main class="w-full pt-20">
-  <div class="max-w-[1440px] mx-auto px-space-md lg:px-margin py-space-xl">
-    <div class="flex flex-col w-full gap-space-xl">
+<style>
+/* 书库页对齐原型 templates/lib.html 的 token。
+   只作用于本页，不修改全站 tailwind-config.js。 */
+.text-ink-muted { color: #646775; }
+.bg-rose-soft { background-color: #fdf2f8; }
+.text-rose-accent { color: #9d174d; }
+main .rounded-lg { border-radius: 0.5rem; }
+main .rounded-xl { border-radius: 0.75rem; }
+.font-headline-xl { font-family: 'Syne', 'Plus Jakarta Sans', 'PingFang SC', sans-serif; }
+</style>
+<main class="w-full pt-24 lg:pt-28 pb-20">
+  <div class="max-w-[1280px] mx-auto px-6 lg:px-10 flex flex-col gap-8">
 
-      <!-- Hero：与 templates/faq.html 一致 -->
-      <section class="relative flex flex-col items-center text-center max-w-4xl mx-auto">
-        <div class="pointer-events-none absolute -top-10 left-1/4 w-96 h-96 bg-pink-200/40 rounded-full blur-3xl -z-10"></div>
-        <div class="pointer-events-none absolute top-2 right-1/4 w-80 h-80 bg-purple-200/30 rounded-full blur-3xl -z-10"></div>
-        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fce7f3]/80 backdrop-blur-md shadow-sm mb-6">
-          <span class="w-1.5 h-1.5 rounded-full bg-[#da9cd1] animate-ping"></span>
-          <span class="font-label-sm text-label-sm uppercase tracking-widest text-[#000000] font-semibold" data-i18n="lib.badge"></span>
-        </div>
-        <h1 class="font-headline-xl text-headline-xl text-[#000000] tracking-tight mb-4" style="font-family: 'Syne', sans-serif;" data-i18n="lib.title"></h1>
-        <p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl leading-relaxed" data-i18n="lib.desc"></p>
+    <!-- Hero 区 -->
+    <section class="relative flex flex-col items-center text-center max-w-3xl mx-auto pt-2">
+      <div class="pointer-events-none absolute -top-10 left-1/4 w-80 h-80 bg-pink-200/35 rounded-full blur-3xl -z-10"></div>
+      <div class="pointer-events-none absolute top-2 right-1/4 w-72 h-72 bg-purple-200/25 rounded-full blur-3xl -z-10"></div>
 
-        <!-- 搜索悬浮胶囊：与 templates/faq.html 一致 -->
-        <div class="w-full max-w-2xl mt-8 relative">
-          <div class="relative flex items-center bg-white/90 backdrop-blur-2xl rounded-full shadow-[0_12px_36px_-8px_rgba(252,231,243,0.7)] p-2 transition-all focus-within:shadow-[0_16px_44px_-6px_rgba(243,232,255,0.9)]">
-            <div class="w-12 h-12 flex items-center justify-center rounded-full bg-[#fdf2f8] text-[#000000] ml-1">
-              <span class="material-symbols-outlined text-xl">search</span>
-            </div>
-            <input class="w-full px-4 py-3 bg-transparent text-[#000000] placeholder:text-on-surface-variant/50 font-body-lg text-body-lg focus:outline-none"
-                   id="searchInput" type="text" data-i18n-ph="lib.search"/>
+      <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fce7f3]/80 backdrop-blur-md shadow-sm mb-4">
+        <span class="w-1.5 h-1.5 rounded-full bg-[#da9cd1]"></span>
+        <span class="font-label-sm text-[11px] uppercase tracking-widest text-on-surface font-medium">PAWREAD LIBRARY</span>
+      </div>
+
+      <h1 class="font-headline-xl text-3xl sm:text-4xl text-obsidian tracking-tight font-medium mb-3"
+          data-i18n="library.heroTitle"></h1>
+      <p class="text-[15px] text-on-surface-variant max-w-xl leading-relaxed"
+         data-i18n="library.heroDesc"></p>
+
+      <!-- 搜索悬浮胶囊 -->
+      <div class="w-full max-w-2xl mt-6">
+        <div class="relative flex items-center bg-white/90 backdrop-blur-2xl rounded-full shadow-[0_12px_36px_-8px_rgba(252,231,243,0.75)] p-1.5 transition-shadow focus-within:shadow-[0_16px_44px_-6px_rgba(243,232,255,0.9)]">
+          <div class="w-10 h-10 flex items-center justify-center rounded-full bg-[#fdf2f8] text-on-surface ml-0.5 shrink-0">
+            <span class="material-symbols-outlined text-[19px]">search</span>
           </div>
-        </div>
-      </section>
-
-      <!-- Filter & Search Toolbar：与 templates/orders.html 完全一致 -->
-      <div class="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-space-md p-space-sm rounded-lg bg-surface-container-lowest/60 backdrop-blur-xl shadow-[0_4px_16px_rgba(0,0,0,0.02)]">
-        <!-- Filter Pills Tabs -->
-        <div class="flex items-center gap-space-xs overflow-x-auto pb-1 lg:pb-0 scrollbar-none" id="stateFilters"></div>
-        <!-- Search Input -->
-        <div class="relative min-w-[280px]">
-          <span class="material-symbols-outlined text-outline absolute left-space-md top-1/2 -translate-y-1/2 text-[18px]">search</span>
-          <input class="w-full pl-10 pr-space-md py-2 rounded-full bg-surface-container-low/80 border border-pink-100/60 font-body-md text-body-md text-on-surface placeholder:text-outline focus:outline-none focus:bg-white focus:border-pink-300 transition-all"
-                 id="toolbarSearch" type="text" data-i18n-ph="lib.search"/>
+          <input id="searchInput" type="text" data-i18n-ph="library.searchPh"
+                 class="w-full px-3.5 py-2 bg-transparent text-on-surface placeholder:text-on-surface-variant/50 text-[14px] focus:outline-none">
+          <button id="clearSearchBtn" type="button" class="hidden mr-2 w-7 h-7 rounded-full hover:bg-black/5 items-center justify-center text-on-surface-variant" data-i18n-title="library.clearSearch">
+            <span class="material-symbols-outlined text-[16px]">close</span>
+          </button>
         </div>
       </div>
+    </section>
 
-      <!-- Orders Container (Rich Frosted Rows)：与 templates/orders.html 完全一致 -->
-      <div class="flex flex-col gap-space-md" id="libList"></div>
+    <!-- 分类导航 + 筛选工具栏 + 视图切换 -->
+    <section class="relative z-30 flex flex-col gap-4 p-4 rounded-2xl bg-white/70 backdrop-blur-xl shadow-[0_6px_24px_rgba(22,28,39,0.04)]">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
 
-      <!-- Pagination Strip：与 templates/orders.html 完全一致 -->
-      <div class="flex flex-col sm:flex-row items-center justify-between gap-space-md py-space-sm px-space-md rounded-full bg-surface-container-lowest/60 backdrop-blur-md">
-        <span class="font-label-md text-label-md text-on-surface-variant" id="paginationCountText">Showing <strong>0</strong> of <strong>0</strong> books</span>
-        <div class="flex items-center gap-space-xs">
-          <button class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-outline cursor-not-allowed" disabled=""><span class="material-symbols-outlined text-[18px]">chevron_left</span></button>
-          <button class="w-8 h-8 rounded-full bg-[#000000] text-white font-label-sm text-label-sm font-semibold flex items-center justify-center shadow-sm">1</button>
-          <button class="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-outline cursor-not-allowed" disabled=""><span class="material-symbols-outlined text-[18px]">chevron_right</span></button>
+        <!-- 书籍分类 Tabs -->
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0" id="categoryTabs"></div>
+
+        <!-- 右侧：仅看有笔记 + 笔记语言下拉框 + 显示格式切换 -->
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+
+          <label class="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-white/90 hover:bg-white cursor-pointer shadow-[0_2px_8px_rgba(22,28,39,0.04)] select-none transition-colors">
+            <input id="onlyWithNotesCheckbox" type="checkbox" class="sr-only">
+            <span id="onlyWithNotesVisual" class="w-4 h-4 rounded-full border border-black/20 flex items-center justify-center transition-colors bg-transparent">
+              <span class="material-symbols-outlined text-[11px] text-white hidden">check</span>
+            </span>
+            <span class="text-[12.5px] text-on-surface whitespace-nowrap" data-i18n="library.onlyWithNotes"></span>
+          </label>
+
+          <!-- 下拉框：选择笔记语言（支持勾选多语言） -->
+          <div class="relative" id="langFilterWrap">
+            <button id="langFilterBtn" type="button" class="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-white/90 hover:bg-white text-[12.5px] text-on-surface shadow-[0_2px_8px_rgba(22,28,39,0.04)] transition-colors whitespace-nowrap">
+              <span class="material-symbols-outlined text-[15px] text-on-surface-variant">translate</span>
+              <span id="langFilterLabel"></span>
+              <span class="material-symbols-outlined text-[15px] text-on-surface-variant">expand_more</span>
+            </button>
+
+            <div id="langFilterDropdown" class="hidden absolute right-0 mt-2 w-52 rounded-2xl bg-white shadow-[0_16px_40px_rgba(22,28,39,0.14)] border border-black/[0.06] p-2 z-50">
+              <div class="flex items-center justify-between px-2.5 py-1.5 text-[11.5px] text-ink-muted">
+                <span data-i18n="library.filterHint"></span>
+                <button id="resetLangFilterBtn" type="button" class="text-rose-accent hover:underline" data-i18n="library.reset"></button>
+              </div>
+              <div class="h-px bg-black/[0.05] my-1"></div>
+              <div id="langFilterOptions" class="flex flex-col gap-0.5"></div>
+            </div>
+          </div>
+
+          <!-- 显示格式转换：卡片 / 列表 -->
+          <div class="inline-flex items-center p-1 rounded-full bg-[#f1f5f9]/90" role="group">
+            <button id="viewGridBtn" type="button" data-view="grid" class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] bg-white text-on-surface shadow-sm transition-colors whitespace-nowrap">
+              <span class="material-symbols-outlined text-[15px]">grid_view</span>
+              <span data-i18n="library.viewGrid"></span>
+            </button>
+            <button id="viewListBtn" type="button" data-view="list" class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] text-on-surface-variant hover:text-on-surface transition-colors whitespace-nowrap">
+              <span class="material-symbols-outlined text-[15px]">view_agenda</span>
+              <span data-i18n="library.viewList"></span>
+            </button>
+          </div>
+
         </div>
       </div>
+    </section>
 
-    </div>
+    <!-- 书籍展示区 -->
+    <section id="booksContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5"></section>
+
+    <!-- 分页 -->
+    <section class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+      <span id="paginationCountText" class="text-[12.5px] text-ink-muted tabular-nums"></span>
+      <div id="paginationControls" class="flex items-center gap-1.5"></div>
+    </section>
+
   </div>
 </main>
+
+<!-- 二次确认弹窗 -->
+<div id="confirmModal" class="hidden fixed inset-0 z-[90] bg-black/30 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="w-full max-w-sm rounded-2xl bg-white/95 backdrop-blur-xl shadow-[0_24px_60px_rgba(22,28,39,0.18)] border border-black/[0.06] p-5 flex flex-col gap-3">
+    <div id="confirmStatusPill" class="inline-flex items-center gap-1.5 text-[11px] text-ink-muted"></div>
+    <h3 id="confirmTitle" class="text-[16px] font-medium text-on-surface"></h3>
+    <p id="confirmMessage" class="text-[13px] leading-relaxed text-on-surface-variant"></p>
+    <div class="flex items-center justify-end gap-2 pt-2">
+      <button id="confirmCancelBtn" type="button" class="h-9 px-4 rounded-full bg-black/[0.04] hover:bg-black/[0.07] text-[13px] text-on-surface transition-colors" data-i18n="library.cancel"></button>
+      <button id="confirmOkBtn" type="button" class="h-9 px-4 rounded-full bg-obsidian hover:bg-obsidian/85 text-[13px] font-medium text-white transition-colors" data-i18n="library.confirm"></button>
+    </div>
+  </div>
+</div>
 {% end %}
 
 {% block scripts %}
