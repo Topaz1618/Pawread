@@ -2382,6 +2382,42 @@ class JobRunner:
         # ★ 还在跑，中止没有真正生效。
         in_flight = {"count": 0}
 
+        #: 进度写入通道 —— 只允许一个写任务在跑，且只写最新值。
+        #:
+        #: **为什么不能直接 `ensure_future`**：回调是同步函数，
+        #: 每块都排一个独立任务，事件循环按调度顺序执行，
+        #: 旧的百分比可能在后一次写之后才落地，进度条就会回退。
+        #: 这里把「待写值」存起来，由唯一的排空任务按顺序写，
+        #: 并在写入期间合并掉中间值。
+        pending_write: Dict[str, Any] = {"payload": None, "task": None}
+
+        async def _drain_progress_writes() -> None:
+            while pending_write["payload"] is not None:
+                payload = pending_write["payload"]
+                pending_write["payload"] = None
+                await task_state.set_state(
+                    job.task_id, task_state.STATE_NOTING,
+                    detail=payload["detail"], progress=payload["percent"])
+                await task_state.write_stage_progress(
+                    job.task_id, task_state.STAGE_NOTE, payload["percent"])
+                await task_state.write_stage_details(
+                    job.task_id, stage2_detail=payload["detail"],
+                    stage2_detail_key=payload["detail_key"],
+                    stage2_detail_params=json.dumps(
+                        payload["detail_params"], ensure_ascii=False))
+
+        def queue_progress_write(percent: int) -> None:
+            pending_write["payload"] = {
+                "percent": percent,
+                "detail": job.detail,
+                "detail_key": job.stage2_detail_key,
+                "detail_params": job.stage2_detail_params,
+            }
+            task = pending_write["task"]
+            if task is None or task.done():
+                pending_write["task"] = asyncio.ensure_future(
+                    _drain_progress_writes())
+
         def report_progress(finished: int, total: int) -> None:
             percent = int(100 * finished / total) if total else 100
             job.progress = percent
@@ -2406,27 +2442,20 @@ class JobRunner:
             # 进度也写进 Redis —— 页面刷新后要能看到当前进度，
             # 不能只靠 WebSocket 那一路。
             #
+            # **这里是同步回调，不能 await** —— 它在 reader 的普通函数
+            # 回调里执行。写入交给单个排空任务按顺序完成，
+            # 后写的旧进度不会覆盖新进度。
+            #
             # **状态不回退** —— 暂停之后状态还是 `paused`，
             # 这里再写回 `noting` 会让「继续」按钮消失。
             if job.state not in (task_state.STATE_PAUSED,
                                  task_state.STATE_INTERRUPTED,
                                  task_state.STATE_CANCELLED):
-                # ★ 参数顺序 —— `set_state(task_id, state, detail, progress, error)`。
-                # ★ 早先写成 `set_state(task_id, STATE_NOTING, percent, job.detail)`，
-                # ★ 把百分比当成了 detail、把说明文字当成了 progress。
-                # ★ `progress` 收到的是字符串，`int()` 抛 ValueError 后
-                # ★ 回落到 `STATE_DEFAULT_PROGRESS[STATE_NOTING]`（0）——
-                # ★ 于是 Redis 里 progress 永远是 0，前端进度条不动。
-                asyncio.ensure_future(task_state.set_state(
-                    job.task_id, task_state.STATE_NOTING,
-                    detail=job.detail, progress=percent))
-            asyncio.ensure_future(task_state.write_stage_progress(
-                job.task_id, task_state.STAGE_NOTE, percent))
-            asyncio.ensure_future(task_state.write_stage_details(
-                job.task_id, stage2_detail=job.stage2_detail,
-                stage2_detail_key=job.stage2_detail_key,
-                stage2_detail_params=json.dumps(
-                    job.stage2_detail_params, ensure_ascii=False)))
+                queue_progress_write(percent)
+            else:
+                # 暂停之后只更新进度数字，不改状态与说明。
+                asyncio.ensure_future(task_state.write_stage_progress(
+                    job.task_id, task_state.STAGE_NOTE, percent))
 
         notes = await read_chunks_resumable(
             client, job.title, chunks, job.task_id,
@@ -2435,6 +2464,11 @@ class JobRunner:
             # ★ 提示词里的 `{note_language}` 靠它填。
             # ★ 原文语言不传，由 `reader` 按块自动识别。
             note_language=job.note_language)
+        # 等进度写入排空，再做后续的状态迁移 ——
+        # 否则排空任务可能在后一次写之后把旧进度盖回去。
+        drain = pending_write["task"]
+        if drain is not None:
+            await drain
         finished = await resume.count_finished_chunks(job.task_id)
         total = len(chunks)
         progress = int(100 * finished / total) if total else 100
