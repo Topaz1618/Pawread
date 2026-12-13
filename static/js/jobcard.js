@@ -244,7 +244,25 @@
    * @returns {string} 说明文字。
    */
   function resolveDetail(job) {
+    // 旧任务在 Redis 里存的是中文 {reason} 参数 —— 按结构化代码重新本地化，
+    // 不能把中文原样拼进英文界面。
+    if (job.detail_key === 'job.detail.noNotesWithReason'
+        && job.detail_params && /[\u4e00-\u9fff]/.test(String(job.detail_params.reason || ''))) {
+      const m = String(job.detail_params.reason).match(/(\d+)\s*\u5b57\u7b26/);
+      if (m) return t('job.detail.noNotesTooShort', { chars: m[1] });
+      return t('job.detail.noNotes') || job.detail || '';
+    }
     const key = job.detail_key;
+    if (key === 'job.detail.uploadFailed' && job.detail_params) {
+      const code = job.detail_params.reason_code || job.detail_params.reason || '';
+      if (code && !/[\u4e00-\u9fff]/.test(String(code))) {
+        const reasonText = t('error.' + code);
+        if (reasonText && reasonText !== 'error.' + code) {
+          return t('job.detail.uploadFailed', { reason: reasonText }) || reasonText;
+        }
+      }
+      return t('error.uploadFailed') || job.detail || job.error || '';
+    }
     if (key) {
       const translated = t(key, job.detail_params || {});
       if (translated) return translated;

@@ -65,7 +65,8 @@ class PipelineFlowTest(AsyncTestCase):
         book = await db.upsert_book(
             owner_id=0, title="系统之美",
             normalized_title=pipeline.normalize_title("系统之美"),
-            author="Donella Meadows", visibility="public")
+            author="Donella Meadows")
+        await db.link_user_book(0, book["id"])
         version = await db.upsert_book_version(
             book_id=book["id"], owner_id=0, file_path="/tmp/orig.pdf",
             file_sha256="reuse-sha", file_format="pdf", language="en")

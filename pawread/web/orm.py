@@ -1,6 +1,7 @@
 """数据库模型（SQLAlchemy 2.0 声明式）。
 
-**职责**：定义 `user`、`book`、`book_version`、`note` 四张表的 ORM 映射。
+**职责**：定义 `user`、`book`、`user_book`、`book_version`、`note` 等表的
+ORM 映射。
 
 **为什么用 ORM 而不是裸 SQL**：本项目原来用 `text()` 拼 SQL，
 表一多（用户、书籍、版本、笔记）字段映射就要在多处重复维护，
@@ -13,12 +14,23 @@
 **表关系**：
 
 ```
-book 1 ──< book_version 1 ──< note
+user ──< user_book >── book 1 ──< book_version 1 ──< note
 ```
 
 一本书（作品）可以有多个版本（中译本、原版、不同版次），
 每个版本可以有多种语言的笔记。笔记必须挂在版本上 ——
 「第 42 块对应原文第 187 到 203 页」这种定位只在具体版本里成立。
+
+**书籍的归属是「用户 ↔ 书」的关联，不是书上的一个字段**：
+
+- `book` 一行 = 一部作品，全局唯一，不归属某个人；
+- `user_book` 一行 = 某个用户的「书架条目」，记录他关联了这本书、
+  以什么身份关联、他自己是否还留着它；
+- 同一部作品被多人关联时，`book` 只有一行，`user_book` 有多行。
+
+**这样设计的直接后果**：用户删除书只删自己的 `user_book` 行，
+书还在、别人的关联也在；用户把书设为公开只改自己的关联，
+不需要也不可能去改别人对这本书的处置。
 
 **上游**：`pawread/web/db.py`。
 **下游**：MySQL 的 `pawread` 库。
@@ -58,6 +70,11 @@ PUBLIC_OWNER_ID = 0
 #: - `downloaded` —— 外网检索后下载
 #: - `public`     —— 从公共库复用
 VERSION_SOURCE_TYPE = ("uploaded", "downloaded", "public")
+
+#: 用户在 `user_book` 里跟一本书的关系。
+#: - `creator` —— 他建立了这条 `book` 记录
+#: - `owner`   —— 他后来关联进来的
+USER_BOOK_ROLE = ("creator", "owner")
 
 #: 笔记完成度。
 #: - `none`     —— 还没开始生成
@@ -149,20 +166,24 @@ class User(Base):
 class Book(Base):
     """书籍表。
 
-    一行 = 一个「作品」，与具体文件无关。
-    同一本书可以有多个版本 —— 见 `BookVersion`。
+    一行 = 一个「作品」，与具体文件无关，**全局唯一**。
+    同一部作品被多人上传时，仍然只有这一行 ——
+    谁拥有它由 `UserBook` 表达。
     """
 
     __tablename__ = "book"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True,
                                      autoincrement=True)
-    #: 所有者 id。`0` 表示系统公共库。
+    #: 创建者 id。`0` 表示系统公共库。
+    #:
+    #: **这是创建者，不是所有者** —— 所有权在 `user_book` 里。
+    #: 这一列只回答「谁第一次建立了这条作品记录」。
     owner_id: Mapped[int] = mapped_column(Integer, default=0,
                                           nullable=False)
     #: 原始书名。用户输入的样子。
     title: Mapped[str] = mapped_column(String(255), nullable=False)
-    #: 归一后的标题。检索时用它做模糊匹配。
+    #: 归一后的标题。全局唯一 —— 一部作品只能有一行。
     normalized_title: Mapped[str] = mapped_column(String(255), default="",
                                                    nullable=False)
     author: Mapped[str] = mapped_column(String(255), default="",
@@ -170,9 +191,6 @@ class Book(Base):
     #: 书籍本身的语言。英文原书是 `en`，中文原书是 `zh`。
     book_language: Mapped[str] = mapped_column(String(16), default="cn",
                                                 nullable=False)
-    visibility: Mapped[str] = mapped_column(
-        Enum(*BOOK_VISIBILITY, name="book_visibility"),
-        default="private", nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     #: 首次上传者 id。`0` 表示非上传来源（外网下载）。
     uploader_id: Mapped[int] = mapped_column(Integer, default=0,
@@ -184,10 +202,12 @@ class Book(Base):
         DateTime, server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
-        Index("idx_book_owner_title", "owner_id", "normalized_title",
-              unique=True),
-        Index("idx_book_visibility_title", "visibility",
-              "normalized_title"),
+        # **书名不是身份** —— 它只用于展示与搜索。
+        # 同名不同内容是两本书，同内容不同名是一本书，
+        # 都由文件 SHA256 判定，见 `book_version.file_sha256`。
+        # 旧实现把这一列设成唯一键，把同名书错误合并、
+        # 又把同内容书拆开。
+        Index("idx_book_normalized_title", "normalized_title"),
     )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -203,10 +223,91 @@ class Book(Base):
             "normalized_title": self.normalized_title,
             "author": self.author,
             "book_language": self.book_language,
-            "visibility": self.visibility,
             "description": self.description or "",
             "uploader_id": self.uploader_id,
             "uploaded_time": str(self.uploaded_time or ""),
+            "created_time": str(self.created_time or ""),
+            "updated_time": str(self.updated_time or ""),
+        }
+
+
+class UserBook(Base):
+    """用户与书籍的关联表（书架条目）。
+
+    **一行 = 某个用户「拥有」某本书** —— 这是一条**个人记录**，
+    不是书的属性。同一本书被三个人关联，就是三行，各自独立。
+
+    **为什么要有这张表** —— `book` 只该有一行，代表一部作品。
+    把归属放在 `book.owner_id` 上会导致两个问题：
+
+    1. 两个人上传同一本书就产生两条 `book`，版本、笔记、收藏全被拆散；
+    2. 一条 `book` 只能有一个所有者，谁也说不清第二个人该怎么办。
+
+    关联表把「作品」和「谁的书架」分开之后，同一部作品全局只有一行，
+    每个用户的处置（留不留、公不公开）记在自己那一行上。
+
+    **删除是软删** —— `is_deleted = 1` 只表示「这个用户不要它了」。
+    `book` 行、`book_version`、笔记、磁盘文件全部保留，其他用户的
+    书架条目也不受影响。
+
+    **权限** —— 用户只能改自己这一行：
+
+    - 把书设为公开 / 私密 → 改自己这行的 `visibility`；
+    - 从书架移除 → 把自己这行的 `is_deleted` 置 1。
+
+    任何人都不能通过这张表改动别人对同一本书的记录。
+    """
+
+    __tablename__ = "user_book"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    #: 用户 id。
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 书籍 id。
+    book_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 这个用户跟这本书的关系。
+    #: - `creator` —— 他建立了这条 `book` 记录（传的第一个文件）
+    #: - `owner`   —— 他后来关联进来的（上传了同一份内容，或从公开库加入）
+    role: Mapped[str] = mapped_column(
+        Enum(*USER_BOOK_ROLE, name="user_book_role"),
+        default="owner", nullable=False)
+    #: 这个用户自己把这本书设成了公开还是私密。
+    #:
+    #: **不是 `book.visibility`** —— 书本身的公开与否由
+    #: `book.visibility` 表达（公共库的书），这里只表达
+    #: 「我要不要让别的用户看到我关联的这本书」。
+    visibility: Mapped[str] = mapped_column(
+        Enum(*BOOK_VISIBILITY, name="user_book_visibility"),
+        default="private", nullable=False)
+    #: 软删除标记。`1` 表示这个用户从自己的书架上移除了它。
+    is_deleted: Mapped[int] = mapped_column(Integer, default=0,
+                                             nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        # 同一用户对同一本书只有一条关联 —— 重复上传是「更新原有条目」。
+        Index("idx_user_book_user_book", "user_id", "book_id", unique=True),
+        Index("idx_user_book_book", "book_id"),
+        Index("idx_user_book_user_active", "user_id", "is_deleted"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "book_id": self.book_id,
+            "role": self.role,
+            "visibility": self.visibility,
+            "is_deleted": self.is_deleted,
             "created_time": str(self.created_time or ""),
             "updated_time": str(self.updated_time or ""),
         }
@@ -275,7 +376,11 @@ class BookVersion(Base):
     __table_args__ = (
         Index("idx_version_book", "book_id"),
         Index("idx_version_owner", "owner_id"),
-        Index("idx_version_sha256", "file_sha256"),
+        # **文件内容是全局身份** —— 同一份文件全系统只落一行、
+        # 只存一份。唯一约束把「两个任务同时下载同一个文件」
+        # 这类并发去重交给数据库，而不是靠先查后插。
+        # `NULL` 不参与唯一约束（旧数据里没有校验和的行不受影响）。
+        Index("idx_version_sha256", "file_sha256", unique=True),
     )
 
     def to_dict(self) -> Dict[str, Any]:

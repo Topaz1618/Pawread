@@ -471,7 +471,7 @@ async def write_resource(task_id: str, **fields: Any) -> bool:
     Returns:
         更新成功返回 True；Redis 不可用返回 False。
     """
-    allowed = {"file", "source", "source_url", "bytes", "license"}
+    allowed = {"file", "source", "source_url", "bytes", "license", "sha256"}
     unknown = set(fields) - allowed
     if unknown:
         raise ValueError(f"不是资源字段：{sorted(unknown)}")

@@ -50,7 +50,7 @@ from typing import Any, Callable, Dict, List, Optional
 from .. import logging_util as _logging_util
 from ..env import get_int, get_str
 from ..logging_util import log as _log
-from . import db, pipeline, task_state
+from . import db, pipeline, storage, task_state
 from .quota import tokens_to_micro_cny
 from .state import ROOT
 
@@ -857,7 +857,8 @@ class JobRunner:
         return created
 
     async def attach_uploaded_file(self, task_id: str, file_path: str,
-                                   file_bytes: int = 0) -> bool:
+                                   file_bytes: int = 0,
+                                   checksum: str = "") -> bool:
         """把上传完成的文件挂到任务上并入队。
 
         **上传成功就直接开始生成笔记** —— 用户主动上传文件
@@ -876,6 +877,7 @@ class JobRunner:
             task_id: 任务 id。
             file_path: 文件磁盘路径。
             file_bytes: 文件字节数。
+            checksum: 合并分片时已经算好的 SHA-256。传了就不再重读文件。
 
         Returns:
             成功返回 True；任务不存在或状态不对时返回 False。
@@ -918,12 +920,15 @@ class JobRunner:
             "upload_bytes": job.upload_bytes,
         })
         # 资源信息写进 Redis —— `Job` 对象不持有这些字段。
-        await task_state.write_resource(
-            job.task_id,
-            file=file_path,
-            bytes=byte_count,
-            source="用户上传",
-        )
+        # **校验和一起写** —— 落库阶段直接用它，不再重读文件计算。
+        resource_fields: Dict[str, Any] = {
+            "file": file_path,
+            "bytes": byte_count,
+            "source": "用户上传",
+        }
+        if checksum:
+            resource_fields["sha256"] = checksum
+        await task_state.write_resource(job.task_id, **resource_fields)
         await self._set_state(job, task_state.STATE_PENDING, 0,
                               "上传完成，准备生成笔记",
                               detail_key="job.detail.uploadReady")
@@ -943,10 +948,19 @@ class JobRunner:
         job = self.get(task_id)
         if job is None:
             return False
-        job.error = reason or "上传失败"
+        # reason 可能是前端传来的错误码（已本地化文案的 key 后缀）或
+        # 旧中文原文。能对上错误码表的按码存，前端再按当前语言翻译；
+        # 存中文原文的旧任务由前端 resolveDetail 兜底处理。
+        _code = (reason or "").strip()
+        if _code.startswith("error."):
+            _code = _code[len("error."):]
+        import re as _re
+        _is_code = bool(_re.fullmatch(r"[A-Za-z]+", _code or ""))
+        job.error = _code if _is_code else (reason or "uploadFailed")
         await self._set_state(job, task_state.STATE_FAILED, 0, job.error,
                               detail_key="job.detail.uploadFailed",
-                              detail_params={"reason": job.error})
+                              detail_params={"reason": job.error,
+                                             "reason_code": job.error})
         return True
 
     def start(self) -> None:
@@ -1623,14 +1637,15 @@ class JobRunner:
     def _book_lock_key(self, job: Job) -> str:
         """取这本书的串行化锁键。
 
-        **键是「所有者 + 归一书名 + 笔记语言」** —— 同一用户同一本书
-        同一语言的多个任务共用一把锁；不同用户、不同书、或同一本书
-        的不同笔记语言各用各的，可以并行。
+        **键是「书籍 id + 笔记语言」**，书籍 id 未知时退回书名。
+        `book` 与 `book_version` 的唯一约束（文件名 SHA256、
+        `note` 的版本+语言）都作用在书籍上，与「谁发起的任务」无关，
+        所以锁不能带 `owner_id`：两个用户同时给同一本书生成笔记，
+        带 owner 就是两把锁，会同时写同一份笔记文件。
 
-        **为什么需要锁** —— `book` 表的唯一键是
-        `(owner_id, normalized_title)`，`note` 表的唯一键是
-        `(book_version_id, language)`。两个 worker 同时处理同一本书时，
-        两个都会「查不到 → 插入」，后一个撞唯一键。
+        **为什么需要锁** —— 两个 worker 同时处理同一本书时，
+        都会「查不到 → 插入」，后一个撞唯一键；写同一个 Markdown
+        文件也会互相覆盖。
 
         Args:
             job: 任务。
@@ -1640,8 +1655,9 @@ class JobRunner:
         """
         # 锁键带语言 —— 同一本书不同语言的笔记写不同的文件和
         # 不同的 `note` 行，可以并行；只有同语言才共用同一份笔记。
-        normalized = pipeline.normalize_title(job.title)
-        return f"{job.owner_id}:{normalized}:{job.note_language}"
+        identity = (f"book-{job.book_id}" if job.book_id
+                    else pipeline.normalize_title(job.title))
+        return f"{identity}:{job.note_language}"
 
     def _book_lock(self, key: str) -> asyncio.Lock:
         """取这本书的锁，没有就建一把。
@@ -1886,9 +1902,11 @@ class JobRunner:
     def _set_book_slug(self, job: Job) -> None:
         """设置阅读页用的书籍标识。
 
-        **规则与 `pipeline.book_reference` 一致** —— 英文书名用
-        slug，中文书名用 MySQL 的 `book.id`（`slugify` 遇到中文会
-        全部丢掉，没有标识就没法做链接）。
+        **规则与 `pipeline.book_reference` 一致** —— 现在一律用
+        `book.id`。以前英文书名用 slug，但 slug 不唯一：
+        `The Art of Strategy` 与 `The_Art_of_Strategy` 生成同一个
+        slug，链接无法区分两条 book，反查时只能打分猜一条 ——
+        猜错就打开另一本书，那本书上挂的笔记看不到。
 
         **只有一处定规则** —— 侧边栏链接与任务卡片上的「查看笔记」
         必须指向同一个地址，规则写在两处就会漂移。
@@ -2000,26 +2018,51 @@ class JobRunner:
         if not file_path:
             return
         uploaded = resource.get("source", "") == "用户上传"
-        book = await pipeline.ensure_book(
-            owner_id=job.owner_id,
-            title=job.title,
-            author=job.author,
-            visibility=job.visibility,
-        )
+
+        # **先按文件内容认书** —— 同一份文件全系统只有一个版本，
+        # 命中就是同一本书，直接复用它的 `book_id`，不再按书名新建。
+        # 按书名判重会把两本同名书合并、把同一本书拆开（业务逻辑第 3、4 条）。
+        checksum = resource.get("sha256", "")
+        existing_version = (await db.find_version_by_sha256(checksum)
+                            if checksum else None)
+        book = None
+        if existing_version is not None:
+            book = await db.fetch_book(int(existing_version["book_id"]))
+        if book is None:
+            book = await pipeline.ensure_book(
+                owner_id=job.owner_id,
+                title=job.title,
+                author=job.author,
+                visibility=job.visibility,
+            )
+        else:
+            await db.link_user_book(job.owner_id, int(book["id"]),
+                                    role="owner", visibility=job.visibility)
         job.book_id = book["id"]
         self._set_book_slug(job)
+
+        # **版本语言取书自身的语言** —— 旧实现写的是
+        # `job.author and "en" or "cn"`，用「有没有作者」推断语言：
+        # 有作者就当英文版，没作者就当中文版。中文书的作者字段
+        # 一旦填上就被标成英文版。
+        version_language = book.get("book_language") or "cn"
 
         version = await pipeline.ensure_version(
             book_id=book["id"],
             owner_id=job.owner_id,
             file_path=file_path,
-            language=job.author and "en" or "cn",
-            version_label=pipeline.version_label_for("en"),
+            language=version_language,
+            # 版本标识跟着实际语言走 —— 旧实现硬编码 `"en"`，
+            # 中文书的版本标签也写成「原始文件（英文）」。
+            version_label=pipeline.version_label_for(
+                version_language, uploaded=uploaded),
             source_type="uploaded" if uploaded else "downloaded",
             source=resource.get("source", ""),
             source_url=resource.get("source_url", ""),
             license=resource.get("license", ""),
             uploader_id=job.owner_id,
+            # 上传链路已边写边算过 —— 不再重读文件。
+            checksum=resource.get("sha256", ""),
         )
         job.version_id = version["id"]
 
@@ -2093,13 +2136,31 @@ class JobRunner:
             got = download_candidate(session, cand, job.title, job.author,
                                      dest_dir, logger)
             if got:
+                # **下载到的文件迁进正式存储区** —— 它现在躺在
+                # `books/{task_id}/` 里，删任务时会被整目录 rmtree。
+                # 按内容寻址迁移后，同一份内容不会因为两个任务
+                # 各下载一次而存两份。
+                #
+                # 迁移失败不阻断流程 —— 退回临时路径，落库那边
+                # 仍能算校验和，只是文件暂时不在正式区。
+                file_path = got.get("path", "")
+                checksum = str(got.get("sha256") or "")
+                if file_path and checksum:
+                    try:
+                        official = storage.promote(
+                            Path(file_path), checksum,
+                            Path(file_path).suffix.lower())
+                        file_path = str(official)
+                    except OSError:
+                        pass
                 # 等写入落地 —— 下一阶段（校验、落库）要读这些字段。
                 pending = self._write_resource_async(
                     job.task_id,
-                    file=got.get("path", ""),
+                    file=file_path,
                     source=got.get("source", ""),
                     source_url=got.get("source_url", ""),
                     bytes=int(got.get("bytes", 0) or 0),
+                    sha256=checksum,
                 )
                 if pending is not None:
                     pending.result(timeout=10)
@@ -2320,20 +2381,37 @@ class JobRunner:
             # ★ 每块都是「判断调用失败：...」，
             # ★ 但任务上只显示「没有产出任何笔记」，
             # ★ 用户完全看不出是模型的问题还是书的问题。
-            # ★ 取第一个跳过原因作为任务级的说明。
-            reason = next((n.skip_reason for n in notes
-                           if n.skipped and n.skip_reason), "")
+            # ★ 先看有没有服务层失败 —— 一本书里第 0 块常因正文太短
+            # ★ 被判「低于最小可总结长度」，若按块序取第一个原因，
+            # ★ 整本失败会被误报成「某块太短」，真正的额度/欠费/限流
+            # ★ 原因反而被埋掉（实测 149 块中 131 块是服务失败却报了
+            # ★ 首块的 83 字符）。
+            # ★ 界面文案一律按结构化 `skip_code` 取 `i18n.js` 的键 ——
+            # ★ 后端中文 `skip_reason` 只进日志，禁止插值进用户界面，
+            # ★ 否则英文用户会看到「No notes...: 正文仅 103 字符…」。
+            _service_note = next(
+                (n for n in notes if n.skipped and (
+                    getattr(n, "skip_code", "") == "service_unavailable"
+                    or n.error)), None)
+            _representative = _service_note or next(
+                (n for n in notes if n.skipped), None)
+            _code = getattr(_representative, "skip_code", "") if _representative else ""
             detail = "没有产出任何笔记"
             detail_key = "job.detail.noNotes"
             detail_params: Dict[str, Any] = {}
-            if reason == "笔记生成服务暂不可用，请稍后重试或联系 support。":
-                detail = reason
+            if _code == "service_unavailable":
+                detail = "笔记生成服务暂不可用，请稍后重试或联系 support。"
                 detail_key = "job.detail.noteServiceUnavailable"
-            elif reason:
-                # 只允许安全的业务原因进入用户界面；原始模型错误不应外泄。
-                detail = f"没有产出任何笔记：{reason}"
-                detail_key = "job.detail.noNotesWithReason"
-                detail_params = {"reason": reason}
+            elif _code == "insufficient":
+                detail = "没有产出任何笔记：正文长度不足"
+                detail_key = "job.detail.noNotesTooShort"
+                detail_params = {"chars": int(getattr(_representative, "skip_chars", 0) or 0)}
+            elif _code == "decorative":
+                detail = "没有产出任何笔记：内容被判定为装饰性内容"
+                detail_key = "job.detail.noNotesDecorative"
+            elif _code == "empty_body":
+                detail = "没有产出任何笔记：模型未产出正文"
+                detail_key = "job.detail.noNotesEmpty"
             await self._set_state(job, task_state.STATE_FAILED, 0,
                                   detail, detail_key=detail_key,
                                   detail_params=detail_params)
@@ -2346,11 +2424,20 @@ class JobRunner:
                 "total_tokens": client.summary()["pool"]["total_tokens"],
             })
 
-        # 笔记 Markdown 的路径带 owner 与语言，避免多人多语言撞名。
+        # **笔记路径带书 id 与版本 id** —— `note` 表的唯一键是
+        # `(book_version_id, language)`，路径必须表达同一件事。
+        # 旧路径只有「归一标题 + 语言」，同一部作品的 EPUB 与 PDF
+        # 出同语言笔记时会写到同一个文件，后写覆盖先写。
+        #
+        # 按 `book_id` 分目录而不是按 `owner_id` —— 多对多之后
+        # 一本书可能被多个用户各自生成笔记，按 owner 分会把
+        # 同一「书 + 版本 + 语言」拆成多份内容不同的文件。
+        # 没拿到 id 时（理论上不会发生）退回旧路径。
         owner_id = job.owner_id or pipeline.PUBLIC_OWNER_ID
         normalized = pipeline.normalize_title(job.title)
-        out = pipeline.notes_markdown_path(owner_id, normalized,
-                                           job.note_language)
+        out = pipeline.notes_markdown_path(
+            owner_id, normalized, job.note_language,
+            book_id=job.book_id, version_id=job.version_id)
         out.parent.mkdir(parents=True, exist_ok=True)
         # **写临时文件再原子替换** —— `write_text` 是「先截断再写」，
         # 写到一半被另一个 worker 或前端读到这个文件就会看到半截内容。

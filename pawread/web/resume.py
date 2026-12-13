@@ -166,6 +166,8 @@ def save_chunk_note(task_id: str, chunk_index: int, note: ChunkNote) -> str:
         "note": note.note,
         "skipped": note.skipped,
         "skip_reason": note.skip_reason,
+        "skip_code": getattr(note, "skip_code", ""),
+        "skip_chars": getattr(note, "skip_chars", 0),
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
                     encoding="utf-8")

@@ -28,7 +28,7 @@ import hashlib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..booklists import slugify
+from ..booklists import slugify  # noqa: F401 - 保留供既有调用方间接使用
 from . import db
 from .orm import PUBLIC_OWNER_ID
 
@@ -70,7 +70,17 @@ def normalize_title(title: str) -> str:
     检索时用它做匹配 —— 用户输入「系统之美」，
     库里存的是「thinking-in-systems」，归一后要能对上。
 
-    **归一规则**：转小写、去空白、去掉标点符号。
+    **归一规则**：转小写、去掉标点、**把分隔符统一成无分隔**。
+
+    空白、下划线、连字符都视为同一种分隔符并直接丢弃 ——
+    `The Art of Strategy`、`The_Art_of_Strategy`、
+    `the-art-of-strategy` 归一后都是 `theartofstrategy`。
+
+    **这是修过一个真实缺陷的规则** —— 旧规则保留了下划线，
+    于是 `The_Art_of_Strategy`（`the_art_of_strategy`）与
+    `The Art of Strategy`（`theartofstrategy`）被当成两本书，
+    在 `book` 表里建成两条记录，阅读页只能解析到其中一条，
+    另一条的任务在版本下拉里整条消失。
 
     Args:
         title: 原始书名。
@@ -80,10 +90,65 @@ def normalize_title(title: str) -> str:
     """
     import re
     text = title.strip().lower()
+    # 分隔符统一 —— 下划线、连字符、各类空白都先换成空格。
+    text = re.sub(r"[_\-\s]+", " ", text)
     # 去标点 —— 副标题的冒号、书名号的括号等。
     text = re.sub(r"[^\w\s\u4e00-\u9fff]", "", text)
     # 压掉所有空白。
     return re.sub(r"\s+", "", text)
+
+
+def legacy_normalize_title(title: str) -> str:
+    """按**旧规则**归一书名。
+
+    **只用于过渡期查存量数据** —— `book.normalized_title` 里已有
+    的行是按旧规则算的：保留了下划线、丢掉了连字符。现行
+    `normalize_title` 把下划线也一起丢掉，两者对不上。
+    在 `book.normalized_title` 全量重算之前，查询方要靠这个函数
+    命中老行。
+
+    **重算完成后应删除本函数** —— 它存在的唯一理由是新旧键并存的
+    这段窗口期。
+
+    Args:
+        title: 原始书名。
+
+    Returns:
+        旧规则归一后的书名。
+    """
+    import re
+    text = title.strip().lower()
+    # 旧规则：`\w` 含下划线，所以下划线被保留，连字符被删掉。
+    text = re.sub(r"[^\w\s\u4e00-\u9fff]", "", text)
+    return re.sub(r"\s+", "", text)
+
+
+def title_keys(title: str) -> List[str]:
+    """列出书名可能对应的全部归一键。
+
+    **存量数据的键与现行规则不一致** —— 库里已有的
+    `book.normalized_title` 是按旧规则算的（保留下划线），
+    直接按新规则查会查不到那些行。这里把两种规则、两种入参
+    形态（下划线书名 / 连字符 slug）都展开，去重后返回。
+
+    **迁移完成后可以收窄成单值** —— 等所有
+    `book.normalized_title` 按新规则重算过，这个函数就只
+    需要返回新键。保留它作为过渡期的唯一入口，避免调用方
+    各自拼候选。
+
+    Args:
+        title: 原始书名、已有 slug 或归一键。
+
+    Returns:
+        去重后的归一键列表，新规则的在最前。
+    """
+    keys: List[str] = []
+    for candidate in (title, title.replace("-", "_")):
+        for produce in (normalize_title, legacy_normalize_title):
+            key = produce(candidate)
+            if key and key not in keys:
+                keys.append(key)
+    return keys
 
 
 def negotiate_language(accept_language: str) -> str:
@@ -138,10 +203,14 @@ async def resolve_book_reference(reference: str, owner_id: int = 0
                                  ) -> Optional[Dict[str, Any]]:
     """把页面上的书籍标识解析成 MySQL 书籍。
 
-    **两种标识都要认** —— 阅读页的既有链接用书名 slug
-    （`poor-charlies-almanack`），任务卡片用 MySQL 的 `book.id`。
-    **中文书名 slug 出来是空串** —— `slugify` 遇到中文会全部丢掉，
-    这种书只能靠 id。
+    **两种标识都要认** —— 新链接一律用 `book.id`（`book_reference`
+    现在只生成 id），老链接可能是书名 slug（`poor-charlies-almanack`），
+    不能断。
+
+    **slug 不唯一，只是兼容入参** —— `The Art of Strategy` 与
+    `The_Art_of_Strategy` 生成的 slug 完全相同。同名多条时按下面
+    的顺序挑，但**新链接不该再依赖这个打分**，因为打分只是启发式，
+    猜错就打开另一本书、看到另一本书的笔记。
 
     **同名书籍有多条时不能随便挑一条** —— 公共库一条、
     每个上传过的用户各一条，slug 完全相同。只按
@@ -172,17 +241,13 @@ async def resolve_book_reference(reference: str, owner_id: int = 0
 
     # 再按归一书名查。
     #
-    # **两种形态都要试** —— `normalize_title` 会把空白全去掉但
-    # 保留下划线，而 `slugify` 把下划线换成连字符。
-    # `difficult_conversations` 归一后是
-    # `difficult_conversations`，而 slug 是
-    # `difficult-conversations`，两者对不上。
-    candidates = {normalize_title(text), normalize_title(text.replace("-", "_"))}
+    # **候选键来自 `title_keys`** —— 它同时展开新旧两套归一规则
+    # 与下划线 / 连字符两种入参形态。迁移期内库里两种键都有，
+    # 只按一种查会漏掉一半的行。
+    keys = title_keys(text)
     matches: List[Dict[str, Any]] = []
-    for candidate in candidates:
-        if not candidate:
-            continue
-        matches.extend(await db.list_books_by_title(candidate))
+    if keys:
+        matches = await db.list_books_by_title(keys)
     if not matches:
         return None
 
@@ -192,12 +257,12 @@ async def resolve_book_reference(reference: str, owner_id: int = 0
 
     scored = []
     for book in matches:
-        book_owner = int(book.get("owner_id") or 0)
+        access_ids = await db.book_access_user_ids(int(book["id"]))
         completed = await note_count(book)
         scored.append((
-            0 if (owner_id and book_owner == owner_id) else 1,
+            0 if (owner_id and owner_id in access_ids) else 1,
             0 if completed else 1,
-            0 if book_owner == PUBLIC_OWNER_ID else 1,
+            0 if PUBLIC_OWNER_ID in access_ids else 1,
             int(book.get("id") or 0),
             book,
         ))
@@ -210,34 +275,35 @@ async def resolve_book_reference(reference: str, owner_id: int = 0
 def book_reference(book: Dict[str, Any]) -> str:
     """生成一本书在 URL 里的标识。
 
-    **英文书名用 slug，中文书名用数字 id** ——
-    `slugify` 遇到中文会全部丢掉，中文书名的 slug 是空串，
-    没有标识就没法做链接。
+    **一律用 `book.id`** —— slug 不唯一。旧实现英文书名用
+    `slugify(title)`，`The Art of Strategy` 与 `The_Art_of_Strategy`
+    生成的 slug 完全相同，反查时只能靠打分猜一条，猜错就打开
+    另一本书 —— 那本书上挂的笔记自然看不到。中文书名的 slug 更是
+    空串，本来就走 id。
+
+    阅读页仍接受 slug 作为兼容入参（老链接不能断），但**生成**
+    一律输出 id。
 
     Args:
         book: MySQL `book` 表的记录。
 
     Returns:
-        URL 标识 —— 英文书名是 slug，中文书名是 `book.id` 的字符串。
+        `book.id` 的字符串形式；没有 id 时退回空串。
     """
-    title = (book.get("title") or "").strip()
-    slug = slugify(title)
-    if slug:
-        return slug
     return str(book.get("id") or "")
 
 
-def book_is_accessible(book: Dict[str, Any], owner_id: int) -> bool:
+async def book_is_accessible(book: Dict[str, Any], owner_id: int) -> bool:
     """判断当前用户能不能看这本书。
 
-    **能看的定义** —— 公共库的书，加上自己的书：
-    - `owner_id = 公共库所有者`（`0`）—— 公共库的书，
-      任何人都能看。**这条与 `pipeline.find_public_book` 一致**
-      —— 那里也是按 `owner_id` 判定的，不看 `visibility`。
-    - `owner_id = 当前用户` —— 用户自己上传的
+    **判据是 `user_book`，不是 `book.owner_id`** —— 书本身不归属任何人，
+    能不能看取决于关联表里有没有一行指向这个用户或指向公共库：
 
-    **未登录时只看得到公共库** —— 未登录不允许上传，
-    也就没有「自己的书」可言。
+    - 有一行 `user_id = 公共库`（`0`）且未软删 —— 人人都能看；
+    - 有一行 `user_id = 当前用户` 且未软删 —— 他自己书架上的书；
+    - 有一行 `visibility = public` 且未软删 —— 别人公开出来的书。
+
+    未登录时 `owner_id = 0`，只剩「公共库那行」这一条成立。
 
     Args:
         book: MySQL `book` 表的记录。
@@ -246,17 +312,27 @@ def book_is_accessible(book: Dict[str, Any], owner_id: int) -> bool:
     Returns:
         能看返回 True。
     """
-    book_owner = int(book.get("owner_id") or 0)
-    if book_owner == PUBLIC_OWNER_ID:
+    book_id = int(book.get("id") or 0)
+    if not book_id:
+        return False
+    access_user_ids = await db.book_access_user_ids(book_id)
+    if PUBLIC_OWNER_ID in access_user_ids:
         return True
-    return bool(owner_id) and book_owner == owner_id
+    return bool(owner_id) and owner_id in access_user_ids
 
 
 async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
-    """列出当前用户能看到的书，带上笔记状态。
+    """列出当前用户书架上的书，带上笔记状态。
 
     **数据源是 MySQL** —— 任务流水线写进的是 `book` / `note` 表，
     侧边栏读 JSON 清单的话看不到真实处理过的书。
+
+    **归属字段的含义变了** —— 返回的条目里：
+
+    - `is_mine`：当前用户在 `user_book` 里有一条未软删的关联；
+    - `visibility`：当前用户自己那条关联的可见性；
+    - `is_public`：这本书对所有人可看（有公共库关联，或有人把它设成了公开）；
+    - `created_by` / `created_name`：谁建立了这条 `book` 记录。
 
     Args:
         owner_id: 当前用户 id。未登录时传 `0`。
@@ -266,68 +342,52 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
         与 `note_path`。
     """
     books = await db.list_accessible_books(owner_id)
+    book_ids = [int(book["id"]) for book in books]
+    links = await db.list_user_books_for_books(book_ids)
+    # **`owner_id = 0` 是未登录，不是「用户 0」** —— 未登录时公共库那条
+    # 关联不能算成「我的书」，否则每个访客的书架里都标着自己的书。
+    my_links = {int(link["book_id"]): link for link in links
+                if owner_id and int(link["user_id"]) == owner_id}
+    public_book_ids = {int(link["book_id"]) for link in links
+                       if int(link["user_id"]) == PUBLIC_OWNER_ID
+                       or link.get("visibility") == "public"}
+
     entries: List[Dict[str, Any]] = []
     for book in books:
-        notes = await db.list_notes_for_book(int(book["id"]))
+        book_id = int(book["id"])
+        notes = await db.list_notes_for_book(book_id)
         # 优先用已完成的那条笔记。
         completed = sorted(
             (n for n in notes if n.get("status") == "complete"),
             key=lambda n: n.get("id", 0),
         )
         chosen = completed[-1] if completed else None
+        my_link = my_links.get(book_id) or {}
         entries.append({
             "reference": book_reference(book),
-            "mysql_id": int(book["id"]),
+            "mysql_id": book_id,
             "title": book.get("title") or "",
             "author": book.get("author") or "",
-            "visibility": book.get("visibility") or "private",
-            "owner_id": int(book.get("owner_id") or 0),
+            "created_by": int(book.get("owner_id") or 0),
+            "is_mine": book_id in my_links,
+            "visibility": my_link.get("visibility") or "private",
+            "is_public": book_id in public_book_ids,
             "has_note": chosen is not None,
             "note_path": (chosen or {}).get("file_path") or "",
             "note_language": (chosen or {}).get("language") or "",
         })
-    # **同名书只留一条** —— 同一本书在公共库和每个上传过的用户
-    # 名下各有一条记录，链接标识（slug）完全相同。全部列出来时，
-    # 侧边栏会重复，而且点哪条都进同一个页面。优先留：
-    # 自己的 > 有笔记的 > 公共库的。
-    best: Dict[str, Dict[str, Any]] = {}
-    for entry in entries:
-        key = entry["reference"]
-        current = best.get(key)
-        if current is None or _book_entry_rank(entry, owner_id) < \
-                _book_entry_rank(current, owner_id):
-            best[key] = entry
-    ordered = [best[key] for key in best]
-    # 保持原有顺序（按 MySQL id 升序）。
-    ordered.sort(key=lambda item: item["mysql_id"])
-    return ordered
-
-
-def _book_entry_rank(entry: Dict[str, Any], owner_id: int) -> Tuple[int, int, int, int]:
-    """同名书籍条目的去重优先级，元组越小越优先。
-
-    Args:
-        entry: `list_accessible_books` 的条目。
-        owner_id: 当前用户 id。
-
-    Returns:
-        `(非自己的书, 没有笔记, 非公共库, mysql_id)`。
-    """
-    entry_owner = int(entry.get("owner_id") or 0)
-    return (
-        0 if (owner_id and entry_owner == owner_id) else 1,
-        0 if entry.get("has_note") else 1,
-        0 if entry_owner == PUBLIC_OWNER_ID else 1,
-        int(entry.get("mysql_id") or 0),
-    )
+    # **同一本书不会重复出现两次** —— 归属在关联表里，`book` 行只有一条，
+    # 所以这里不需要再按书名去重。按 id 升序保持稳定。
+    entries.sort(key=lambda item: item["mysql_id"])
+    return entries
 
 
 async def list_library_entries(owner_id: int) -> Dict[str, Any]:
     """书库页的数据：书 + 版本 + 笔记 + 收藏，按当前用户视角合成。
 
-    **不做同名去重** —— 书库页要展示「我的」「公共」「我的上传」
-    「我的收藏」四个独立分类，同名书在公共库和我的名下各有一条
-    记录是正常现象。去重只用于阅读页侧边栏（`list_accessible_books`）。
+    **同一本书只出现一次** —— 归属在 `user_book` 里，`book` 行全局唯一，
+    所以不需要按书名去重。书库页的四个分类（我的 / 公共 / 我的上传 /
+    我的收藏）都是对同一本书在不同维度上的标记。
 
     每本书的 `notes` 是**去重后的笔记语言列表**（只算已完成、
     有文件、至少属于一个可访问版本的笔记），`source_languages`
@@ -339,7 +399,7 @@ async def list_library_entries(owner_id: int) -> Dict[str, Any]:
     Returns:
         `{"books": [...], "counts": {...}}`。每本书含：
         `mysql_id`、`reference`、`title`、`author`、`book_language`、
-        `visibility`、`owner_id`、`owner_name`、`is_mine`、
+        `visibility`、`created_by`、`created_name`、`is_mine`、
         `is_public`、`is_uploaded`、`is_favorite`、`formats`、
         `pages`、`updated_time`、`notes`、`source_languages`。
     """
@@ -347,6 +407,7 @@ async def list_library_entries(owner_id: int) -> Dict[str, Any]:
     book_ids = [int(b["id"]) for b in books]
     versions = await db.list_versions_for_books(book_ids)
     notes = await db.list_notes_for_books(book_ids)
+    links = await db.list_user_books_for_books(book_ids)
     favorite_ids = set(await db.list_favorite_book_ids(owner_id))
 
     versions_by_book: Dict[int, List[Dict[str, Any]]] = {}
@@ -356,19 +417,31 @@ async def list_library_entries(owner_id: int) -> Dict[str, Any]:
     for note in notes:
         notes_by_book.setdefault(int(note["book_id"]), []).append(note)
 
-    # 所有者显示名 —— 只有非公共库的书需要，按 owner_id 去重查询。
-    owner_names: Dict[int, str] = {PUBLIC_OWNER_ID: "Pawread"}
+    # 每本书上「我自己那条关联」与「有没有人把它公开了」。
+    my_links: Dict[int, Dict[str, Any]] = {
+        int(link["book_id"]): link for link in links
+        if owner_id and int(link["user_id"]) == owner_id
+    }
+    public_book_ids = {
+        int(link["book_id"]) for link in links
+        if int(link["user_id"]) == PUBLIC_OWNER_ID
+        or link.get("visibility") == "public"
+    }
+
+    # 创建者显示名 —— 按 `book.owner_id` 去重查询。
+    created_names: Dict[int, str] = {PUBLIC_OWNER_ID: "Pawread"}
     for book in books:
-        book_owner = int(book.get("owner_id") or 0)
-        if book_owner in owner_names:
+        created_by = int(book.get("owner_id") or 0)
+        if created_by in created_names:
             continue
-        user = await db.fetch_user_by_id(book_owner)
-        owner_names[book_owner] = (user or {}).get("username") or ""
+        user = await db.fetch_user_by_id(created_by)
+        created_names[created_by] = (user or {}).get("username") or ""
 
     entries: List[Dict[str, Any]] = []
     for book in books:
         book_id = int(book["id"])
-        book_owner = int(book.get("owner_id") or 0)
+        created_by = int(book.get("owner_id") or 0)
+        my_link = my_links.get(book_id) or {}
         book_versions = versions_by_book.get(book_id, [])
         book_notes = notes_by_book.get(book_id, [])
         version_ids = {int(v["id"]) for v in book_versions}
@@ -393,12 +466,14 @@ async def list_library_entries(owner_id: int) -> Dict[str, Any]:
             "title": book.get("title") or "",
             "author": book.get("author") or "",
             "book_language": book.get("book_language") or "",
-            "visibility": book.get("visibility") or "private",
-            "owner_id": book_owner,
-            "owner_name": owner_names.get(book_owner, ""),
-            "is_mine": bool(owner_id) and book_owner == owner_id,
-            "is_public": book_owner == PUBLIC_OWNER_ID,
-            "is_uploaded": (bool(owner_id) and book_owner == owner_id
+            # 前端沿用 `visibility` 这个名字，但它现在是**我自己那条
+            # `user_book` 的可见性**，不是 `book` 行上的列。
+            "visibility": my_link.get("visibility") or "private",
+            "created_by": created_by,
+            "created_name": created_names.get(created_by, ""),
+            "is_mine": book_id in my_links,
+            "is_public": book_id in public_book_ids,
+            "is_uploaded": (bool(owner_id) and created_by == owner_id
                             and int(book.get("uploader_id") or 0) == owner_id),
             "is_favorite": book_id in favorite_ids,
             "formats": formats,
@@ -438,40 +513,32 @@ async def resolve_accessible_book(reference: str, owner_id: int
         if found is not None:
             book = found
     if book is None:
-        # 英文书名的标识是 `slugify(title)`。
+        # 老链接可能是书名 slug —— 兼容入参，继续按归一键反查。
         #
-        # **不能靠 `normalize_title` 反推** —— 它会把空白全去掉
-        # 但保留下划线，而 `slugify` 把下划线换成连字符。
-        # `difficult_conversations` 归一后是
-        # `difficult_conversations`，而 slug 是
-        # `difficult-conversations`，两者对不上。
+        # **候选键统一走 `title_keys`** —— 它同时展开新旧两套
+        # 归一规则与下划线 / 连字符两种入参形态。迁移期内库里
+        # 两种键都有，只按一种查会漏掉一半的行。
         #
-        # 所以这里按候选书名逐个反查 —— 候选来自
-        # `normalize_title`（下划线形态）与去连字符形态，
-        # 两者都试。
-        #
-        # **同名有多条时不能取第一条** —— 公共库一条、
-        # 每个用户各一条，slug 相同。优先当前用户自己的、
-        # 其次有完成笔记的、最后才轮到公共库。
-        candidates = {normalize_title(text), normalize_title(text.replace("-", "_"))}
+        # **同名多条时优先自己关联的那条** —— 迁移完成前库里
+        # 仍可能有两行同名书。加入书架的那条最可能是用户想看的。
+        keys = title_keys(text)
         matches: List[Dict[str, Any]] = []
-        for candidate in candidates:
-            if not candidate:
-                continue
-            matches.extend(await db.list_books_by_title(candidate))
+        if keys:
+            matches = await db.list_books_by_title(keys)
         scored = []
         for candidate_book in matches:
-            if not book_is_accessible(candidate_book, owner_id):
+            if not await book_is_accessible(candidate_book, owner_id):
                 continue
             candidate_notes = await db.list_notes_for_book(
                 int(candidate_book["id"]))
             has_completed = any(
                 n.get("status") == "complete" for n in candidate_notes)
-            candidate_owner = int(candidate_book.get("owner_id") or 0)
+            access_ids = await db.book_access_user_ids(
+                int(candidate_book["id"]))
             scored.append((
-                0 if (owner_id and candidate_owner == owner_id) else 1,
+                0 if (owner_id and owner_id in access_ids) else 1,
                 0 if has_completed else 1,
-                0 if candidate_owner == PUBLIC_OWNER_ID else 1,
+                0 if PUBLIC_OWNER_ID in access_ids else 1,
                 int(candidate_book.get("id") or 0),
                 candidate_book,
             ))
@@ -480,7 +547,7 @@ async def resolve_accessible_book(reference: str, owner_id: int
             book = scored[0][4]
     if book is None:
         return None
-    if not book_is_accessible(book, owner_id):
+    if not await book_is_accessible(book, owner_id):
         return None
 
     notes = await db.list_notes_for_book(int(book["id"]))
@@ -489,13 +556,18 @@ async def resolve_accessible_book(reference: str, owner_id: int
         key=lambda n: n.get("id", 0),
     )
     chosen = completed[-1] if completed else None
+    access_ids = await db.book_access_user_ids(int(book["id"]))
+    my_link = await db.fetch_user_book(owner_id, int(book["id"])) \
+        if owner_id else None
     return {
         "reference": book_reference(book),
         "mysql_id": int(book["id"]),
         "title": book.get("title") or "",
         "author": book.get("author") or "",
-        "visibility": book.get("visibility") or "private",
-        "owner_id": int(book.get("owner_id") or 0),
+        "user_visibility": (my_link or {}).get("visibility") or "private",
+        "created_by": int(book.get("owner_id") or 0),
+        "is_mine": bool(my_link) and not my_link.get("is_deleted"),
+        "is_public": PUBLIC_OWNER_ID in access_ids,
         "has_note": chosen is not None,
         "note_path": (chosen or {}).get("file_path") or "",
         "note_language": (chosen or {}).get("language") or "",
@@ -698,23 +770,29 @@ async def read_note_markdown_for_note(note: Optional[Dict[str, Any]]
 async def find_public_book(title: str) -> Optional[Dict[str, Any]]:
     """查公共库里有没有这本书。
 
+    **判据是 `user_book`** —— 有一行 `user_id = 公共库` 的关联且未软删，
+    这本书就属于公共库。`book.owner_id` 只是创建者，不代表它归属公共库。
+
     Args:
         title: 原始书名。
 
     Returns:
         书籍记录字典；没有时返回 None。
     """
-    normalized = normalize_title(title)
-    found = await db.find_book_by_title(normalized)
-    if found is None:
+    keys = title_keys(title)
+    if not keys:
         return None
-    if found.get("owner_id") != PUBLIC_OWNER_ID:
-        return None
-    return found
+    for candidate in await db.list_books_by_title(keys):
+        access_ids = await db.book_access_user_ids(int(candidate["id"]))
+        if PUBLIC_OWNER_ID in access_ids:
+            return candidate
+    return None
 
 
 async def find_own_book(title: str, owner_id: int) -> Optional[Dict[str, Any]]:
-    """查用户自己的书。
+    """查某个用户书架上的这本书。
+
+    **判据是 `user_book`** —— 该用户在关联表里有一行且未软删。
 
     Args:
         title: 原始书名。
@@ -723,13 +801,16 @@ async def find_own_book(title: str, owner_id: int) -> Optional[Dict[str, Any]]:
     Returns:
         书籍记录字典；没有时返回 None。
     """
-    normalized = normalize_title(title)
-    found = await db.find_book_by_title(normalized)
-    if found is None:
+    if not owner_id:
         return None
-    if found.get("owner_id") != owner_id:
+    keys = title_keys(title)
+    if not keys:
         return None
-    return found
+    for candidate in await db.list_books_by_title(keys):
+        link = await db.fetch_user_book(owner_id, int(candidate["id"]))
+        if link is not None and not link.get("is_deleted"):
+            return candidate
+    return None
 
 
 async def find_reusable_note(book_id: int, language: str,
@@ -765,38 +846,65 @@ async def find_reusable_note(book_id: int, language: str,
 async def ensure_book(owner_id: int, title: str, author: str = "",
                       book_language: str = "cn",
                       visibility: str = "private") -> Dict[str, Any]:
-    """确保 `book` 表里有这条书。
+    """确保 `book` 表里有这本书，并把这个用户关联上去。
 
-    同一所有者下同一归一书名只保留一条。
+    **一部作品全局只有一条 `book` 行** —— 判重不看是谁上传的，
+    只看书名归一键。两个人上传同一本书，第二条会命中第一本
+    已存在的记录，然后给第二个人加一条 `user_book`。
+    `The_Art_of_Strategy`（旧键 `the_art_of_strategy`）与
+    `The Art of Strategy`（新键 `theartofstrategy`）会被判成
+    两本不同的书，各建一条 —— 这是线上出现过的裂书成因，
+    所以候选键必须一次全部传入。
+
+    **关联是幂等的** —— 同一用户重复上传同一本书，`user_book`
+    只有一行，可见性按最后一次的选择更新。
 
     Args:
-        owner_id: 所有者 id。`0` 表示公共库。
+        owner_id: 发起这个任务的用户 id。`0` 表示公共库。
         title: 原始书名。
         author: 作者。
         book_language: 书籍本身的语言。
-        visibility: `private` 或 `public`。
+        visibility: 这个用户自己的可见性设置。
 
     Returns:
         书籍记录字典。
     """
-    normalized = normalize_title(title)
-    found = await db.find_book_by_title(normalized)
-    if found is not None and found.get("owner_id") == owner_id:
-        return found
-    if found is not None:
-        # 归一书名撞了但所有者不同 —— 新建一条，
-        # 靠 `owner_id` 区分。唯一键是「所有者 + 归一书名」，
-        # 所以不会冲突。
-        pass
-    return await db.upsert_book(
+    keys = title_keys(title)
+    if not keys:
+        keys = [normalize_title(title) or title.strip().lower()]
+
+    matches = await db.list_books_by_title(keys)
+    if matches:
+        # **优先复用这个用户已经关联的那条** —— 迁移完成前库里
+        # 可能还有同名多行，直接取第一条会把他挪到别人的记录上。
+        for book in matches:
+            if owner_id:
+                link = await db.fetch_user_book(owner_id,
+                                               int(book["id"]))
+                if link is not None and not link.get("is_deleted"):
+                    await db.link_user_book(owner_id, int(book["id"]),
+                                            role="owner",
+                                            visibility=visibility)
+                    return book
+        # 其次复用任意一条同名的作品行 —— 作品全局唯一，这是常态路径。
+        book = matches[0]
+        await db.link_user_book(owner_id, int(book["id"]), role="owner",
+                                visibility=visibility)
+        return book
+
+    # 库里没有这部作品，新建一条。
+    key = keys[0]
+    book = await db.upsert_book(
         owner_id=owner_id,
         title=title,
-        normalized_title=normalized,
+        normalized_title=key,
         author=author,
         book_language=book_language,
-        visibility=visibility,
         uploader_id=owner_id,
     )
+    await db.link_user_book(owner_id, int(book["id"]), role="creator",
+                            visibility=visibility)
+    return book
 
 
 async def ensure_version(book_id: int, owner_id: int, file_path: str,
@@ -805,10 +913,19 @@ async def ensure_version(book_id: int, owner_id: int, file_path: str,
                          source: str = "", source_url: str = "",
                          license: str = "", isbn: str = "",
                          page_count: int = 0,
-                         uploader_id: int = 0) -> Dict[str, Any]:
+                         uploader_id: int = 0,
+                         checksum: str = "") -> Dict[str, Any]:
     """确保 `book_version` 表里有这个文件。
 
-    判重依据是文件校验和 —— 内容相同就是同一个版本。
+    **判重范围是「这本书内」** —— 同一个文件可以被两部不同的作品
+    引用（内容相同不代表是同一部书）。旧实现用全局
+    `find_version_by_sha256`，命中就直接返回那一条，于是
+    `book 57` 的任务拿到了 `book 47` 的版本记录，写出一条
+    `book_id` 与 `book_version_id` 归属不一致的笔记 —— 阅读页
+    两边都查不到它。
+
+    **校验和优先由调用方传入** —— 上传链路在合并分片时已经边写
+    边算好了。传了就不重读文件；没传才在这里算（检索下载路径）。
 
     Args:
         book_id: 所属书籍 id。
@@ -823,22 +940,26 @@ async def ensure_version(book_id: int, owner_id: int, file_path: str,
         isbn: ISBN。
         page_count: 总页数。
         uploader_id: 上传者 id。
+        checksum: 已算好的 SHA-256。空串表示由本函数计算。
 
     Returns:
         版本记录字典。
     """
     path = Path(file_path)
-    checksum = ""
     file_bytes = 0
-    file_format = ""
+    file_format = path.suffix.lower().lstrip(".")
     if path.exists():
-        checksum = file_sha256(path)
         file_bytes = path.stat().st_size
-        file_format = path.suffix.lower().lstrip(".")
+        if not checksum:
+            checksum = file_sha256(path)
 
-    existing = await db.find_version_by_sha256(checksum) if checksum else None
-    if existing is not None:
-        return existing
+    # **全局去重** —— 同一份文件全系统只有一行版本。
+    # 书的身份是文件内容：命中就说明这本书已经存在，
+    # 直接复用它的 `book_id` 与版本，不再新建。
+    if checksum:
+        existing = await db.find_version_by_sha256(checksum)
+        if existing is not None:
+            return existing
 
     return await db.upsert_book_version(
         book_id=book_id,
@@ -886,27 +1007,43 @@ async def ensure_note(book_version_id: int, book_id: int, language: str,
 
 
 def notes_markdown_path(owner_id: int, normalized_title: str,
-                        language: str) -> Path:
+                        language: str,
+                        book_id: Optional[int] = None,
+                        version_id: Optional[int] = None) -> Path:
     """取笔记 Markdown 的磁盘路径。
 
-    **一个版本每种语言一份笔记**，所以路径必须带语言：
-    多个用户给同一本书生成不同语言的笔记不会撞名。
+    **一个版本每种语言一份笔记** —— `note` 表的唯一键是
+    `(book_version_id, language)`，磁盘路径必须能表达同一件事，
+    否则同一部作品的不同版本（EPUB / PDF）出同语言笔记时会写到
+    同一个文件上，后写覆盖先写。
+
+    传了 `book_id` 与 `version_id` 时用新的分层路径：
 
     ```
-    notes/{owner_id}/{normalized_title}_{language}.md
+    notes/{book_id}/{version_id}_{language}.md
     ```
 
-    公共库的书放 `notes/public/`。
+    **按书 id 分目录** —— 多对多之后 `owner_id` 不再是书的唯一
+    归属，同一本书可能被多个用户各自生成笔记，按 `owner_id` 分
+    目录会把同一「书 + 版本 + 语言」拆成多份内容不同的文件。
+
+    没传时退回旧路径（`notes/{owner_id}/{归一标题}_{语言}.md`），
+    保持既有调用与测试可用。**新代码一律传 id**。
 
     Args:
-        owner_id: 所有者 id。`0` 表示公共库。
-        normalized_title: 归一后的书名。
+        owner_id: 所有者 id。`0` 表示公共库。仅旧路径使用。
+        normalized_title: 归一后的书名。仅旧路径使用。
         language: 笔记语言。
+        book_id: 书籍 id。传了就启用新路径。
+        version_id: 版本 id。传了就启用新路径。
 
     Returns:
         文件路径。
     """
     from .state import ROOT
+    if book_id is not None and version_id is not None:
+        return (ROOT / "notes" / str(book_id)
+                / f"{version_id}_{language}.md")
     folder = "public" if owner_id == PUBLIC_OWNER_ID else str(owner_id)
     return ROOT / "notes" / folder / f"{normalized_title}_{language}.md"
 

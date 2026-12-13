@@ -79,10 +79,14 @@ async function api(url, opts = {}) {
     // 失败原因用后端的 `error` 字段 —— 它是给用户看的文案，
     // 已经按请求的语言给过了。这里只在前端兜底，
     // 用 HTTP 状态码，不写死某一种语言。
-    const msg = (data && data.error) || `HTTP ${res.status}`;
+    const msg = window.PawreadI18n ? window.PawreadI18n.errorText(data, res.status) : ((data && data.error) || `HTTP ${res.status}`);
     pawreadLog('api_failed', { method, url, ms, status: res.status,
       error: msg });
-    throw new Error(msg);
+    const err = new Error(msg);
+    err.errorCode = (data && data.error_code) || '';
+    err.errorParams = (data && data.error_params) || {};
+    err.status = res.status;
+    throw err;
   }
   pawreadLog('api_done', { method, url, ms, status: res.status });
   return data;
@@ -126,51 +130,69 @@ function toast(msg, isErr, options) {
     return undefined;
   }
 
-  // 带确认按钮 —— 等用户选。
+  // 带确认按钮 —— 居中弹窗，样式与书库页删除确认弹窗一致。
   return new Promise((resolve) => {
-    const text = document.createElement('span');
-    text.className = 'flex-1 min-w-0';
-    text.textContent = msg;
+    const overlay = document.createElement('div');
+    overlay.className = 'fixed inset-0 z-[90] bg-black/30 backdrop-blur-sm flex items-center justify-center p-4';
+
+    const card = document.createElement('div');
+    card.className = 'w-full max-w-sm rounded-2xl bg-white/95 backdrop-blur-xl shadow-[0_24px_60px_rgba(22,28,39,0.18)] border border-black/[0.06] p-5 flex flex-col gap-3';
+
+    const titleEl = document.createElement('h3');
+    titleEl.className = 'text-[16px] font-medium text-on-surface';
+    titleEl.textContent = options.titleText || msg;
+
+    const messageEl = document.createElement('p');
+    messageEl.className = 'text-[13px] leading-relaxed text-on-surface-variant';
+    messageEl.textContent = options.titleText ? msg : '';
+
+    const actions = document.createElement('div');
+    actions.className = 'flex items-center justify-end gap-2 pt-2';
 
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.className = 'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-colors bg-white/15 hover:bg-white/25 text-inherit';
+    cancelBtn.className = 'h-9 px-4 rounded-full bg-black/[0.04] hover:bg-black/[0.07] text-[13px] text-on-surface transition-colors';
     // 默认文案取自 i18n 表 —— 不写死中文。
     cancelBtn.textContent = options.cancelText
       || (window.PawreadI18n ? window.PawreadI18n.t('common.cancel') : 'Cancel');
 
     const confirmBtn = document.createElement('button');
     confirmBtn.type = 'button';
-    confirmBtn.className = 'px-3 py-1 rounded-full font-label-sm text-label-sm font-semibold transition-colors bg-white text-[#161c27] hover:bg-[#fdf2f8]';
+    confirmBtn.className = 'h-9 px-5 rounded-full bg-obsidian hover:bg-obsidian/85 text-[13px] font-medium text-white transition-colors cursor-pointer';
     confirmBtn.textContent = options.confirmText;
 
     let settled = false;
     function settle(result) {
       if (settled) return;
       settled = true;
-      el.remove();
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
       resolve(result);
+    }
+
+    function onKey(e) {
+      if (e.key === 'Escape') settle(false);
     }
 
     cancelBtn.addEventListener('click', () => settle(false));
     confirmBtn.addEventListener('click', () => settle(true));
-    // 10 秒不选就当取消 —— 不能让一条提示永远挂在那儿。
-    const timer = setTimeout(() => settle(false), 10000);
-
-    el.appendChild(text);
-    el.appendChild(cancelBtn);
-    el.appendChild(confirmBtn);
-    host.appendChild(el);
-
-    // 提示被外部移除时也要结束等待。
-    const observer = new MutationObserver(() => {
-      if (!el.isConnected) {
-        clearTimeout(timer);
-        observer.disconnect();
-        settle(false);
-      }
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) settle(false);
     });
-    observer.observe(host, { childList: true });
+    document.addEventListener('keydown', onKey);
+
+    if (!options.titleText) {
+      // 未传标题时，整条消息作标题，并隐藏空的消息段。
+      messageEl.classList.add('hidden');
+    }
+    actions.appendChild(cancelBtn);
+    actions.appendChild(confirmBtn);
+    card.appendChild(titleEl);
+    card.appendChild(messageEl);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    confirmBtn.focus();
   });
 }
 
@@ -180,15 +202,17 @@ function toast(msg, isErr, options) {
  * **删除这类不可撤销的操作用它** —— 浏览器原生的
  * `window.confirm` 会打断整个页面的视觉，也不符合页面风格。
  *
- * @param {string} msg 文字
+ * @param {string} msg 消息段文字；传了 titleText 时作正文，否则作标题。
  * @param {string} confirmText 确认按钮文字
  * @param {string} [cancelText] 取消按钮文字
+ * @param {string} [titleText] 标题段文字。给了就与 msg 分成标题加正文两段。
  * @returns {Promise<boolean>} 用户确认返回 true
  */
-function toastConfirm(msg, confirmText, cancelText) {
+function toastConfirm(msg, confirmText, cancelText, titleText) {
   return toast(msg, false, {
     confirmText: confirmText,
     cancelText: cancelText,
+    titleText: titleText,
   });
 }
 

@@ -224,13 +224,18 @@
     </a>
 
     <nav class="hidden md:flex items-center gap-8">
-      {% for item in nav %}
-      {% set active = item['key'] == page %}
-      <a class="relative py-2 font-label-md text-[14px] transition-colors {% if active %}text-[#000000] font-semibold{% else %}text-on-surface-variant hover:text-[#000000] font-medium{% end %}"
-         href="{{ item['href'] }}" data-i18n="{{ item['i18n'] }}">
-        {% if active %}<span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      <a class="{% if page == 'ingest' %}relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors{% else %}py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors{% end %}" href="/">
+        <span data-i18n="t5.navGenerate"></span>
+{% if page == 'ingest' %}        <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
       </a>
-      {% end %}
+      <a class="{% if page == 'library' %}relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors{% else %}py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors{% end %}" href="/library">
+        <span data-i18n="t5.navLibrary"></span>
+{% if page == 'library' %}        <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      </a>
+      <a class="{% if page == 'reader' %}relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors{% else %}py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors{% end %}" href="/pawnotes">
+        <span data-i18n="t5.navAllNotes"></span>
+{% if page == 'reader' %}        <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      </a>
     </nav>
 
     <div class="flex items-center gap-2.5 shrink-0">
@@ -265,11 +270,14 @@
           </button>
 
           <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
-            <div class="user-dropdown-item" style="display: inline-block; cursor: default;">
-              <span class="user-menu-avatar"
-                    style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+            <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
+{% if user['picture'] %}
+              <img src="{{ user['picture'] }}" alt="{{ user['name'] }}" class="user-menu-avatar object-cover" referrerpolicy="no-referrer"/>
+{% else %}
+              <span class="user-menu-avatar" style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+{% end %}
               <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
-            </div>
+            </a>
             <div class="user-dropdown-divider"></div>
             <a class="user-dropdown-item" href="/user/logout">
               <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
@@ -279,7 +287,7 @@
         </div>
       {% else %}
         <a class="inline-flex items-center justify-center h-10 px-5 rounded-full font-label-md text-[13.5px] font-semibold transition-all bg-white/90 text-on-surface hover:bg-white border border-pink-100/90 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.14)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
-           href="/login?next={{ request.uri }}" data-i18n="t5.login"></a>
+           href="/login?next=/" data-i18n="t5.login"></a>
       {% end %}
     </div>
   </div>

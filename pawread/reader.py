@@ -21,7 +21,7 @@ from . import language
 from .env import get_int
 from .extract import TextChunk
 from .language import detect_language, self_name
-from .llm import LLMClient, LLMUsage
+from .llm import LLMClient, LLMUsage, QuotaExhaustedError
 from .logging_util import log as _log
 from .prompt_loader import get_prompt_loader
 
@@ -60,6 +60,31 @@ def chunk_concurrency() -> int:
 
 #: 模型判定为「装饰性内容」时的输出标记。
 SKIP_MARKER = "SKIP"
+
+#: 服务瞬时失败（额度不足、欠费、限流、网络等）时的跳过原因。
+#: 这类块不是「已处理完」，不能落成终态 —— 否则断点恢复时会
+#: 把它当成品读回、永远不重跑。额度问题须由任务级失败提示引导。
+SERVICE_UNAVAILABLE_REASON = "笔记生成服务暂不可用，请稍后重试或联系 support。"
+
+
+def _legacy_skip_code(saved: Any) -> str:
+    """旧落盘记录没有 `skip_code` 时，按中文原因反推结构化代码。"""
+    reason = str(saved.get("skip_reason") or "")
+    if reason == SERVICE_UNAVAILABLE_REASON:
+        return "service_unavailable"
+    if reason.startswith("正文仅"):
+        return "insufficient"
+    if reason == "模型判定为装饰性内容":
+        return "decorative"
+    if reason == "模型没有产出笔记正文":
+        return "empty_body"
+    return ""
+
+
+def _legacy_skip_chars(saved: Any) -> int:
+    """从旧文案「正文仅 N 字符」里抠出字符数。"""
+    m = re.search(r"正文仅\s*(\d+)\s*字符", str(saved.get("skip_reason") or ""))
+    return int(m.group(1)) if m else 0
 
 #: 判定「笔记是否用了目标语言」的最小字母数。低于此值说明模型没翻译
 #: —— 实测同一份提示词下，有时会直接返回英文原文。
@@ -126,7 +151,12 @@ class ChunkNote:
         chapter: 所属章节名。
         note: 笔记正文；被跳过时为空串。
         skipped: 是否被判定为装饰性内容。
-        skip_reason: 跳过原因（给用户看的包装文案）。
+        skip_reason: 跳过原因（中文兜底文案，仅日志与排查用）。
+        skip_code: 跳过原因的结构化代码（`insufficient` / `decorative` /
+            `empty_body` / `service_unavailable`）。前端文案一律按它去
+            `i18n.js` 取对应语言的键，禁止把 `skip_reason` 中文原样
+            插值到界面上 —— 英文界面会冒出中文。
+        skip_chars: `insufficient` 时该块的近似字符数，供文案插值。
         error: 真实错误原文，只进日志、不展示给前端。
         usage: 本次调用的用量记录。
         chapter_title: 章节标题（原文）。来源优先级：
@@ -141,6 +171,8 @@ class ChunkNote:
     note: str = ""
     skipped: bool = False
     skip_reason: str = ""
+    skip_code: str = ""
+    skip_chars: int = 0
     error: str = ""
     usage: Optional[LLMUsage] = None
     chapter_title: str = ""
@@ -160,6 +192,8 @@ class ChunkNote:
             "note": self.note,
             "skipped": self.skipped,
             "skip_reason": self.skip_reason,
+            "skip_code": self.skip_code,
+            "skip_chars": self.skip_chars,
             # 真实错误只进日志与排查，前端只用 skip_reason。
             "error": self.error,
             "usage": self.usage.to_dict() if self.usage else None,
@@ -769,6 +803,8 @@ def read_chunks(client: LLMClient,
                     skipped=True,
                     skip_reason=(f"正文仅 {chunk.approx_chars} 字符，"
                                  f"低于最小可总结长度"),
+                    skip_code="insufficient",
+                    skip_chars=chunk.approx_chars,
                 ))
                 continue
 
@@ -816,7 +852,8 @@ def read_chunks(client: LLMClient,
                     chapter=chunk.chapter,
                     skipped=True,
                     # 对外文案是包装过的，日志与排查仍要看到真实原因。
-                    skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+                    skip_reason=SERVICE_UNAVAILABLE_REASON,
+                    skip_code="service_unavailable",
                     error=judge_error,
                 ))
                 continue
@@ -828,6 +865,7 @@ def read_chunks(client: LLMClient,
                     chapter=chunk.chapter,
                     skipped=True,
                     skip_reason="模型判定为装饰性内容",
+                    skip_code="decorative",
                     usage=judge_usage,
                 ))
                 continue
@@ -844,7 +882,8 @@ def read_chunks(client: LLMClient,
                 end_page=chunk.end_page,
                 chapter=chunk.chapter,
                 skipped=True,
-                skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+                skip_reason=SERVICE_UNAVAILABLE_REASON,
+                    skip_code="service_unavailable",
             ))
             continue
 
@@ -973,6 +1012,9 @@ async def read_chunks_resumable(client: LLMClient,
     stop_flag = False
     #: 这个任务是否被中止过。用来在汇总日志里标出来。
     cancelled = False
+    #: 额度耗尽异常 —— 某块撞到闸门后整本停下，由任务级统一提示，
+    #: 不让其余块继续逐个撞闸门并被吞成「服务暂不可用」。
+    quota_error: Optional[QuotaExhaustedError] = None
     #: 在飞块数 —— 中止之后它不降下来，就说明在飞的 LLM 请求还在跑。
     in_flight = 0
     #: 每一块的耗时。键是块序号，值是毫秒数。
@@ -996,11 +1038,13 @@ async def read_chunks_resumable(client: LLMClient,
             该块的笔记记录；中止时返回 None。
         """
         nonlocal finished_local, produced, stop_flag, in_flight
-        nonlocal chunk_timings, cancelled
+        nonlocal chunk_timings, cancelled, quota_error
 
         chunk_started = time.monotonic()
         processing = False
         try:
+            if quota_error is not None:
+                return None
             # 用户中止了 —— 停下。已完成的块不丢，可以恢复。
             if await task_state.is_cancelled(task_id):
                 stop_flag = True
@@ -1014,6 +1058,12 @@ async def read_chunks_resumable(client: LLMClient,
             # 已完成的块直接读回磁盘上的笔记，不再调 LLM。
             if state in resume.TERMINAL_CHUNK_STATES:
                 saved = resume.load_chunk_note(task_id, chunk.index)
+                # ★ 服务瞬时失败落盘的记录不是成品 —— 额度/欠费/限流时
+                # ★ 整本被标成 skipped 并写了终态，直接读回会永远跳过
+                # ★ 这些块。跳过才对的只有内容不足与装饰性判定。
+                if saved and saved.get("skipped") \
+                        and saved.get("skip_reason") == SERVICE_UNAVAILABLE_REASON:
+                    saved = None
                 if saved:
                     note = ChunkNote(
                         chunk_index=saved.get("chunk_index", chunk.index),
@@ -1025,6 +1075,9 @@ async def read_chunks_resumable(client: LLMClient,
                         note=saved.get("note", ""),
                         skipped=bool(saved.get("skipped", False)),
                         skip_reason=saved.get("skip_reason", ""),
+                        skip_code=(saved.get("skip_code") or _legacy_skip_code(saved)),
+                        skip_chars=int(saved.get("skip_chars")
+                                       or _legacy_skip_chars(saved)),
                     )
                     async with counter_lock:
                         notes.append(note)
@@ -1091,6 +1144,13 @@ async def read_chunks_resumable(client: LLMClient,
             if on_progress is not None:
                 on_progress(current, len(chunks))
             return note
+        except QuotaExhaustedError as exc:
+            # 不落盘、不标终态 —— 这块要等额度恢复或配了自己的 Key 后重跑。
+            stop_flag = True
+            quota_error = exc
+            _log("chunk_quota_exhausted", task_id, chunk=chunk.index,
+                 error=str(exc))
+            return None
         except asyncio.CancelledError:
             stop_flag = True
             cancelled = True
@@ -1142,6 +1202,9 @@ async def read_chunks_resumable(client: LLMClient,
     workers = [asyncio.create_task(worker()) for _ in range(worker_total)]
     # ★ 等所有 worker 结束 —— 中止时 worker 会提前退出。
     await asyncio.gather(*workers, return_exceptions=True)
+
+    if quota_error is not None:
+        raise quota_error
 
     # ★ 汇总 —— 每块耗时与在飞数，用来判断「是慢还是卡」。
     _log("chunks_finished", task_id, finished=finished_local,
@@ -1201,6 +1264,8 @@ async def _read_one_chunk(client: LLMClient,
                 skipped=True,
                 skip_reason=(f"正文仅 {chunk.approx_chars} 字符，"
                              f"低于最小可总结长度"),
+                skip_code="insufficient",
+                skip_chars=chunk.approx_chars,
             )
 
     body = chunk.text[:MAX_CHUNK_CHARS]
@@ -1229,6 +1294,10 @@ async def _read_one_chunk(client: LLMClient,
                 loader.render("reader", judge_version, **fields),
                 task_id=task_id,
                 max_tokens=64, temperature=0.0)
+        except QuotaExhaustedError:
+            # 额度耗尽不是单块失败 —— 上抛由任务级处理提示用户配 Key，
+            # 且不能把这一块落成终态（见 SERVICE_UNAVAILABLE_REASON）。
+            raise
         except Exception as exc:  # noqa: BLE001 - 判断失败不阻断
             verdict = ""
             judge_usage = None
@@ -1248,7 +1317,8 @@ async def _read_one_chunk(client: LLMClient,
                 end_page=chunk.end_page,
                 chapter=chunk.chapter,
                 skipped=True,
-                skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+                skip_reason=SERVICE_UNAVAILABLE_REASON,
+                skip_code="service_unavailable",
                 error=judge_error,
             )
         if _is_skip(verdict):
@@ -1259,6 +1329,7 @@ async def _read_one_chunk(client: LLMClient,
                 chapter=chunk.chapter,
                 skipped=True,
                 skip_reason="模型判定为装饰性内容",
+                    skip_code="decorative",
                 usage=judge_usage,
             )
 
@@ -1268,6 +1339,8 @@ async def _read_one_chunk(client: LLMClient,
         content, usage = await _complete_async(
             client, prompt, task_id=task_id,
             max_tokens=4000, temperature=0.2)
+    except QuotaExhaustedError:
+        raise
     except Exception as exc:  # noqa: BLE001 - 单块失败不应中断整本
         return ChunkNote(
             chunk_index=chunk.index,
@@ -1275,7 +1348,8 @@ async def _read_one_chunk(client: LLMClient,
             end_page=chunk.end_page,
             chapter=chunk.chapter,
             skipped=True,
-            skip_reason="笔记生成服务暂不可用，请稍后重试或联系 support。",
+            skip_reason=SERVICE_UNAVAILABLE_REASON,
+            skip_code="service_unavailable",
             error=f"{type(exc).__name__}: {exc}",
         )
 
@@ -1291,6 +1365,7 @@ async def _read_one_chunk(client: LLMClient,
             chapter=chunk.chapter,
             skipped=True,
             skip_reason="模型判定为装饰性内容",
+                    skip_code="decorative",
             usage=usage,
         )
 
@@ -1326,6 +1401,7 @@ async def _read_one_chunk(client: LLMClient,
             chapter=chunk.chapter,
             skipped=True,
             skip_reason="模型没有产出笔记正文",
+            skip_code="empty_body",
             usage=usage,
         )
 

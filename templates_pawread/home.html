@@ -215,11 +215,14 @@
             {% end %}
           </button>
           <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
-            <div class="user-dropdown-item" style="display: inline-block; cursor: default;">
-              <span class="user-menu-avatar"
-                    style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+            <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
+{% if user['picture'] %}
+              <img src="{{ user['picture'] }}" alt="{{ user['name'] }}" class="user-menu-avatar object-cover" referrerpolicy="no-referrer"/>
+{% else %}
+              <span class="user-menu-avatar" style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+{% end %}
               <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
-            </div>
+            </a>
             <div class="user-dropdown-divider"></div>
             <a class="user-dropdown-item" href="/user/logout">
               <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
@@ -330,9 +333,9 @@
           <section class="p-space-md rounded-lg bg-surface-container-lowest/85 backdrop-blur-2xl border border-pink-100/90 shadow-[0_12px_32px_-12px_rgba(157,91,116,0.12)]">
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
               <div class="summary-strip" id="filterStrip">
-                <button type="button" class="summary-stat is-active" data-filter="all">
-                  <span data-i18n="t5.filterAll"></span>
-                  <b id="countAll">0</b>
+                <button type="button" class="summary-stat is-active" data-filter="recent">
+                  <span data-i18n="t5.filterRecent"></span>
+                  <b id="countRecent">0</b>
                 </button>
                 <button type="button" class="summary-stat" data-filter="active">
                   <span class="w-2 h-2 rounded-full bg-rose-accent"></span>
@@ -354,12 +357,9 @@
                   <span data-i18n="t5.filterError"></span>
                   <b id="countError">0</b>
                 </button>
-              </div>
-              <div class="flex items-center gap-2.5 shrink-0">
-                <span class="font-label-sm text-label-sm text-on-surface-variant" data-i18n="t5.pauseAllLabel"></span>
-                <button id="pauseAllBtn" class="btn-secondary" type="button">
-                  <span class="material-symbols-outlined text-[16px] text-rose-accent">pause_circle</span>
-                  <span data-i18n="t5.pauseAll"></span>
+                <button type="button" class="summary-stat" data-filter="all">
+                  <span data-i18n="t5.filterAll"></span>
+                  <b id="countAll">0</b>
                 </button>
               </div>
             </div>

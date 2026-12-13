@@ -58,14 +58,138 @@
       direction: ltr;
       vertical-align: middle;
     }
+
+/* 顶栏账号下拉菜单 —— 与首页 templates_pawread/home.html 保持一致。 */
+.user-dropdown-menu {
+  min-width: 260px;
+  display: none;
+  position: absolute;
+  background-color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.16);
+  padding: 10px 0;
+  border-radius: 12px;
+  right: 0;
+  z-index: 1000;
+  margin-top: 12px;
+}
+.user-dropdown-item {
+  margin-top: 6px;
+  padding: 10px 20px;
+  display: block;
+  width: 100%;
+  clear: both;
+  font-weight: 400;
+  color: #161c27;
+  text-align: left;
+  text-decoration: none;
+  text-wrap-mode: nowrap;
+  font-size: 13px;
+}
+.user-dropdown-item:hover { background: rgba(244, 114, 182, 0.08); }
+.user-dropdown-divider {
+  height: 1px;
+  margin: 0.5rem 0;
+  overflow: hidden;
+  background-color: #e9ecef;
+}
+.user-menu-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-block;
+  vertical-align: middle;
+  text-align: center;
+  line-height: 22px;
+  font-size: 11px;
+  font-weight: 700;
+}
     .pawrune-sanctuary-bg {
       background: radial-gradient(130% 90% at 50% -10%, #fce7f3 0%, #f3e8ff 40%, #faf5ff 75%, #ffffff 100%) fixed;
     }
   </style>
 <style></style></head><body class="pawrune-sanctuary-bg min-h-[1024px] font-body-md text-on-surface antialiased selection:bg-[#fce7f3] selection:text-obsidian">
 
+  <!-- 顶栏：与首页 templates_pawread/home.html 保持一致 -->
+<header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl border-b border-pink-100/50">
+  <div class="h-20 max-w-[1440px] mx-auto px-6 lg:px-margin flex items-center justify-between gap-4">
+    <a class="flex items-center gap-2.5 shrink-0 group" href="/" aria-label="Pawread home" data-i18n-title="t5.ariaHome">
+      <div class="w-9 h-9 rounded-full bg-white border border-pink-100/80 shadow-[0_2px_10px_rgba(244,114,182,0.1)] flex items-center justify-center transition-transform group-hover:scale-105">
+        <span class="material-symbols-outlined text-[#000000] text-[20px]">pets</span>
+      </div>
+      <span class="font-headline-sm text-[17px] tracking-tight text-on-surface font-bold">Pawread</span>
+    </a>
+
+    <nav class="hidden md:flex items-center gap-8">
+      <a class="{% if page == 'ingest' %}relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors{% else %}py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors{% end %}" href="/">
+        <span data-i18n="t5.navGenerate"></span>
+{% if page == 'ingest' %}        <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      </a>
+      <a class="{% if page == 'library' %}relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors{% else %}py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors{% end %}" href="/library">
+        <span data-i18n="t5.navLibrary"></span>
+{% if page == 'library' %}        <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      </a>
+      <a class="{% if page == 'reader' %}relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors{% else %}py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors{% end %}" href="/pawnotes">
+        <span data-i18n="t5.navAllNotes"></span>
+{% if page == 'reader' %}        <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>{% end %}
+      </a>
+    </nav>
+
+    <div class="flex items-center gap-2.5 shrink-0">
+      <!-- 顶部界面语言下拉框（带国旗） -->
+      <div class="relative" id="headerLangDropdown">
+        <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-2 h-10 px-3.5 rounded-full bg-white/85 hover:bg-white border border-pink-100/90 text-on-surface font-label-md text-[13px] font-medium shadow-[0_2px_10px_rgba(244,114,182,0.08)] transition-all cursor-pointer">
+          <span id="headerLangFlag" class="inline-flex items-center justify-center w-4 h-3 rounded-[2px] overflow-hidden ring-1 ring-black/10 shrink-0"><svg viewBox="0 0 24 18" class="w-full h-full"><rect width="24" height="18" fill="#FFFFFF"></rect><rect width="24" height="2" y="0" fill="#B22234"></rect><rect width="24" height="2" y="4" fill="#B22234"></rect><rect width="24" height="2" y="8" fill="#B22234"></rect><rect width="24" height="2" y="12" fill="#B22234"></rect><rect width="24" height="2" y="16" fill="#B22234"></rect><rect width="11" height="10" fill="#3C3B6E"></rect></svg></span>
+          <span id="headerLangLabel" class="hidden sm:inline">English</span>
+          <span id="headerLangChevron" class="material-symbols-outlined text-[16px] text-neutral-400 transition-transform duration-200">expand_more</span>
+        </button>
+
+        <div id="headerLangMenu" role="listbox" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
+          <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.headerLangTitle"></div>
+          <div id="headerLangOptions" class="flex flex-col gap-0.5"></div>
+        </div>
+      </div>
+
+      {% if user %}
+      <div class="relative" id="userMenuWrap">
+        <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
+                aria-label="{{ user['name'] }}" aria-haspopup="true" aria-expanded="false">
+          {% if user['picture'] %}
+          <img src="{{ user['picture'] }}" alt="{{ user['name'] }}"
+               class="w-9 h-9 rounded-full object-cover shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+               referrerpolicy="no-referrer"/>
+          {% else %}
+          <div class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+               style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</div>
+          {% end %}
+        </button>
+        <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
+          <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
+{% if user['picture'] %}
+            <img src="{{ user['picture'] }}" alt="{{ user['name'] }}" class="user-menu-avatar object-cover" referrerpolicy="no-referrer"/>
+{% else %}
+            <span class="user-menu-avatar" style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+{% end %}
+            <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
+          </a>
+          <div class="user-dropdown-divider"></div>
+          <a class="user-dropdown-item" href="/user/logout">
+            <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
+            <span data-i18n="auth.signout"></span>
+          </a>
+        </div>
+      </div>
+      {% else %}
+      <a class="inline-flex items-center justify-center h-10 px-5 rounded-full font-label-md text-[13.5px] font-semibold transition-all bg-white/90 text-on-surface hover:bg-white border border-pink-100/90 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.14)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap" href="/login?next=/" data-i18n="t5.login"></a>
+      {% end %}
+    </div>
+  </div>
+</header>
+
+
   {% if not user %}
-  <div class="w-full max-w-[1040px] mx-auto px-5 lg:px-10 py-6 pb-16">
+  <div class="w-full max-w-[1040px] mx-auto px-5 lg:px-10 pt-20 pb-16">
     <section class="bg-white/85 backdrop-blur-2xl rounded-2xl p-8 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.16)] flex flex-col items-center text-center gap-4">
       <div class="w-16 h-16 rounded-full bg-rose-soft flex items-center justify-center text-rose-accent">
         <span class="material-symbols-outlined text-[28px]">lock</span>
@@ -76,7 +200,7 @@
     </section>
   </div>
 {% else %}
-<div id="profileBody" class="flex-1 flex w-full max-w-[1600px] mx-auto min-h-[1024px] lg:h-[1024px] lg:overflow-hidden">
+<div id="profileBody" class="flex-1 flex w-full max-w-[1600px] mx-auto min-h-[1024px] lg:h-[1024px] lg:overflow-hidden pt-20">
 
     <!-- 1. 左侧持久侧边栏（与阅读器保持一致） -->
     
@@ -84,36 +208,6 @@
     <!-- 2. 右侧主内容区 -->
     <main class="flex-1 flex flex-col min-h-[1024px] lg:h-[1024px] lg:overflow-hidden bg-transparent min-w-0">
 
-      <!-- 透明顶栏 -->
-      <header class="h-16 shrink-0 bg-transparent px-4 lg:px-8 flex items-center justify-between gap-3 z-20">
-        <div class="flex items-center gap-2 min-w-0">
-          <a href="/pawnotes" class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/85 hover:bg-white backdrop-blur-md text-on-surface text-[12px] font-normal shadow-[0_2px_10px_rgba(22,28,39,0.05)] transition-all whitespace-nowrap">
-            <span class="material-symbols-outlined text-[15px] text-on-surface-variant">arrow_back</span>
-            <span data-i18n="profile.back">返回</span>
-          </a>
-          <div class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/75 backdrop-blur-md text-[12px] text-on-surface-variant shadow-[0_2px_10px_rgba(22,28,39,0.04)] whitespace-nowrap">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#059669]"></span>
-            <span id="byokStatusText" data-i18n="profile.byokConnected">BYOK 密钥已连接</span>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2 shrink-0">
-          <div class="relative" id="headerLangDropdown">
-          <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white/85 hover:bg-white text-on-surface text-[12px] font-normal shadow-[0_2px_10px_rgba(22,28,39,0.05)] whitespace-nowrap">
-            <span id="headerLangFlag" class="inline-flex items-center justify-center w-4 h-3 rounded-[2px] overflow-hidden ring-1 ring-black/10 shrink-0">
-              <svg viewBox="0 0 24 18" class="w-full h-full"><rect width="24" height="18" fill="#DE2910"></rect><circle cx="6" cy="5.5" r="2.2" fill="#FFDE00"></circle></svg>
-            </span>
-            
-            <span id="headerLangLabel" class="hidden sm:inline text-on-surface">中文</span>
-            <span class="material-symbols-outlined text-[15px] text-on-surface-variant">expand_more</span>
-          </button>
-          <div id="headerLangMenu" role="listbox" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
-            <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.headerLangTitle"></div>
-            <div id="headerLangOptions" class="flex flex-col gap-0.5"></div>
-          </div>
-          </div>
-        </div>
-      </header>
 
       <!-- 滚动内容区 -->
       <div class="flex-1 overflow-y-auto">
@@ -352,8 +446,7 @@
               </div>
 
               <!-- 操作反馈提示 -->
-              <div id="keyFeedback" class="hidden px-3.5 py-2 rounded-xl bg-[#ecfdf5] text-[#047857] text-[12px] flex items-center gap-2">
-                <span id="keyFeedbackIcon" class="material-symbols-outlined text-[15px]">check_circle</span>
+              <div id="keyFeedback" class="hidden px-3.5 py-2 rounded-xl bg-[#ecfdf5] text-[#047857] text-[12px]">
                 <span id="keyFeedbackText"></span>
               </div>
 

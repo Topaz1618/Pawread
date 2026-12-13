@@ -506,12 +506,20 @@ class ModelPool:
     **锁的粒度是「一次记账」** —— 不跨越网络请求。
     """
 
-    def __init__(self, pool_path: Path = MODEL_POOL_PATH) -> None:
+    def __init__(self, pool_path: Path = MODEL_POOL_PATH,
+                 exhausted_path: Optional[Path] = None) -> None:
         """初始化模型池。
 
         Args:
             pool_path: 模型池配置文件路径。
+            exhausted_path: 额度已用尽模型的持久化文件。缺省时落在
+                `data/state/model_exhausted.json`（与模型池配置同级的
+                `state/` 目录）。空字符串表示不落盘（测试可用）。
         """
+        if exhausted_path is None:
+            exhausted_path = self._default_exhausted_path(pool_path)
+        self._exhausted_path: Optional[Path] = (
+            Path(exhausted_path) if str(exhausted_path) else None)
         config = json.loads(pool_path.read_text(encoding="utf-8"))
         self._tiers: Dict[str, List[str]] = {}
         for tier, value in (config.get("tiers") or {}).items():
@@ -533,12 +541,68 @@ class ModelPool:
             for name in models:
                 self._budgets.setdefault(name, ModelBudget(model=name,
                                                           limit=per_model))
+        self._load_persisted_exhausted()
+
         #: 每个档位的轮转指针。键是档位名，值是下次从第几个模型开始找。
         #:
         #: **必须有** —— 不轮转的话所有流量压在第一个模型上，
         #: 1M 额度用完就废，同档位其它模型白白闲置。
         #: 详见 `pick()`。
         self._rotation: Dict[str, int] = {tier: 0 for tier in self._tiers}
+
+    @staticmethod
+    def _default_exhausted_path(pool_path: Path) -> Path:
+        """缺省的持久化文件：模型池配置同级目录下的 `state/`。"""
+        return Path(pool_path).resolve().parent / "state" / "model_exhausted.json"
+
+    def _load_persisted_exhausted(self) -> None:
+        """把磁盘上已用尽的模型标记读回来，重启后继续跳过它们。"""
+        if self._exhausted_path is None or not self._exhausted_path.exists():
+            return
+        try:
+            data = json.loads(self._exhausted_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        names = data.get("exhausted") if isinstance(data, dict) else data
+        if not isinstance(names, list):
+            return
+        for name in names:
+            budget = self._budgets.get(str(name))
+            if budget is None:
+                continue
+            if budget.limit > 0:
+                budget.used = budget.limit
+            budget.exhausted = True
+
+    def _persist_exhausted(self) -> None:
+        """把当前已用尽的模型写回磁盘。调用方须已持有 `_lock`。"""
+        if self._exhausted_path is None:
+            return
+        names = sorted(b.model for b in self._budgets.values() if b.exhausted)
+        try:
+            self._exhausted_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = self._exhausted_path.with_suffix(".json.tmp")
+            tmp_path.write_text(
+                json.dumps({"exhausted": names}, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+            tmp_path.replace(self._exhausted_path)
+        except OSError:
+            pass
+
+    def clear_exhausted(self, model: str = "") -> None:
+        """清除用尽标记（充值或额度恢复后调用），并写回磁盘。
+
+        Args:
+            model: 要恢复的模型名；空串表示恢复全部。
+        """
+        with self._lock:
+            for budget in self._budgets.values():
+                if model and budget.model != model:
+                    continue
+                budget.exhausted = False
+                if budget.limit > 0 and budget.used >= budget.limit:
+                    budget.used = 0
+            self._persist_exhausted()
 
     @property
     def tiers(self) -> Dict[str, List[str]]:
@@ -677,12 +741,17 @@ class ModelPool:
             无。
         """
         with self._lock:
+            in_pool = any(model in names for names in self._tiers.values())
             budget = self.budget(model)
             # ★ `used` 顶到 limit —— 这样 `summary()` 里
             # ★ 「剩 0 / 共 1M」与控制台显示一致。
             if budget.limit > 0:
                 budget.used = budget.limit
             budget.exhausted = True
+            # ★ 落盘 —— 只记池内模型；用户自带模型不在池里，
+            # ★ 不写文件（它们的取舍由用户配置决定）。
+            if in_pool:
+                self._persist_exhausted()
 
     def exhausted_models(self) -> List[str]:
         """列出额度用尽的模型。
@@ -755,33 +824,36 @@ class LLMClient:
     #: 额度用尽时的替补**（`pick()` 会在同档位里轮换）。
     FALLBACK_TIERS = ("test", "standard", "quality", "max")
 
-    #: 触发降档的错误特征。
+    #: 单个模型免费额度用尽的错误特征 —— 只影响当前模型，
+    #: 标记后换同档下一个模型重试（上限 `MAX_QUOTA_RETRIES` 次）。
+    #: `429` 是限流，换模型同样可能避开，并入这一类。
     QUOTA_ERROR_MARKERS = (
         "Free quota exhausted",
         "quota exhausted",
         "ExceedQuota",
         "429",
-        "insufficient balance",
-        "arrearage",
     )
 
-    #: 账户级不可用错误。此类错误不能通过更换同一账户下的模型解决。
+    #: 账户欠费级错误 —— 换同一账户下任何模型都没用，必须直接失败，
+    #: 等充值后才能恢复。**优先级高于单模型额度错误**：
+    #: 同时命中两类特征时按欠费处理（见 `_is_quota_error`）。
     ACCOUNT_UNAVAILABLE_MARKERS = (
-        "access denied",
+        "insufficient balance",
+        "arrearage",
         "overdue-payment",
         "overdue payment",
         "account is in good standing",
     )
 
-    #: 额度用尽后的最大重试次数。
+    #: 单模型免费额度用尽后，最多切换下一个模型重试的次数。
     #:
-    #: **必须有上限** —— 每次重试换一个新模型，
-    #: 但模型总数是有限的。没有上限的话，所有模型都撞额度错误时
-    #: 会无限递归下去，栈溢出。
-    #:
-    #: **给的是「模型总数」量级** —— 一次调用最多试遍所有模型，
-    #: 找不到能用的就明确失败，而不是耗着。
-    MAX_QUOTA_RETRIES = 40
+    #: **产品规则（2026-12-11）**：当前模型免费额度用完 → 自动切下个模型，
+    #: 最多切 3 次（即一次调用最多试 4 个模型），再失败就明确抛错，
+    #: 不无限撞额度。计数按单次调用计、随递归链传递（见 `_quota_retries`
+    #: 参数），不按客户端实例计 —— 实例被多个任务/块并发共享，
+    #: 按实例计数会让先到的块耗光后面块的重试次数。
+    #: 账户欠费不走这条路（见 `ACCOUNT_UNAVAILABLE_MARKERS`）。
+    MAX_QUOTA_RETRIES = 3
 
     def __init__(self, tier: str = "test",
                  pool: Optional[ModelPool] = None,
@@ -791,7 +863,8 @@ class LLMClient:
                  base_url: str = "",
                  model_chain: Optional[List[str]] = None,
                  quota_gate: Optional[Any] = None,
-                 owner_id: str = "") -> None:
+                 owner_id: str = "",
+                 exhausted_path: Optional[Path] = None) -> None:
         """初始化客户端。
 
         **不创建 HTTP 客户端** —— 异步客户端必须绑定事件循环，
@@ -813,9 +886,11 @@ class LLMClient:
                 每次调用都会预占并回填额度。
             owner_id: 任务所有者 id。空串表示不记额度
                 （CLI、脚本、测试都不限额）。
+            exhausted_path: 透传给新建 `ModelPool` 的持久化路径。
+                传了 `pool` 时忽略。测试传空串禁用落盘。
         """
         self.tier = tier
-        self.pool = pool or ModelPool()
+        self.pool = pool or ModelPool(exhausted_path=exhausted_path)
         self.api_key = api_key or get_str("DASHSCOPE_API_KEY")
         self.timeout = timeout
         self.fallback = fallback
@@ -838,17 +913,9 @@ class LLMClient:
         self._sync_client: Optional[httpx.Client] = None
         # ★ 这个客户端归属的事件循环 —— 用来检测「跨 loop 复用」。
         self._async_loop: Optional[asyncio.AbstractEventLoop] = None
-        #: 本次调用链里已经因为额度用尽重试过几次。
-        #:
-        #: **每次成功就归零** —— 重试计数管的是「一次调用」，
-        #: 不是「客户端一生」。否则客户端用久了计数只会涨，
-        #: 最后连一个额度用尽的模型都试不了。
-        self._quota_retries = 0
-        # ★ 本次会话的额度重试计数 —— 给无限递归兜底。
-        #:
-        #: **成功一次就清零** —— 额度用尽是偶发的，
-        #: 换了个模型成功之后不该继续背着旧计数。
-        self._quota_retries = 0
+        # ★ 额度重试计数不放实例上 —— 客户端被多个任务/块并发共享，
+        # ★ 按实例计数会互相耗光重试次数。计数随单次调用的递归链传递
+        # ★ （`complete` / `_complete_async_impl` 的 `quota_retries` 参数）。
 
     def _is_account_unavailable(self, message: str) -> bool:
         """判断错误是不是账户级不可用。"""
@@ -867,9 +934,13 @@ class LLMClient:
         Returns:
             是额度问题返回 True。
         """
+        # ★ 欠费优先 —— 欠费报错里常带概括性的额度词，
+        # ★ 若先判单模型额度，就会白白换 3 个模型全撞同一堵墙。
+        if self._is_account_unavailable(message):
+            return False
         text = (message or "").lower()
-        markers = self.QUOTA_ERROR_MARKERS + self.ACCOUNT_UNAVAILABLE_MARKERS
-        return any(marker.lower() in text for marker in markers)
+        return any(marker.lower() in text
+                   for marker in self.QUOTA_ERROR_MARKERS)
 
     def _next_tier(self) -> Optional[str]:
         """找下一个可降的档位。
@@ -886,7 +957,7 @@ class LLMClient:
                 return candidate
         return None
 
-    def _retry_after_quota_error(self, target: str) -> bool:
+    def _retry_after_quota_error(self, target: str, retries: int = 0) -> bool:
         """额度用尽后的重试决策。**返回是否要继续重试。**
 
         **为什么不降档 —— 降档是错的动作。**
@@ -908,7 +979,7 @@ class LLMClient:
 
         **重试次数有上限** —— 否则「所有模型都用尽」时会
         无限递归下去。`_quota_retries` 每次重试 +1，
-        超过 `MAX_QUOTA_RETRIES` 就放弃。
+        传到上限 `MAX_QUOTA_RETRIES` 就放弃。
 
         Args:
             target: 撞额度错误的模型名。
@@ -919,9 +990,8 @@ class LLMClient:
         # ★ 重试次数用尽 —— 放弃，不要无限递归。
         # ★ 上限按「模型总数」给：全部模型都撞一遍额度错误，
         # ★ 也没有第二个模型可试了。
-        if self._quota_retries >= self.MAX_QUOTA_RETRIES:
+        if retries >= self.MAX_QUOTA_RETRIES:
             return False
-        self._quota_retries += 1
 
         # ★ 标记掉这个模型 —— `pick()` 会跳过它。
         self.pool.mark_exhausted(target)
@@ -1577,7 +1647,8 @@ class LLMClient:
                  json_output: bool = False,
                  max_tokens: int = 2048,
                  temperature: float = 0.3,
-                 estimate: int = 0) -> tuple:
+                 estimate: int = 0,
+                 quota_retries: int = 0) -> tuple:
         """调用模型生成文本。**同步兼容层。**
 
         额度不足时自动切换到档位内的下一个模型。
@@ -1594,6 +1665,8 @@ class LLMClient:
             max_tokens: 最大输出 token。
             temperature: 采样温度。
             estimate: 预估 token 消耗，用于选模型时判断额度。
+            quota_retries: 本次调用已因单模型额度用尽切换过几次模型。
+                仅递归重试时递增，外部调用不传。
 
         Returns:
             `(文本, LLMUsage)` 二元组。
@@ -1622,12 +1695,13 @@ class LLMClient:
                     and not self._is_account_unavailable(exc.message)
                     and self._is_quota_error(exc.message)):
                 # ★ 换模型而不是降档 —— 详见 `_retry_after_quota_error`。
-                if self._retry_after_quota_error(target):
+                if self._retry_after_quota_error(target, quota_retries):
                     return self.complete(prompt, model=model, search=search,
                                          json_output=json_output,
                                          max_tokens=max_tokens,
                                          temperature=temperature,
-                                         estimate=estimate)
+                                         estimate=estimate,
+                                         quota_retries=quota_retries + 1)
             raise
         finally:
             # ★ 无论成功失败都要放回名额 —— 否则闸门会永久泄漏。
@@ -1636,8 +1710,6 @@ class LLMClient:
         latency = int((time.monotonic() - started) * 1000)
         usage = self._make_usage(target, data, latency)
         self._record_usage(usage)
-        # ★ 重试计数归零 —— 这次调用成功了。
-        self._quota_retries = 0
 
         content = self._extract_content(data)
         if content is None:
@@ -1715,7 +1787,8 @@ class LLMClient:
                                    max_tokens: int = 2048,
                                    temperature: float = 0.3,
                                    estimate: int = 0,
-                                   task_id: str = "") -> tuple:
+                                   task_id: str = "",
+                                   quota_retries: int = 0) -> tuple:
         """`complete_async` 的实际实现，不含额度预占。
 
         **为什么必须有这个方法** —— `urllib.request.urlopen` 是同步
@@ -1775,20 +1848,22 @@ class LLMClient:
                     prompt, model=next_model, search=search,
                     json_output=json_output, max_tokens=max_tokens,
                     temperature=temperature, estimate=estimate,
-                    task_id=task_id)
+                    task_id=task_id, quota_retries=quota_retries)
             # 额度用尽 —— 换模型重试，而不是整本失败。
             if (self.fallback
                     and not self._is_account_unavailable(exc.message)
                     and self._is_quota_error(exc.message)):
                 # ★ 换模型而不是降档 —— 详见 `_retry_after_quota_error`。
-                if self._retry_after_quota_error(target):
+                if self._retry_after_quota_error(target, quota_retries):
                     _log("llm_fallback", task_id, model=target,
-                         reason=exc.message[:80])
+                         reason=exc.message[:80],
+                         quota_retries=quota_retries + 1)
                     return await self._complete_async_impl(
                         prompt, model=model, search=search,
                         json_output=json_output, max_tokens=max_tokens,
                         temperature=temperature, estimate=estimate,
-                        task_id=task_id)
+                        task_id=task_id,
+                        quota_retries=quota_retries + 1)
             raise
         finally:
             # ★ 无论成功失败都要放回名额 —— 否则闸门会永久泄漏。
@@ -1797,8 +1872,6 @@ class LLMClient:
         latency = int((time.monotonic() - started) * 1000)
         usage = self._make_usage(target, data, latency)
         self._record_usage(usage)
-        # ★ 重试计数归零 —— 这次调用成功了。
-        self._quota_retries = 0
 
         content = self._extract_content(data)
         if content is None:

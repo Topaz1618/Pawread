@@ -45,7 +45,7 @@ class ModelPoolThreadSafetyTest(unittest.TestCase):
         **这是核心回归测试** —— `budget.used += tokens` 是
         「读-改-写」三步，不加锁时后写的会覆盖先写的。
         """
-        pool = ModelPool()
+        pool = ModelPool(exhausted_path="")
         model = "test-model"
         pool._budgets.pop(model, None)
 
@@ -78,7 +78,7 @@ class ModelPoolThreadSafetyTest(unittest.TestCase):
 
     def test_summary_is_self_consistent(self):
         """并发记账后 `summary()` 的总量与逐模型明细对得上。"""
-        pool = ModelPool()
+        pool = ModelPool(exhausted_path="")
         model = "summary-model"
         pool._budgets.pop(model, None)
 
@@ -201,7 +201,7 @@ class LLMClientStateTest(unittest.TestCase):
 
     def test_usage_recorded_and_shared(self):
         """同步与异步路径记到同一份统计里。"""
-        client = LLMClient(tier="test", api_key="k")
+        client = LLMClient(tier="test", api_key="k", exhausted_path="")
         usage = client.pool.budget("qwen-plus")
 
         def record_from_thread():
@@ -225,7 +225,7 @@ class LLMClientStateTest(unittest.TestCase):
 
     def test_summary_snapshot_is_safe_under_concurrency(self):
         """并发记账时调 `summary()` 不炸。"""
-        client = LLMClient(tier="test", api_key="k")
+        client = LLMClient(tier="test", api_key="k", exhausted_path="")
         errors = []
 
         def worker():

@@ -28,6 +28,7 @@ POST /api/upload/complete  → 合并并入库
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import time
 import uuid
@@ -36,6 +37,7 @@ from typing import Any, Dict, List, Optional
 
 from redis.exceptions import RedisError
 
+from . import storage
 from .redis_client import get_redis
 
 #: 上传文件目录。
@@ -385,11 +387,17 @@ async def complete_upload(upload_id: str, owner_id: int = 0,
     filename = state.get("filename", "upload.bin")
     suffix = Path(filename).suffix.lower()
 
-    # 合并到最终位置。文件名带上传 id 避免多人上传同名文件时撞名。
+    # 合并到临时位置。文件名带上传 id —— 这里只是过渡，
+    # 合并完立刻按内容迁进正式存储区，不会留在这里。
     target_dir = UPLOAD_DIR.parent / "uploads" / "final"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{upload_id}{suffix}"
 
+    # **边写边算校验和** —— 合并要读一遍所有分片，摘要顺手在这遍
+    # 里算。事后再调 `file_sha256` 会把文件整个再读一遍，200MB 的
+    # 文件等于多花一倍 IO，而且那一次是在事件循环上同步执行的。
+    digest = hashlib.sha256()
+    total_bytes = 0
     try:
         with target.open("wb") as output:
             for index in range(total_slices):
@@ -397,28 +405,47 @@ async def complete_upload(upload_id: str, owner_id: int = 0,
                 if not part.exists():
                     return None
                 with part.open("rb") as source:
-                    shutil.copyfileobj(source, output)
+                    while True:
+                        block = source.read(storage.BLOCK_BYTES)
+                        if not block:
+                            break
+                        digest.update(block)
+                        output.write(block)
+                        total_bytes += len(block)
     except OSError:
         return None
 
-    file_bytes = target.stat().st_size
+    checksum = digest.hexdigest()
+
+    # **迁进内容寻址的正式存储区** —— 同一份内容只会有一个文件。
+    # 之前这里是「合并完就停在 `uploads/final/`」，数据库把那个
+    # 路径记进 `book_version.file_path`，文件永远留在临时区：
+    # 同一本书传 11 次就是 11 份一样的文件，实测占到 200MB 以上。
+    try:
+        official = storage.promote(target, checksum, suffix)
+    except OSError:
+        return None
+
+    file_bytes = official.stat().st_size
     task_id = state.get("task_id", "") or ""
 
     # 把文件挂到任务上 —— 由 worker 接着落库、生成笔记。
     attached = False
     if task_id:
         attached = await JOB_RUNNER.attach_uploaded_file(
-            task_id, str(target), file_bytes)
+            task_id, str(official), file_bytes, checksum=checksum)
         if not attached:
-            # 任务不在了（删了或终态）—— 文件留在磁盘上，
-            # 但不要挂到别的任务上。
+            # 任务不在了（删了或终态）—— 不要挂到别的任务上。
+            # 但正式存储区的文件**不删**：它的位置由内容决定，
+            # 别的任务随时可能引用同一份内容。
             return {
                 "ok": False,
                 "upload_id": upload_id,
                 "task_id": task_id,
-                "file_path": str(target),
+                "file_path": str(official),
                 "file_bytes": file_bytes,
-                "error": "任务不存在或状态不对",
+                "file_sha256": checksum,
+                "error_code": "uploadTaskInvalid",
             }
 
     # 清理临时分片。
@@ -429,6 +456,7 @@ async def complete_upload(upload_id: str, owner_id: int = 0,
         "ok": True,
         "upload_id": upload_id,
         "task_id": task_id,
-        "file_path": str(target),
+        "file_path": str(official),
         "file_bytes": file_bytes,
+        "file_sha256": checksum,
     }

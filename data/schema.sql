@@ -108,36 +108,73 @@ CREATE TABLE IF NOT EXISTS `usage_log` (
 -- ---------------------------------------------------------------------------
 -- book
 -- ---------------------------------------------------------------------------
--- 一行 = 一个"作品"（抽象的书），与具体文件无关。
+-- 一行 = 一部"作品"（抽象的书），与具体文件无关，**全局唯一**。
 --
--- `owner_id = 0` 表示系统公共库。**不能用 NULL** ——
--- MySQL 的唯一索引里 NULL 不参与唯一性判断，用 NULL 会让
--- `owner_title` 唯一键失效，同一本书能被重复插入。
+-- **这一列不是所有权** —— `owner_id` 只记录谁第一次建立了这条记录。
+-- 一部作品可能被多个用户关联，把归属写在这一列上，两个人上传同一本书
+-- 就必须各建一行，版本、笔记、收藏全被拆散。归属改由 `user_book` 表达。
 --
 -- `book_language` 是书籍本身的语言，与 `note.language` 是两回事：
 --   book_language  —— 书籍本身的语言（英文原书是 en，中文原书是 zh）
 --   note.language  —— 笔记输出的语言（同一本英文书可以出中文笔记）
 --
--- `normalized_title` 是归一后的标题（去副标题、连字符、空白、统一大小写），
--- 检索时用它做模糊匹配。
+-- `normalized_title` 是归一后的标题（去副标题、连字符、空白、统一大小写）。
+-- **它不是身份键**，只是展示与搜索用的普通索引。书的身份是文件内容
+-- （`book_version.file_sha256` 全局唯一）：同名不同内容各自成书，
+-- 同内容不同名是同一本书。
 
 CREATE TABLE IF NOT EXISTS `book` (
   `id` int NOT NULL AUTO_INCREMENT,
-  `owner_id` int NOT NULL DEFAULT 0 COMMENT '所有者 id；0 表示系统公共库',
+  `owner_id` int NOT NULL DEFAULT 0 COMMENT '创建者 id；0 表示系统；不代表所有权',
   `title` varchar(255) NOT NULL COMMENT '原始书名',
-  `normalized_title` varchar(255) NOT NULL DEFAULT '' COMMENT '归一后的标题，检索用',
+  `normalized_title` varchar(255) NOT NULL DEFAULT '' COMMENT '归一后的标题，仅供展示与搜索',
   `author` varchar(255) NOT NULL DEFAULT '' COMMENT '作者',
   `book_language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '书籍本身的语言',
-  `visibility` enum('private','public') NOT NULL DEFAULT 'private' COMMENT '可见性',
   `description` text COMMENT '简介',
   `uploader_id` int NOT NULL DEFAULT 0 COMMENT '首次上传者 id；0 表示非上传来源',
   `uploaded_time` datetime DEFAULT NULL COMMENT '首次上传时间',
   `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `owner_title` (`owner_id`, `normalized_title`),
-  KEY `idx_visibility_title` (`visibility`, `normalized_title`),
+  KEY `idx_book_normalized_title` (`normalized_title`),
   KEY `idx_owner` (`owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- user_book
+-- ---------------------------------------------------------------------------
+-- 一行 = 某个用户「关联了」某部作品 —— 这是他的个人书架条目。
+--
+-- **为什么要有这张表**：作品只有一行，但每个用户都要能独立处置它。
+-- 同一部作品被三个人关联就是三行，各自独立：
+--   用户 A 设为私密、用户 B 设为公开、用户 C 把它从书架删掉，
+--   三件事互不影响，`book` 行和磁盘文件都不动。
+--
+-- `role` 区分「谁建立的这条 book 记录」（creator）与
+-- 「后来关联进来的」（owner）。
+--
+-- `visibility` 是**这个用户自己**的选择 —— 他公开一本书，
+-- 只是让别人也能看到他关联的这本书，不改别人对同一本书的处置。
+--
+-- `is_deleted` 是软删 —— 置 1 表示他从自己的书架移除了它。
+-- `book` 行、`book_version`、笔记、磁盘文件、别人的条目全部保留。
+--
+-- **`user_id = 0` 是公共库这一特殊条目** —— 有这一行就表示
+-- 这本书归公共库，人人可见。它与「某个用户把它设为 public」
+-- 在权限判断上等价，但语义不同：前者是系统收录，后者是用户分享。
+CREATE TABLE IF NOT EXISTS `user_book` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int NOT NULL COMMENT '关联者 id；0 表示公共库条目',
+  `book_id` int NOT NULL COMMENT '作品 id',
+  `role` enum('creator','owner') NOT NULL DEFAULT 'owner' COMMENT 'creator=建立记录者，owner=后来关联者',
+  `visibility` enum('private','public') NOT NULL DEFAULT 'private' COMMENT '这个用户自己的可见性选择',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '软删标记；1=已从该用户书架移除',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_user_book_user_book` (`user_id`, `book_id`),
+  KEY `idx_user_book_book` (`book_id`),
+  KEY `idx_user_book_active` (`user_id`, `is_deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ---------------------------------------------------------------------------
@@ -188,7 +225,8 @@ CREATE TABLE IF NOT EXISTS `book_version` (
   PRIMARY KEY (`id`),
   KEY `idx_book` (`book_id`),
   KEY `idx_owner` (`owner_id`),
-  KEY `idx_sha256` (`file_sha256`),
+  -- 文件内容是全局身份：同一份文件全系统只存一行、一份。
+  UNIQUE KEY `idx_sha256` (`file_sha256`),
   KEY `idx_lookup` (`owner_id`, `language`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 

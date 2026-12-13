@@ -262,17 +262,25 @@ class ConcurrencyTest(unittest.IsolatedAsyncioTestCase):
             else:
                 os.environ["PAWREAD_WORKERS"] = original
 
-    def test_lock_key_includes_owner(self):
-        """锁键带所有者 —— 不同用户同一本书用不同的锁。"""
+    def test_lock_key_ignores_owner(self):
+        """锁键不带所有者 —— 不同用户处理同一本书必须共用同一把锁。"""
         self.queue._jobs["a"] = Job("a", "同一本书", owner_id=7)
         self.queue._jobs["b"] = Job("b", "同一本书", owner_id=8)
 
         key_a = self.queue._book_lock_key(self.queue._jobs["a"])
         key_b = self.queue._book_lock_key(self.queue._jobs["b"])
 
-        self.assertNotEqual(key_a, key_b)
-        self.assertIn("7", key_a)
-        self.assertIn("8", key_b)
+        self.assertEqual(key_a, key_b)
+
+    def test_lock_key_uses_book_id(self):
+        """拿到书籍 id 之后锁键按 id，而不是书名。"""
+        first = Job("a", "Art of Strategy", owner_id=7)
+        first.book_id = 11
+        second = Job("b", "The_Art_of_Strategy", owner_id=8)
+        second.book_id = 11
+
+        self.assertEqual(self.queue._book_lock_key(first),
+                         self.queue._book_lock_key(second))
 
     def test_lock_key_normalizes_title(self):
         """书名先归一再做锁键 —— 「系统之美」与「系统之美」是同一把锁。"""

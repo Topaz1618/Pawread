@@ -39,7 +39,7 @@ def make_client(tier="standard"):
     Returns:
         LLMClient 实例。
     """
-    client = LLMClient(tier=tier, api_key="test-key")
+    client = LLMClient(tier=tier, api_key="test-key", exhausted_path="")
     return client
 
 
@@ -62,17 +62,17 @@ class HasTierTest(unittest.TestCase):
 
     def test_existing_tier(self):
         """存在的档位返回 True。"""
-        pool = ModelPool()
+        pool = ModelPool(exhausted_path="")
         self.assertTrue(pool.has_tier("standard"))
 
     def test_missing_tier(self):
         """不存在的档位返回 False。"""
-        pool = ModelPool()
+        pool = ModelPool(exhausted_path="")
         self.assertFalse(pool.has_tier("no-such-tier"))
 
     def test_empty_tier(self):
         """空档位返回 False —— 降过去也调不通。"""
-        pool = ModelPool()
+        pool = ModelPool(exhausted_path="")
         pool._tiers["empty"] = []
         self.assertFalse(pool.has_tier("empty"))
 
@@ -85,17 +85,21 @@ class ErrorClassificationTest(unittest.TestCase):
         client = make_client()
         for message in ("403 Free quota exhausted",
                         "429 Too Many Requests",
-                        "ExceedQuota",
-                        "insufficient balance",
-                        "arrearage"):
+                        "ExceedQuota"):
             self.assertTrue(client._is_quota_error(message), message)
+        # 欠费不是「单模型额度用尽」—— 不触发换模型
+        for message in ("insufficient balance", "arrearage",
+                        "400 Access denied, please make sure your account "
+                        "is in good standing. overdue-payment"):
+            self.assertFalse(client._is_quota_error(message), message)
+            self.assertTrue(client._is_account_unavailable(message), message)
 
     def test_account_payment_error_is_quota_but_not_retryable(self):
         """账户欠费错误可识别为额度类错误，但不应触发同账户换模型。"""
         client = make_client()
         message = ("400 Access denied, please make sure your account is in good standing. "
                    "overdue-payment")
-        self.assertTrue(client._is_quota_error(message))
+        self.assertFalse(client._is_quota_error(message))
         self.assertTrue(client._is_account_unavailable(message))
 
     def test_network_error_is_not_quota(self):
@@ -250,7 +254,7 @@ class TierFallbackTest(unittest.TestCase):
 
     def test_no_fallback_when_disabled(self):
         """关掉降档时不重试。"""
-        client = LLMClient(tier="test", api_key="k", fallback=False)
+        client = LLMClient(tier="test", api_key="k", fallback=False, exhausted_path="")
         calls = []
 
         def fake_post(payload):
@@ -294,6 +298,37 @@ class TierFallbackTest(unittest.TestCase):
                 client.complete("测试", max_tokens=50)
 
         self.assertEqual(len(calls), 1)
+
+
+class ArrearsAndRetryLimitTest(unittest.TestCase):
+    """欠费不换模型；单模型免费额度用尽最多切 3 次（共 4 个模型）。"""
+
+    def test_arrears_does_not_switch_model(self):
+        """欠费报错直接抛出，不切模型。"""
+        client = make_client(tier="test")
+        calls = []
+        def fake_post(payload):
+            calls.append(payload["model"])
+            raise LLMError(
+                "400 Access denied, please make sure your account is in "
+                "good standing. overdue-payment", status=400)
+        with mock.patch.object(client, "_post", new=fake_post):
+            with self.assertRaises(LLMError):
+                client.complete("测试", max_tokens=50)
+        self.assertEqual(len(calls), 1)
+
+    def test_model_quota_switches_at_most_three_times(self):
+        """一直报单模型额度用尽时，最多试 4 个模型（首个 + 切 3 次）。"""
+        client = make_client(tier="test")
+        calls = []
+        def fake_post(payload):
+            calls.append(payload["model"])
+            raise LLMError("403 Free quota exhausted", status=403)
+        with mock.patch.object(client, "_post", new=fake_post):
+            with self.assertRaises(LLMError):
+                client.complete("测试", max_tokens=50)
+        self.assertEqual(len(calls), 4, calls)
+        self.assertEqual(len(set(calls)), 4, "每次切换必须是不同模型")
 
 
 class EndpointFallbackTest(unittest.TestCase):

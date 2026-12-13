@@ -183,7 +183,7 @@
 
     /* 计费模式卡 */
     const ownKey = !!llm.has_key;
-    const exhausted = !ownKey && ((quota.user_tokens || 0) <= 0 || (quota.global_micro_cny || 0) <= 0);
+    const exhausted = !ownKey && !payload.is_admin && ((quota.user_tokens || 0) <= 0 || (quota.global_micro_cny || 0) <= 0);
     const byokText = $('byokStatusText');
     if (byokText) byokText.textContent = ownKey ? t('profile.byokConnected') : t('profile.byokFree');
     $('billingModeTitle').textContent = ownKey ? t('profile.modeOwn') : t('profile.modeFree');
@@ -324,11 +324,9 @@
   function feedback(message, ok) {
     const box = keyFeedback;
     const textEl = $('keyFeedbackText');
-    const iconEl = $('keyFeedbackIcon');
     if (textEl) textEl.textContent = message;
-    if (iconEl) iconEl.textContent = ok ? 'check_circle' : 'error';
     box.classList.remove('hidden');
-    box.className = 'px-3.5 py-2 rounded-xl text-[12px] flex items-center gap-2 ' +
+    box.className = 'px-3.5 py-2 rounded-xl text-[12px] ' +
       (ok ? 'bg-[#ecfdf5] text-[#047857]' : 'bg-[#fef2f2] text-[#b91c1c]');
   }
 
@@ -395,7 +393,7 @@
           feedback(t('profile.testOkNoModels'), true);
         }
       } else {
-        feedback((result.data && result.data.error) || t('profile.testFail'), false);
+        feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : ((result.data && result.data.error) || t('profile.testFail')), false);
       }
     } finally {
       if (skeleton) skeleton.classList.add('hidden');
@@ -425,7 +423,7 @@
       feedback(t('profile.saved'), true);
       renderProfile(result.data);
     } else {
-      feedback((result.data && result.data.error) || t('profile.saveFail'), false);
+      feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : ((result.data && result.data.error) || t('profile.saveFail')), false);
     }
   });
 
@@ -460,7 +458,7 @@
       renderProfile(result.data);
       feedback(t('profile.usernameSaved'), true);
     } else {
-      feedback((result.data && result.data.error) || t('profile.saveFail'), false);
+      feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : ((result.data && result.data.error) || t('profile.saveFail')), false);
     }
   });
 

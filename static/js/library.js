@@ -1,4 +1,4 @@
-/* 书库页：四个分类 + 语言筛选 + 卡片/列表视图 + 书籍操作
+/* 书库页：三个分类 + 语言筛选 + 卡片/列表视图 + 书籍操作
  *
  * 渲染代码逐行照抄 templates/lib.html 原型的样式与结构，
  * 只把数据来源换成 `GET /api/library`，把按钮动作换成真实 API 调用。
@@ -31,7 +31,7 @@
   let pendingAction = null;
 
   let state = {
-    category: 'mine', // mine | public | uploads | favorites
+    category: 'public', // public | mine | favorites
     onlyWithNotes: false,
     selectedLangs: [], // empty = all
     viewMode: 'grid', // grid | list
@@ -85,7 +85,7 @@
       bookLang: (raw.book_language || '').toUpperCase(),
       pages: raw.pages || 0,
       updatedAt: raw.updated_time || '',
-      owner: raw.owner_name || '',
+      owner: raw.created_name || '',
       isMine: !!raw.is_mine,
       isUploaded: !!raw.is_uploaded,
       isPublic: !!raw.is_public,
@@ -109,10 +109,8 @@
   function showToast(msg, type = 'success') {
     if (!toastHost) return;
     const toast = document.createElement('div');
-    const iconName = type === 'danger' ? 'delete' : (type === 'info' ? 'menu_book' : 'check_circle');
-    const iconColor = type === 'danger' ? 'text-[#be123c]' : (type === 'info' ? 'text-on-surface' : 'text-[#059669]');
-    toast.className = 'flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
-    toast.innerHTML = `<span class="material-symbols-outlined text-[17px] ${iconColor}">${iconName}</span><span>${esc(msg)}</span>`;
+    toast.className = 'px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
+    toast.textContent = msg;
     toastHost.appendChild(toast);
     setTimeout(() => {
       toast.style.opacity = '0';
@@ -124,7 +122,6 @@
   function matchesCategory(book, cat) {
     if (cat === 'mine') return book.isMine;
     if (cat === 'public') return book.isPublic;
-    if (cat === 'uploads') return book.isUploaded;
     if (cat === 'favorites') return book.isFavorite;
     return true;
   }
@@ -149,9 +146,8 @@
 
   function renderCategoryTabs() {
     const defs = [
-      { key: 'mine', label: t('library.catMine'), count: books.filter(b => b.isMine).length },
       { key: 'public', label: t('library.catPublic'), count: books.filter(b => b.isPublic).length },
-      { key: 'uploads', label: t('library.catUploads'), count: books.filter(b => b.isUploaded).length },
+      { key: 'mine', label: t('library.catMine'), count: books.filter(b => b.isMine).length },
       { key: 'favorites', label: t('library.catFavorites'), count: books.filter(b => b.isFavorite).length },
     ];
     categoryTabsEl.innerHTML = defs.map(d => {
@@ -267,13 +263,13 @@
 
     // 1. 查看笔记按钮
     const enterNoteBtn = `
-      <button type="button" data-action="enter-note" data-id="${book.id}" data-href="/pawnotes/${encodeURIComponent(book.reference)}" ${!hasNotes ? 'disabled' : ''} class="${mode === 'grid' ? 'flex-1 justify-center' : ''} inline-flex items-center gap-1 h-8 px-3 rounded-full text-[12px] transition-colors whitespace-nowrap ${
+      <button type="button" data-action="enter-note" data-id="${book.id}" data-href="/pawnotes/${encodeURIComponent(book.reference)}" ${!hasNotes ? 'disabled' : ''} class="${mode === 'grid' ? 'flex-1 basis-[132px] justify-center min-w-0' : ''} inline-flex items-center gap-1 h-8 px-3 rounded-full text-[12px] transition-colors ${
         hasNotes
           ? 'bg-obsidian hover:bg-[#1e293b] text-white'
           : 'bg-[#f1f5f9] text-ink-muted cursor-not-allowed'
       }" title="${esc(hasNotes ? t('library.viewNote') : t('library.noNoteYet'))}">
-        <span class="material-symbols-outlined text-[14px]">menu_book</span>
-        <span>${esc(t('library.viewNote'))}</span>
+        <span class="material-symbols-outlined text-[14px] shrink-0">menu_book</span>
+        <span class="truncate">${esc(t('library.viewNote'))}</span>
       </button>
     `;
 
@@ -301,10 +297,10 @@
     ` : '';
 
     const genDropdownBtn = `
-      <div class="relative ${mode === 'grid' ? 'flex-1' : ''}" data-dropdown-wrap>
-        <button type="button" data-action="toggle-gen-dropdown" data-id="${book.id}" class="${mode === 'grid' ? 'w-full justify-center' : ''} inline-flex items-center gap-1 h-8 px-3 rounded-full bg-white/90 hover:bg-white border border-black/[0.06] text-on-surface text-[12px] transition-colors whitespace-nowrap">
-          <span>${book.generatingLang ? esc(t('library.generating')) : esc(t('library.generateNote'))}</span>
-          <span class="material-symbols-outlined text-[14px] text-on-surface-variant">expand_more</span>
+      <div class="relative ${mode === 'grid' ? 'flex-1 basis-[132px] min-w-0' : ''}" data-dropdown-wrap>
+        <button type="button" data-action="toggle-gen-dropdown" data-id="${book.id}" class="${mode === 'grid' ? 'w-full justify-center min-w-0' : ''} inline-flex items-center gap-1 h-8 px-3 rounded-full bg-white/90 hover:bg-white border border-black/[0.06] text-on-surface text-[12px] transition-colors">
+          <span class="truncate">${book.generatingLang ? esc(t('library.generating')) : esc(t('library.generateNote'))}</span>
+          <span class="material-symbols-outlined text-[14px] text-on-surface-variant shrink-0">expand_more</span>
         </button>
         ${genDropdownHtml}
       </div>
@@ -325,7 +321,7 @@
 
       return `
         <div class="flex flex-col gap-2.5">
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             ${enterNoteBtn}
             ${genDropdownBtn}
           </div>
@@ -376,7 +372,7 @@
     } else if (state.viewMode === 'grid') {
       booksContainer.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5';
       booksContainer.innerHTML = pageItems.map(book => `
-        <article class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} h-[348px] rounded-2xl bg-gradient-to-b from-white/92 via-white/75 to-[#fdf2f8]/60 backdrop-blur-2xl border border-white/90 border-l-[3px] border-l-black/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_20px_rgba(22,28,39,0.025)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_12px_32px_rgba(22,28,39,0.055)] p-5 flex flex-col justify-between">
+        <article class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} min-h-[348px] rounded-2xl bg-gradient-to-b from-white/92 via-white/75 to-[#fdf2f8]/60 backdrop-blur-2xl border border-white/90 border-l-[3px] border-l-black/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_20px_rgba(22,28,39,0.025)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_12px_32px_rgba(22,28,39,0.055)] p-5 flex flex-col justify-between">
           <!-- 顶部：EPUB/PDF + 语言 tag ｜ 权限 + 收藏 -->
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1">
@@ -426,8 +422,7 @@
                 ${renderVisibilityBadge(book)}
               </div>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-muted tabular-nums">
-                <span>${esc(book.author)}</span>
-                <span>·</span>
+                ${book.author ? `<span>${esc(book.author)}</span><span>·</span>` : ''}
                 <span>${esc(t('library.ownerLabel'))}：${esc(book.owner)}</span>
                 ${book.pages ? `<span>·</span><span>${book.pages} ${esc(t('library.pagesUnit'))}</span>` : ''}
                 <span>·</span>
@@ -504,7 +499,7 @@
   async function api(url, options) {
     const res = await fetch(url, options);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) { const _e = new Error(window.PawreadI18n ? window.PawreadI18n.errorText(data, res.status) : (data.error || `HTTP ${res.status}`)); _e.errorCode = data.error_code || ''; _e.errorParams = data.error_params || {}; throw _e; }
     return data;
   }
 
@@ -544,7 +539,7 @@
       confirmMessage.innerHTML = t('library.confirmDeleteMsg', { title: `<span class="font-medium text-on-surface">《${safeTitle}》</span>` });
     }
 
-    confirmOkBtn.className = 'h-9 rounded-full bg-obsidian hover:bg-obsidian/85 text-[13px] font-medium text-white transition-colors cursor-pointer';
+    confirmOkBtn.className = 'h-9 px-5 rounded-full bg-obsidian hover:bg-obsidian/85 text-[13px] font-medium text-white transition-colors cursor-pointer';
     confirmModal.classList.remove('hidden');
   }
 

@@ -1042,11 +1042,6 @@
     renderSide();
   }
 
-  /** 更新顶栏「阅读」项的指向。 */
-  function paintNavHref(reference) {
-    const navLink = document.querySelector('header nav a[data-i18n="nav.reader"]');
-    if (navLink) navLink.setAttribute('href', reference ? `/pawnotes/${encodeURIComponent(reference)}` : '/pawnotes');
-  }
 
   /**
    * 打开一本书 —— 拉笔记、渲染正文、同步地址栏。
@@ -1072,7 +1067,6 @@
       stopLive();
       showEmpty();
       renderSide();
-      paintNavHref('');
       if (push) history.pushState({ reference: '' }, '', '/pawnotes');
       return;
     }
@@ -1099,7 +1093,6 @@
     // 换书了 —— 目录重新展开。用户收起的是上一本书的目录。
     tocExpanded = true;
     renderSide();
-    paintNavHref(reference);
 
     try {
       const liveStarted = Date.now();
@@ -1190,7 +1183,7 @@
 
   /** 界面语言的可选项。 */
   const HEADER_LANGS = [
-    { value: 'cn', flag: HEADER_LANG_FLAGS.cn, label: '简体中文' },
+    { value: 'cn', flag: HEADER_LANG_FLAGS.cn, label: '中文' },
     { value: 'en', flag: HEADER_LANG_FLAGS.en, label: 'English' },
     { value: 'es', flag: HEADER_LANG_FLAGS.es, label: 'Español' },
     { value: 'de', flag: HEADER_LANG_FLAGS.de, label: 'Deutsch' },
@@ -1269,7 +1262,7 @@
   let initialSelectionPending = Boolean(INITIAL_TASK_ID || INITIAL_NOTE_ID);
   /** 语言代码对应的显示名。 */
   const NOTE_LANG_NAMES = {
-    zh: '简体中文', cn: '简体中文', en: 'English', es: 'Español',
+    zh: '中文', cn: '中文', en: 'English', es: 'Español',
     de: 'Deutsch', ja: '日本語', ko: '한국어', fr: 'Français',
   };
   function noteLangName(code) {
@@ -1382,14 +1375,23 @@
       noteTaskLabel.textContent = noteLangName(current.language);
       noteTaskLabel.classList.remove('hidden');
     }
+    // 仅运行中的版本显示进度圆环与百分比；已完成 / 失败 / 待处理不显示，
+    // 避免「Completed 100%」这类静态终态残留在触发按钮上。
     if (noteTaskMetaWrap) {
-      noteTaskMetaWrap.classList.remove('hidden');
-      noteTaskMetaWrap.classList.add('inline-flex');
+      if (current.running) {
+        noteTaskMetaWrap.classList.remove('hidden');
+        noteTaskMetaWrap.classList.add('inline-flex');
+      } else {
+        noteTaskMetaWrap.classList.add('hidden');
+        noteTaskMetaWrap.classList.remove('inline-flex');
+      }
     }
-    const percent = Math.max(0, Math.min(100, Number(current.progress) || 0));
-    if (noteTaskMeta) noteTaskMeta.textContent = versionStatusText(current);
-    if (noteTaskRing) {
-      noteTaskRing.style.background = `conic-gradient(#BE185D ${percent}%, #FBCFE8 0)`;
+    if (current.running) {
+      const percent = Math.max(0, Math.min(100, Number(current.progress) || 0));
+      if (noteTaskMeta) noteTaskMeta.textContent = versionStatusText(current);
+      if (noteTaskRing) {
+        noteTaskRing.style.background = `conic-gradient(#BE185D ${percent}%, #FBCFE8 0)`;
+      }
     }
   }
   /** 拉一次版本列表。 */
@@ -1652,7 +1654,6 @@
   // 首页（没有书籍标识）—— 只显示引导。
   if (!BOOK_ID) {
     showEmpty();
-    paintNavHref('');
     // 把当前状态写进历史记录 —— 后续前进后退才有基准。
     history.replaceState({ reference: '' }, '', '/pawnotes');
   } else {

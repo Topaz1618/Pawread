@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
+from ..env import get_str
 from ..llm import LLMClient
 from . import db
 from .quota import quota_gate
@@ -62,13 +63,34 @@ async def load_config(user_id: int) -> Dict[str, Any]:
     """
     record = await db.fetch_user_record(user_id)
     if record is None:
-        return {"provider": "", "base_url": "", "api_key": "", "models": []}
+        return {"provider": "", "base_url": "", "api_key": "", "models": [],
+                "role": 0, "email": ""}
     return {
+        "role": int(record.get("role") or 0),
+        "email": record.get("email") or "",
         "provider": record.get("llm_provider") or "",
         "base_url": record.get("llm_base_url") or "",
         "api_key": decrypt_api_key(record.get("llm_api_key") or ""),
         "models": parse_models(record.get("llm_models") or ""),
     }
+
+
+def admin_emails() -> set:
+    """取管理员邮箱集合（小写）。
+
+    配置项 `PAWREAD_ADMIN_EMAILS`，逗号分隔。管理员判定：
+    `user.role != 0` **或** 邮箱在该集合内。库里 `role` 字段
+    目前没人维护（两名管理员的 `role` 都是 0），故以邮箱名单为准。
+    """
+    raw = get_str("PAWREAD_ADMIN_EMAILS", "")
+    return {part.strip().lower() for part in raw.split(",") if part.strip()}
+
+
+def is_admin(config: Dict[str, Any]) -> bool:
+    """判断该用户配置是不是管理员。管理员不走平台免费额度闸门。"""
+    if int(config.get("role") or 0) != 0:
+        return True
+    return (config.get("email") or "").strip().lower() in admin_emails()
 
 
 def has_own_key(config: Dict[str, Any]) -> bool:
@@ -108,6 +130,10 @@ def build_client(config: Dict[str, Any], owner_id: int,
             base_url=config["base_url"],
             model_chain=config["models"],
         )
+    # ★ 管理员不走免费额度闸门 —— 用平台 Key 但不限额
+    # ★ （上游欠费/单模型额度错误仍由 `llm.py` 按分类处理）。
+    if owner_id and is_admin(config):
+        return LLMClient(tier=tier)
     return LLMClient(
         tier=tier,
         quota_gate=quota_gate() if owner_id else None,
@@ -143,7 +169,8 @@ async def client_for_user(user_id: int, tier: str = "standard") -> LLMClient:
         LLM 客户端。
     """
     config = await load_config(user_id) if user_id else {
-        "provider": "", "base_url": "", "api_key": "", "models": []}
+        "provider": "", "base_url": "", "api_key": "", "models": [],
+        "role": 0, "email": ""}
     if not has_own_key(config):
         return build_client(config, user_id, tier)
 

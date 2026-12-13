@@ -234,14 +234,6 @@
       </div>
 
       <div class="flex items-center gap-2.5 shrink-0">
-        <!-- 核心页面切换 menu -->
-        <nav class="hidden xl:flex items-center gap-1 p-1 rounded-full bg-surface-container-low/60">
-          {% for item in nav %}
-          <a class="px-space-md py-space-xs rounded-full font-label-lg text-label-lg transition-all {% if item['key'] == page %}bg-[#000000] text-white font-semibold shadow-sm{% else %}text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface{% end %}"
-             href="{{ item['href'] }}" data-i18n="{{ item['i18n'] }}"></a>
-          {% end %}
-        </nav>
-
         <!-- 界面语言：与 task5 保持一致 —— 带国旗的下拉框。 -->
         <div class="relative" id="headerLangDropdown">
           <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false"
@@ -272,11 +264,14 @@
             {% end %}
           </button>
           <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
-            <div class="user-dropdown-item" style="display: inline-block; cursor: default;">
-              <span class="user-menu-avatar"
-                    style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+            <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
+{% if user['picture'] %}
+              <img src="{{ user['picture'] }}" alt="{{ user['name'] }}" class="user-menu-avatar object-cover" referrerpolicy="no-referrer"/>
+{% else %}
+              <span class="user-menu-avatar" style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
+{% end %}
               <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
-            </div>
+            </a>
             <div class="user-dropdown-divider"></div>
             <a class="user-dropdown-item" href="/user/logout">
               <span class="material-symbols-outlined text-[16px] align-middle">logout</span>

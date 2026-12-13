@@ -42,6 +42,7 @@ from .orm import (
     Note,
     UsageLog,
     User,
+    UserBook,
     UserUsage,
 )
 
@@ -361,6 +362,7 @@ async def fetch_user_record(user_id: int) -> Optional[Dict[str, Any]]:
             "email": record.email,
             "profile_picture": record.profile_picture or "",
             "created_time": str(record.created_time or ""),
+            "role": int(record.role or 0),
             "llm_provider": record.llm_provider or "",
             "llm_base_url": record.llm_base_url or "",
             "llm_api_key": record.llm_api_key or "",
@@ -572,11 +574,13 @@ async def get_profile_stats(user_id: int) -> Dict[str, Any]:
                    Note.status == "complete"))).first()
         public_row = (await session.execute(
             select(func.count(func.distinct(Note.book_id)))
-            .join(Book, Book.id == Note.book_id)
             .where(Note.contributor_id == user_id,
                    Note.status == "complete",
-                   or_(Book.owner_id == PUBLIC_OWNER_ID,
-                       Book.visibility == "public")))).first()
+                   Note.book_id.in_(
+                       select(UserBook.book_id).where(
+                           or_(UserBook.user_id == PUBLIC_OWNER_ID,
+                               UserBook.visibility == "public"),
+                           UserBook.is_deleted == 0))))).first()
         lang_rows = (await session.execute(
             select(func.distinct(Note.language))
             .where(Note.contributor_id == user_id,
@@ -618,21 +622,27 @@ async def count_notes_by_contributor(user_id: int) -> int:
 async def upsert_book(owner_id: int, title: str,
                        author: str = "",
                        book_language: str = "cn",
-                       visibility: str = "private",
                        normalized_title: str = "",
                        description: str = "",
-                       uploader_id: int = 0) -> Dict[str, Any]:
-    """写入或更新一条书籍记录。
+                       uploader_id: int = 0,
+                       match_by_title: bool = True) -> Dict[str, Any]:
+    """写入一条作品记录。
 
-    同一所有者下「同一归一书名」只保留一条 —— 重复上传更新原记录，
-    不新增行。版本信息在 `book_version` 表里，不在这里。
+    **书的身份是文件内容，不是书名**（业务逻辑第 3、4 条）：
+    同名不同内容各自成书，同内容不同名是同一本。
+    所以真正判重发生在 `book_version.file_sha256`，
+    见 `pipeline.ensure_version`。
 
     Args:
-        owner_id: 所有者 id。`0` 表示公共库。
+        match_by_title: 为真时（旧调用方）按归一书名复用已有行；
+            为假时（文件已确认的路径）总是新建一行。
+            **迁移结束后所有调用方都应为假**，按书名复用会
+            把两本同名书错误合并。
+        owner_id: 建立这条记录的创建者 id。`0` 表示公共库/系统。
+            **这是创建者，不是所有者** —— 所有权在 `user_book`。
         title: 原始书名。
         author: 作者。
         book_language: 书籍本身的语言。
-        visibility: `private` 或 `public`。
         normalized_title: 归一后的标题。缺省用原始书名。
         description: 简介。
         uploader_id: 上传者 id。
@@ -642,12 +652,11 @@ async def upsert_book(owner_id: int, title: str,
     """
     key = normalized_title or title
     async with db_session() as session:
-        row = await session.execute(
-            select(Book).where(
-                Book.owner_id == owner_id,
-                Book.normalized_title == key,
-            ).limit(1))
-        record = row.scalars().first()
+        record = None
+        if match_by_title:
+            row = await session.execute(
+                select(Book).where(Book.normalized_title == key).limit(1))
+            record = row.scalars().first()
         if record is None:
             record = Book(
                 owner_id=owner_id,
@@ -655,7 +664,6 @@ async def upsert_book(owner_id: int, title: str,
                 normalized_title=key,
                 author=author,
                 book_language=book_language,
-                visibility=visibility,
                 description=description or None,
                 uploader_id=uploader_id or owner_id,
             )
@@ -664,7 +672,6 @@ async def upsert_book(owner_id: int, title: str,
             record.title = title or record.title
             record.author = author or record.author
             record.book_language = book_language or record.book_language
-            record.visibility = visibility or record.visibility
             record.description = description or record.description
         await session.flush()
         # `created_time` / `updated_time` 用的是数据库端默认值
@@ -693,7 +700,7 @@ async def fetch_book(book_id: int) -> Optional[Dict[str, Any]]:
     return record.to_dict() if record else None
 
 
-async def list_books_by_title(title: str) -> List[Dict[str, Any]]:
+async def list_books_by_title(title: Any) -> List[Dict[str, Any]]:
     """按归一后的书名列出全部书籍。
 
     **同一书名可以有多条记录** —— 公共库一条（`owner_id = 0`），
@@ -701,54 +708,65 @@ async def list_books_by_title(title: str) -> List[Dict[str, Any]]:
     `find_book_by_title` 按 `owner_id` 排序，公共库永远排最前，
     于是用户点开自己的书，看到的却是公共库里的空壳记录。
 
+    **`title` 可以是一个键或一组键** —— 迁移期内新旧归一规则
+    并存，库里既有 `the_art_of_strategy` 也有 `theartofstrategy`，
+    调用方一次把候选键都传进来才能都命中。
+
     Args:
-        title: 归一后的书名。
+        title: 归一书名，或归一候选键的列表 / 集合。
 
     Returns:
         书籍记录字典列表，按 `owner_id`、`id` 升序；没有时返回空列表。
     """
+    keys = [title] if isinstance(title, str) else [k for k in title if k]
+    if not keys:
+        return []
     async with db_session() as session:
         row = await session.execute(
             select(Book)
-            .where(Book.normalized_title == title)
+            .where(Book.normalized_title.in_(keys))
             .order_by(Book.owner_id, Book.id))
         records = row.scalars().all()
     return [r.to_dict() for r in records]
 
 
-async def find_book_by_title(title: str,
-                             visibility: Optional[str] = None
-                             ) -> Optional[Dict[str, Any]]:
-    """按书名查书籍。
+async def find_book_by_title(title: Any) -> Optional[Dict[str, Any]]:
+    """按书名查作品。
 
-    **可见性优先**：公共库（`owner_id = 0`）排在用户自己的前面。
-    公共库里已有当前语言的完整笔记时，调用方直接复用，不重跑 LLM。
+    **一部作品全局只有一行**，所以这里不需要按 `owner_id` 打分挑选。
+    谁能看这本书由 `user_book` 决定，调用方应在拿到结果后用
+    `pipeline.book_is_accessible` 校验。
+
+    **`title` 可以是一个键或一组键** —— 迁移期内新旧归一规则
+    并存，库里既有 `the_art_of_strategy` 也有 `theartofstrategy`。
 
     Args:
-        title: 归一后的书名。
-        visibility: 限定可见性。`None` 表示不限。
+        title: 归一书名，或归一候选键的列表 / 集合。
 
     Returns:
         书籍记录字典；查不到时返回 None。
     """
+    keys = [title] if isinstance(title, str) else [k for k in title if k]
+    if not keys:
+        return None
     async with db_session() as session:
-        conditions = [Book.normalized_title == title]
-        if visibility is not None:
-            conditions.append(Book.visibility == visibility)
         row = await session.execute(
             select(Book)
-            .where(*conditions)
-            .order_by(Book.owner_id, Book.id)
+            .where(Book.normalized_title.in_(keys))
+            .order_by(Book.id)
             .limit(1))
         record = row.scalars().first()
     return record.to_dict() if record else None
 
 
 async def list_books_for_owner(owner_id: int) -> List[Dict[str, Any]]:
-    """列出某个用户的书。
+    """列出某个用户建立的书（按 `book.owner_id`）。
+
+    **这是「他创建了这些 book 行」** —— 不等于「他的书架里有这些书」。
+    书架条目见 `list_books_for_user`，那才是按 `user_book` 查的。
 
     Args:
-        owner_id: 所有者 id。
+        owner_id: 创建者 id。
 
     Returns:
         书籍记录字典列表。
@@ -763,34 +781,336 @@ async def list_books_for_owner(owner_id: int) -> List[Dict[str, Any]]:
 
 
 async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
-    """列出当前用户能看到的书。
+    """列出当前用户书架上的书。
 
-    **能看到的定义** —— 公共库的书，加上自己的书：
-    - `owner_id = 公共库所有者`（`0`）—— 公共库的书，
-      任何人都能看。**这条与 `pipeline.find_public_book` 一致**
-      —— 那里也是按 `owner_id` 判定的，不看 `visibility`。
-    - `owner_id = 当前用户` —— 用户自己上传的
+    **数据源是 `user_book`** —— 书的归属不再由 `book.owner_id` 表达。
+    一个用户能看到某本书，是因为 `user_book` 里有一行指向它：
 
-    **未登录时只看得到公共库** —— 未登录不允许上传，
-    也就没有「自己的书」可言。
+    - `user_id = 当前用户` 且未软删 —— 他自己的书架条目；
+    - `user_id = 公共库` 且未软删 —— 公共库的书，任何人可见；
+    - `visibility = public` 且未软删 —— 别人公开的书。
+
+    未登录时 `owner_id = 0`，此时第一条与第二条重合 ——
+    未登录者只能看公共库，这与他没有自己的书架条目一致。
 
     Args:
         owner_id: 当前用户 id。未登录时传 `0`。
 
     Returns:
-        书籍记录字典列表，按 id 升序。
+        书籍记录字典列表，按 id 升序；每行带上这个用户自己的
+        `user_visibility` 与 `is_deleted`。
     """
     async with db_session() as session:
-        conditions = [Book.owner_id == PUBLIC_OWNER_ID]
-        if owner_id:
-            # 登录用户还能看自己的书。
-            conditions.append(Book.owner_id == owner_id)
+        shared = select(UserBook.book_id).where(
+            UserBook.user_id == PUBLIC_OWNER_ID,
+            UserBook.is_deleted == 0)
+        if owner_id and owner_id != PUBLIC_OWNER_ID:
+            shared = select(UserBook.book_id).where(
+                or_(
+                    UserBook.user_id == PUBLIC_OWNER_ID,
+                    UserBook.user_id == owner_id,
+                    UserBook.visibility == "public",
+                ),
+                UserBook.is_deleted == 0)
         row = await session.execute(
             select(Book)
-            .where(or_(*conditions))
+            .where(Book.id.in_(shared))
             .order_by(Book.id))
         records = row.scalars().all()
     return [r.to_dict() for r in records]
+
+
+# ---------------------------------------------------------------- user_book
+
+async def link_user_book(user_id: int, book_id: int, role: str = "owner",
+                         visibility: str = "private",
+                         created_time: Optional[Any] = None
+                         ) -> Dict[str, Any]:
+    """把一本书放进某个用户的书架（幂等）。
+
+    同一用户对同一本书只有一行 —— 已有就更新可见性、清掉软删标记，
+    没有才新增。重复上传、重复关联都不会插出多行。
+
+    Args:
+        user_id: 用户 id。`0` 表示公共库这一特殊条目。
+        book_id: 书籍 id。
+        role: `creator` 或 `owner`。已有行时不改角色。
+        visibility: 这个用户自己的可见性设置。
+        created_time: 保留原创建时间。迁移时用来还原历史顺序。
+
+    Returns:
+        `user_book` 记录字典。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserBook).where(
+                UserBook.user_id == user_id,
+                UserBook.book_id == book_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            record = UserBook(
+                user_id=user_id,
+                book_id=book_id,
+                role=role,
+                visibility=visibility,
+                is_deleted=0,
+            )
+            if created_time is not None:
+                record.created_time = created_time
+            session.add(record)
+        else:
+            record.visibility = visibility or record.visibility
+            record.is_deleted = 0
+            if role == "creator":
+                record.role = "creator"
+        await session.flush()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def fetch_user_book(user_id: int, book_id: int
+                          ) -> Optional[Dict[str, Any]]:
+    """查某个用户对某本书的书架条目。
+
+    Args:
+        user_id: 用户 id。
+        book_id: 书籍 id。
+
+    Returns:
+        `user_book` 记录字典；没有时返回 None。软删的行照样返回，
+        调用方自己看 `is_deleted`。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserBook).where(
+                UserBook.user_id == user_id,
+                UserBook.book_id == book_id,
+            ).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def list_user_books(user_id: int, include_deleted: bool = False
+                          ) -> List[Dict[str, Any]]:
+    """列出某个用户的全部书架条目。
+
+    Args:
+        user_id: 用户 id。
+        include_deleted: 是否连软删的行一起返回。
+
+    Returns:
+        `user_book` 记录字典列表，按 id 升序。
+    """
+    async with db_session() as session:
+        conditions = [UserBook.user_id == user_id]
+        if not include_deleted:
+            conditions.append(UserBook.is_deleted == 0)
+        row = await session.execute(
+            select(UserBook).where(*conditions).order_by(UserBook.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def list_book_user_books(book_id: int, include_deleted: bool = False
+                               ) -> List[Dict[str, Any]]:
+    """列出某本书的全部书架条目（谁关联了它）。
+
+    Args:
+        book_id: 书籍 id。
+        include_deleted: 是否连软删的行一起返回。
+
+    Returns:
+        `user_book` 记录字典列表，按 id 升序。
+    """
+    async with db_session() as session:
+        conditions = [UserBook.book_id == book_id]
+        if not include_deleted:
+            conditions.append(UserBook.is_deleted == 0)
+        row = await session.execute(
+            select(UserBook).where(*conditions).order_by(UserBook.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def list_user_books_for_books(book_ids: List[int],
+                                    include_deleted: bool = False
+                                    ) -> List[Dict[str, Any]]:
+    """批量列出多本书的书架条目。
+
+    侧边栏要判断每本书「是不是我的」「是不是公开的」，逐本查
+    会产生 N+1 次查询，所以一次查回。
+
+    Args:
+        book_ids: 书籍 id 列表。
+        include_deleted: 是否连软删的行一起返回。
+
+    Returns:
+        `user_book` 记录字典列表，按 id 升序。
+    """
+    if not book_ids:
+        return []
+    async with db_session() as session:
+        conditions = [UserBook.book_id.in_(book_ids)]
+        if not include_deleted:
+            conditions.append(UserBook.is_deleted == 0)
+        row = await session.execute(
+            select(UserBook).where(*conditions).order_by(UserBook.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def set_user_book_visibility(user_id: int, book_id: int,
+                                   visibility: str
+                                   ) -> Optional[Dict[str, Any]]:
+    """改某个用户自己那条书架条目的可见性。
+
+    **只动这一行** —— 同一本书别的用户的条目、`book` 行、
+    版本与笔记都不受影响。这就是「用户公开自己关联的书，
+    只操作自己的记录」。
+
+    Args:
+        user_id: 用户 id。
+        book_id: 书籍 id。
+        visibility: `private` 或 `public`。
+
+    Returns:
+        改后的 `user_book` 记录；没有这条关联时返回 None。
+    """
+    if visibility not in ("private", "public"):
+        return None
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserBook).where(
+                UserBook.user_id == user_id,
+                UserBook.book_id == book_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None or record.is_deleted:
+            return None
+        record.visibility = visibility
+        await session.commit()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def soft_delete_user_book(user_id: int, book_id: int
+                                ) -> Optional[Dict[str, Any]]:
+    """把一本书从某个用户的书架移除（软删）。
+
+    **只置 `is_deleted = 1`** —— `book` 行、`book_version`、笔记、
+    磁盘文件、其他用户的条目全部保留。
+
+    Args:
+        user_id: 用户 id。
+        book_id: 书籍 id。
+
+    Returns:
+        改后的 `user_book` 记录；没有这条关联时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserBook).where(
+                UserBook.user_id == user_id,
+                UserBook.book_id == book_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        record.is_deleted = 1
+        await session.commit()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def restore_user_book(user_id: int, book_id: int
+                            ) -> Optional[Dict[str, Any]]:
+    """把一本已软删的书放回某个用户的书架。
+
+    Args:
+        user_id: 用户 id。
+        book_id: 书籍 id。
+
+    Returns:
+        改后的 `user_book` 记录；没有这条关联时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserBook).where(
+                UserBook.user_id == user_id,
+                UserBook.book_id == book_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        record.is_deleted = 0
+        await session.commit()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def list_accessible_book_ids(owner_id: int) -> List[int]:
+    """列出当前用户书架上的书籍 id。
+
+    判断条件与 `list_accessible_books` 完全一致，供需要 id 列表
+    的调用方使用（避免把整行书目拉出来再取 id）。
+
+    Args:
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        书籍 id 列表，升序。
+    """
+    async with db_session() as session:
+        if owner_id and owner_id != PUBLIC_OWNER_ID:
+            conditions = or_(
+                UserBook.user_id == PUBLIC_OWNER_ID,
+                UserBook.user_id == owner_id,
+                UserBook.visibility == "public",
+            )
+        else:
+            conditions = UserBook.user_id == PUBLIC_OWNER_ID
+        row = await session.execute(
+            select(UserBook.book_id)
+            .where(conditions, UserBook.is_deleted == 0)
+            .order_by(UserBook.book_id))
+        ids = row.scalars().all()
+    return sorted({int(x) for x in ids})
+
+
+async def book_access_user_ids(book_id: int) -> List[int]:
+    """列出当前能访问这本书的用户 id。
+
+    **用于权限判断** —— `pipeline.book_is_accessible` 需要知道
+    「这个用户是不是关联了这本书」，或「这本书是不是被谁公开了」。
+
+    Args:
+        book_id: 书籍 id。
+
+    Returns:
+        能访问的用户 id 列表：`0`（公共库）出现在里面就表示人人可看。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserBook.user_id)
+            .where(UserBook.book_id == book_id,
+                   UserBook.is_deleted == 0))
+        user_ids = row.scalars().all()
+        public_row = await session.execute(
+            select(UserBook.id)
+            .where(UserBook.book_id == book_id,
+                   UserBook.visibility == "public",
+                   UserBook.is_deleted == 0)
+            .limit(1))
+        has_public = public_row.scalars().first() is not None
+    result = {int(x) for x in user_ids}
+    if has_public:
+        result.add(PUBLIC_OWNER_ID)
+    return sorted(result)
 
 
 # ------------------------------------------------------------- book_version
@@ -811,8 +1131,8 @@ async def upsert_book_version(book_id: int, owner_id: int,
     """写入或更新一条书籍版本记录。
 
     **同一本书可以有多条版本记录** —— 中译本、原版、不同版次。
-    判重依据是文件的校验和：内容相同就是同一个版本，
-    文件名不同但内容一致时更新原记录，不新增行。
+    判重依据是文件的校验和，且**全局判重**：内容相同就是同一份文件，
+    全系统只有一行，文件名不同但内容一致时更新原记录，不新增行。
 
     Args:
         book_id: 所属书籍 id。
@@ -837,9 +1157,11 @@ async def upsert_book_version(book_id: int, owner_id: int,
     async with db_session() as session:
         record = None
         if file_sha256:
+            # **按内容全局查，不限定 book_id** —— 同一份文件全系统只有
+            # 一行版本。限定书内会让同一文件在不同书下各存一行，
+            # 而 `file_sha256` 的唯一索引会直接拒绝第二次插入。
             row = await session.execute(
                 select(BookVersion).where(
-                    BookVersion.book_id == book_id,
                     BookVersion.file_sha256 == file_sha256,
                 ).limit(1))
             record = row.scalars().first()
@@ -943,22 +1265,29 @@ async def list_book_versions(book_id: int) -> List[Dict[str, Any]]:
     return [r.to_dict() for r in records]
 
 
-async def find_version_by_sha256(file_sha256: str) -> Optional[Dict[str, Any]]:
+async def find_version_by_sha256(file_sha256: str,
+                                 book_id: Optional[int] = None
+                                 ) -> Optional[Dict[str, Any]]:
     """按文件校验和找版本。
 
-    用于「这个文件已经在库里了」的场景 —— 公共库复用、
-    重复上传。
+    **这是书籍身份的主查询** —— 业务逻辑第 3、4 条：同名不同内容
+    是两本书，同内容不同名是一本书。`book_version.file_sha256`
+    上有全局唯一索引，所以不传 `book_id` 时结果也唯一。
 
     Args:
         file_sha256: 文件校验和。
+        book_id: 可选。限定在某本书内查找，用于校验归属一致性。
 
     Returns:
         版本记录字典；查不到时返回 None。
     """
     async with db_session() as session:
+        conditions = [BookVersion.file_sha256 == file_sha256]
+        if book_id is not None:
+            conditions.append(BookVersion.book_id == book_id)
         row = await session.execute(
             select(BookVersion)
-            .where(BookVersion.file_sha256 == file_sha256)
+            .where(*conditions)
             .order_by(BookVersion.owner_id, BookVersion.id)
             .limit(1))
         record = row.scalars().first()
@@ -1131,8 +1460,8 @@ async def ping() -> bool:
 async def list_library_books(owner_id: int) -> List[Dict[str, Any]]:
     """列出书库页要展示的书。
 
-    **范围与 `list_accessible_books` 一致**：公共库的书（`owner_id = 0`），
-    加上登录用户自己的书。未登录时只有公共库。
+    **范围与 `list_accessible_books` 一致** —— 全部由 `user_book` 决定：
+    公共库条目、他自己的条目、别人设成公开的条目。未登录时只有公共库。
 
     Args:
         owner_id: 当前用户 id。未登录时传 `0`。
@@ -1242,10 +1571,11 @@ async def toggle_book_favorite(user_id: int, book_id: int) -> bool:
 
 async def update_book_visibility(book_id: int, owner_id: int,
                                  visibility: str) -> Optional[Dict[str, Any]]:
-    """修改自己的书的可见性。
+    """改某个用户自己书架条目的可见性。
 
-    **只允许所有者操作**：`owner_id` 不匹配时返回 None，
-    不修改任何行。
+    **只改 `user_book.visibility`** —— 不碰 `book` 行，也不碰别人
+    对同一本书的关联。用户公开一本书只是「让别人也能看到我关联的
+    这本书」，书本身、版本、笔记都不变。
 
     Args:
         book_id: 书籍 id。
@@ -1253,57 +1583,29 @@ async def update_book_visibility(book_id: int, owner_id: int,
         visibility: `private` 或 `public`。
 
     Returns:
-        修改后的书籍记录；无权修改或不存在时返回 None。
+        改后的 `user_book` 记录；这个用户没有关联这本书时返回 None。
     """
-    async with db_session() as session:
-        row = await session.execute(
-            select(Book).where(
-                Book.id == book_id,
-                Book.owner_id == owner_id,
-            ).limit(1))
-        record = row.scalars().first()
-        if record is None:
-            return None
-        record.visibility = visibility
-        await session.commit()
-        await session.refresh(record)
-    return record.to_dict()
+    if visibility not in ("private", "public"):
+        return None
+    return await set_user_book_visibility(owner_id, book_id, visibility)
 
 
 async def transfer_book_to_public(book_id: int, owner_id: int
                                   ) -> Optional[Dict[str, Any]]:
-    """把自己的书转交给公共库（软删除）。
+    """把一本书从某个用户的书架移除（软删）。
 
-    **不删任何数据**：`book` 与它名下 `book_version` 的所有者
-    改为公共库（`owner_id = 0`），可见性改为 `public`。
-    文件、笔记 Markdown、任务记录全部保留。
+    **同名但语义已变** —— 旧实现把 `book.owner_id` 改成公共库，
+    即「转交所有权」。多对多之后书不归任何人所有，用户点删除
+    只该把自己那条 `user_book` 标成软删，书与别人的关联保持不动。
 
-    转交之后它出现在「公共书籍」里，不再出现在原主人的
-    「我的书籍」里。
+    **保留这个函数名是为了不让调用方一次性全断** —— `api.py`
+    的删除接口与既有测试都按它调用。语义见 `soft_delete_user_book`。
 
     Args:
         book_id: 书籍 id。
-        owner_id: 当前用户 id。必须是这本书的所有者。
+        owner_id: 当前用户 id。
 
     Returns:
-        转交后的书籍记录；无权操作或不存在时返回 None。
+        改后的 `user_book` 记录；没有这条关联时返回 None。
     """
-    async with db_session() as session:
-        row = await session.execute(
-            select(Book).where(
-                Book.id == book_id,
-                Book.owner_id == owner_id,
-            ).limit(1))
-        record = row.scalars().first()
-        if record is None:
-            return None
-        record.owner_id = PUBLIC_OWNER_ID
-        record.visibility = "public"
-        versions = await session.execute(
-            select(BookVersion).where(BookVersion.book_id == book_id))
-        for version in versions.scalars().all():
-            if version.owner_id == owner_id:
-                version.owner_id = PUBLIC_OWNER_ID
-        await session.commit()
-        await session.refresh(record)
-    return record.to_dict()
+    return await soft_delete_user_book(owner_id, book_id)

@@ -217,17 +217,18 @@ class BookHierarchyTest(AsyncTestCase):
         Returns:
             书籍记录字典。
         """
-        return await db.upsert_book(
+        book = await db.upsert_book(
             owner_id=0,
             title="系统之美",
             normalized_title="thinking-in-systems",
             author="Donella Meadows",
             book_language="en",
-            visibility="public",
         )
+        await db.link_user_book(0, book["id"])
+        return book
 
     async def test_book_upsert_is_idempotent(self):
-        """同一所有者下同一归一书名只保留一条。"""
+        """同一归一书名只保留一条 —— 不看是谁建的。"""
         first = await self._make_book()
         second = await db.upsert_book(
             owner_id=0,
@@ -237,6 +238,23 @@ class BookHierarchyTest(AsyncTestCase):
         )
         self.assertEqual(first["id"], second["id"])
         self.assertEqual(len(await db.list_books_for_owner(0)), 1)
+
+    async def test_same_title_from_two_users_shares_one_book(self):
+        """两个人上传同一部作品 —— 只有一条 `book`，两条 `user_book`。
+
+        **这就是合并重复书不会让任何人丢书的原因** —— 归属在关联表里，
+        每人一行，各自独立。
+        """
+        first = await db.upsert_book(owner_id=7, title="共享之书",
+                                     normalized_title="共享之书")
+        second = await db.upsert_book(owner_id=8, title="共享之书",
+                                      normalized_title="共享之书")
+        self.assertEqual(first["id"], second["id"])
+
+        await db.link_user_book(7, first["id"], role="creator")
+        await db.link_user_book(8, second["id"], role="owner")
+        links = await db.list_book_user_books(first["id"])
+        self.assertEqual({link["user_id"] for link in links}, {7, 8})
 
     async def test_book_one_version_per_file(self):
         """一本书可以有多个版本（不同文件）。"""
@@ -459,12 +477,19 @@ class BookHierarchyTest(AsyncTestCase):
         self.assertEqual(fetched["status"], "complete")
 
     async def test_public_book_found_by_title(self):
-        """按归一书名能查到公共库的书。"""
-        await self._make_book()
+        """按归一书名能查到作品行。
+
+        **`book` 行不再带可见性** —— 公开与否在 `user_book` 上，
+        这里只验证按书名能查到这条作品。
+        """
+        book = await self._make_book()
         found = await db.find_book_by_title("thinking-in-systems")
         self.assertIsNotNone(found)
-        self.assertEqual(found["owner_id"], 0)
-        self.assertEqual(found["visibility"], "public")
+        self.assertEqual(found["id"], book["id"])
+        # 公共库那行关联存在 —— 这本书对所有人可见。
+        link = await db.fetch_user_book(0, book["id"])
+        self.assertIsNotNone(link)
+        self.assertEqual(link["is_deleted"], 0)
 
 
 class PingTest(AsyncTestCase):
@@ -512,19 +537,20 @@ class LibraryOperationsTest(AsyncTestCase):
         """建一本属于某个用户的书。
 
         Args:
-            owner_id: 所有者 id。
+            owner_id: 建立这条记录的用户 id。
 
         Returns:
             书籍记录字典。
         """
-        return await db.upsert_book(
+        book = await db.upsert_book(
             owner_id=owner_id,
             title="Designing Data-Intensive Applications",
             normalized_title="designing_data_intensive_applications",
             author="Martin Kleppmann",
-            visibility="private",
             uploader_id=owner_id,
         )
+        await db.link_user_book(owner_id, book["id"], role="creator")
+        return book
 
     async def test_toggle_favorite_roundtrip(self):
         """收藏 → 取消，两种情况都只留一条记录。"""
@@ -543,8 +569,8 @@ class LibraryOperationsTest(AsyncTestCase):
         await db.toggle_book_favorite(7, book["id"])
         self.assertEqual(await db.list_favorite_book_ids(8), [])
 
-    async def test_update_visibility_only_for_owner(self):
-        """只有所有者能改可见性。"""
+    async def test_update_visibility_only_for_own_link(self):
+        """只能改自己那条关联的可见性 —— 别人的记录动不了。"""
         book = await self._make_book(owner_id=7)
 
         self.assertIsNone(
@@ -552,35 +578,60 @@ class LibraryOperationsTest(AsyncTestCase):
 
         updated = await db.update_book_visibility(book["id"], 7, "public")
         self.assertEqual(updated["visibility"], "public")
+        # 改的是关联行，不是 `book` 表。
+        self.assertEqual(updated["book_id"], book["id"])
 
-    async def test_transfer_to_public_keeps_data(self):
-        """软删除只转交归属，不删书和版本。"""
+    async def test_visibility_is_per_user(self):
+        """两个用户对同一本书的可见性各自独立。
+
+        **这是多对多的核心** —— 用户 7 公开自己的关联，
+        不影响用户 8 那条仍是私密。
+        """
+        book = await self._make_book(owner_id=7)
+        await db.link_user_book(8, book["id"], visibility="private")
+
+        await db.update_book_visibility(book["id"], 7, "public")
+
+        mine = await db.fetch_user_book(7, book["id"])
+        other = await db.fetch_user_book(8, book["id"])
+        self.assertEqual(mine["visibility"], "public")
+        self.assertEqual(other["visibility"], "private")
+
+    async def test_soft_delete_keeps_data(self):
+        """软删只标记关联，不删书和版本。"""
         book = await self._make_book(owner_id=7)
         version = await db.upsert_book_version(
             book_id=book["id"], owner_id=7, file_path="books/ddia.epub",
             file_sha256="ddia", file_format="epub", language="en")
 
         self.assertIsNone(
-            await db.transfer_book_to_public(book["id"], 8))
+            await db.soft_delete_user_book(8, book["id"]))
 
-        transferred = await db.transfer_book_to_public(book["id"], 7)
-        self.assertEqual(transferred["owner_id"], 0)
-        self.assertEqual(transferred["visibility"], "public")
+        deleted = await db.soft_delete_user_book(7, book["id"])
+        self.assertEqual(deleted["is_deleted"], 1)
 
-        # 书和版本都还在，只是归属变了。
+        # 书和版本都还在，只是这个用户的书架里没有它了。
         self.assertIsNotNone(await db.fetch_book(book["id"]))
         moved = await db.fetch_book_version(version["id"])
-        self.assertEqual(moved["owner_id"], 0)
+        self.assertIsNotNone(moved)
 
-    async def test_transferred_book_is_no_longer_mine(self):
-        """转交之后它归属公共库，不再算「我的书」。"""
+    async def test_soft_deleted_book_is_no_longer_mine(self):
+        """软删之后这本书不再出现在他的书架里。"""
         book = await self._make_book(owner_id=7)
-        await db.transfer_book_to_public(book["id"], 7)
+        await db.soft_delete_user_book(7, book["id"])
 
         accessible = await db.list_accessible_books(7)
-        entry = next(b for b in accessible if b["id"] == book["id"])
-        # 它对原主人依然可读（公共书），但归属已经不是他。
-        self.assertEqual(entry["owner_id"], 0)
+        self.assertFalse(any(b["id"] == book["id"] for b in accessible))
+
+    async def test_restore_brings_book_back(self):
+        """恢复软删 —— 书重新出现在他的书架里。"""
+        book = await self._make_book(owner_id=7)
+        await db.soft_delete_user_book(7, book["id"])
+        restored = await db.restore_user_book(7, book["id"])
+        self.assertEqual(restored["is_deleted"], 0)
+
+        accessible = await db.list_accessible_books(7)
+        self.assertTrue(any(b["id"] == book["id"] for b in accessible))
 
 
 if __name__ == "__main__":

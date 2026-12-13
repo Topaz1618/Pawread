@@ -120,7 +120,7 @@ class IngestHandler(BaseHandler):
         authors = body.get("authors") or []
 
         if not isinstance(titles, list):
-            self.write_json({"error": "titles 必须是数组"}, 400)
+            self.write_error("titlesMustBeArray", 400)
             return
 
         cleaned: List[str] = []
@@ -132,11 +132,11 @@ class IngestHandler(BaseHandler):
                 cleaned.append(text)
 
         if not cleaned:
-            self.write_json({"error": "书单为空"}, 400)
+            self.write_error("bookListEmpty", 400)
             return
         if len(cleaned) > MAX_BATCH:
             self.write_json({
-                "error": f"一次最多 {MAX_BATCH} 本，本次收到 {len(cleaned)} 本",
+                "error_code": "tooManyBooks", "error_params": {"max": MAX_BATCH, "count": len(cleaned)},
                 "accepted": len(MAX_BATCH and cleaned[:MAX_BATCH]),
             }, 400)
             return
@@ -211,7 +211,7 @@ class JobDetailHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_json({"error": "没有这个任务"}, 404)
+            self.write_error("taskNotFound", 404)
             return
         data["id"] = task_id
         data["progress"] = await task_state.read_progress(task_id)
@@ -250,21 +250,21 @@ class JobConfirmHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_json({"error": "没有这个任务"}, 404)
+            self.write_error("taskNotFound", 404)
             return
         if data.get("state") != task_state.STATE_AVAILABLE:
             self.write_json({
-                "error": f"任务当前状态是 {data.get('state')}，不需要确认"
+                "error_code": "taskStateCannotConfirm", "error_params": {"state": data.get('state')},
             }, 400)
             return
 
         job = JOB_RUNNER.get(task_id)
         if job is None:
-            self.write_json({"error": "任务不在队列里"}, 404)
+            self.write_error("taskNotInQueue", 404)
             return
         # 资源信息在 Redis —— `data` 已经是任务 HASH 的内容。
         if not data.get("file"):
-            self.write_json({"error": "任务没有可用的文件"}, 400)
+            self.write_error("taskNoFile", 400)
             return
 
         # **用户认证过这个源** —— 记进 `book_version.user_verified`。
@@ -295,13 +295,13 @@ class JobCancelHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_json({"error": "没有这个任务"}, 404)
+            self.write_error("taskNotFound", 404)
             return
 
         ok = await JOB_RUNNER.cancel(task_id)
         if not ok:
             self.write_json({
-                "error": f"任务当前状态是 {data.get('state')}，不能中止"
+                "error_code": "taskCannotCancel", "error_params": {"state": data.get('state')},
             }, 400)
             return
         self.write_json({"ok": True, "task_id": task_id})
@@ -324,13 +324,13 @@ class JobResumeHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_json({"error": "没有这个任务"}, 404)
+            self.write_error("taskNotFound", 404)
             return
 
         ok = await JOB_RUNNER.resume(task_id)
         if not ok:
             self.write_json({
-                "error": f"任务当前状态是 {data.get('state')}，不能恢复"
+                "error_code": "taskCannotResume", "error_params": {"state": data.get('state')},
             }, 400)
             return
         JOB_RUNNER.start()
@@ -355,12 +355,12 @@ class JobDeleteHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_json({"error": "没有这个任务"}, 404)
+            self.write_error("taskNotFound", 404)
             return
 
         ok = await JOB_RUNNER.delete(task_id)
         if not ok:
-            self.write_json({"error": "删除失败"}, 400)
+            self.write_error("deleteFailed", 400)
             return
         self.write_json({"ok": True, "task_id": task_id})
 
@@ -389,11 +389,11 @@ class UploadTasksHandler(BaseHandler):
         body = self.json_body()
         raw_files = body.get("files")
         if not isinstance(raw_files, list) or not raw_files:
-            self.write_json({"error": "files 必须是非空数组"}, 400)
+            self.write_error("filesMustBeArray", 400)
             return
         if len(raw_files) > MAX_UPLOAD_FILES:
             self.write_json({
-                "error": f"一次最多上传 {MAX_UPLOAD_FILES} 个文件",
+                "error_code": "tooManyFiles", "error_params": {"max": MAX_UPLOAD_FILES},
                 "max_files": MAX_UPLOAD_FILES,
             }, 400)
             return
@@ -408,7 +408,7 @@ class UploadTasksHandler(BaseHandler):
             suffix = Path(filename).suffix.lower()
             if suffix not in ALLOWED_EXTENSIONS:
                 self.write_json({
-                    "error": f"不支持的文件类型 {suffix or '（无扩展名）'}",
+                    "error_code": "unsupportedFileType", "error_params": {"suffix": suffix},
                     "allowed": sorted(ALLOWED_EXTENSIONS),
                 }, 400)
                 return
@@ -417,18 +417,17 @@ class UploadTasksHandler(BaseHandler):
             except (TypeError, ValueError):
                 file_bytes = 0
             if file_bytes <= 0:
-                self.write_json({"error": f"{filename} 的大小无效"}, 400)
+                self.write_error("invalidFileSizeFilename", 400, filename=filename)
                 return
             if file_bytes > MAX_UPLOAD_BYTES:
                 self.write_json({
-                    "error": f"{filename} 超过上限"
-                             f"（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）"
+                    "error_code": "fileTooLargeFilename", "error_params": {"filename": filename, "maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
                 }, 400)
                 return
             files.append({"filename": filename, "file_bytes": file_bytes})
 
         if not files:
-            self.write_json({"error": "没有有效的文件"}, 400)
+            self.write_error("noValidFiles", 400)
             return
 
         visibility = body.get("visibility") or "private"
@@ -509,10 +508,10 @@ class UploadFailedHandler(BaseHandler):
             无。
         """
         body = self.json_body()
-        reason = str(body.get("reason") or "上传失败")
+        reason = str(body.get("reason") or "uploadFailed")
         ok = await JOB_RUNNER.mark_upload_failed(task_id, reason)
         if not ok:
-            self.write_json({"error": "任务不存在"}, 404)
+            self.write_error("taskNotFound", 404)
             return
         self.write_json({"ok": True, "task_id": task_id})
 
@@ -540,16 +539,16 @@ class UploadInitHandler(BaseHandler):
         suffix = Path(filename).suffix.lower()
         if suffix not in ALLOWED_EXTENSIONS:
             self.write_json({
-                "error": f"不支持的文件类型 {suffix or '（无扩展名）'}",
+                "error_code": "unsupportedFileType", "error_params": {"suffix": suffix},
                 "allowed": sorted(ALLOWED_EXTENSIONS),
             }, 400)
             return
         if file_bytes <= 0:
-            self.write_json({"error": "文件大小无效"}, 400)
+            self.write_error("fileSizeInvalid", 400)
             return
         if file_bytes > MAX_UPLOAD_BYTES:
             self.write_json({
-                "error": f"文件超过上限（{MAX_UPLOAD_BYTES // (1024 * 1024)} MB）"
+                "error_code": "fileTooLarge", "error_params": {"maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
             }, 400)
             return
 
@@ -574,29 +573,29 @@ class UploadChunkHandler(BaseHandler):
         """
         upload_id = self.get_argument("upload_id", "")
         if not upload_id:
-            self.write_json({"error": "缺少 upload_id"}, 400)
+            self.write_error("missingUploadId", 400)
             return
         try:
             slice_index = int(self.get_argument("slice_index", ""))
         except ValueError:
-            self.write_json({"error": "slice_index 必须是整数"}, 400)
+            self.write_error("sliceIndexNotInteger", 400)
             return
 
         state = await read_upload_state(upload_id)
         if state is None:
-            self.write_json({"error": "上传不存在或已过期"}, 404)
+            self.write_error("uploadNotFoundOrExpired", 404)
             return
 
         data = self.request.body
         if len(data) > SLICE_BYTES:
             self.write_json({
-                "error": f"分片超过上限（{SLICE_BYTES // (1024 * 1024)} MB）"
+                "error_code": "sliceTooLarge", "error_params": {"maxMb": SLICE_BYTES // (1024 * 1024)},
             }, 413)
             return
 
         ok = await write_upload_slice(upload_id, slice_index, data)
         if not ok:
-            self.write_json({"error": "写入分片失败"}, 500)
+            self.write_error("writeSliceFailed", 500)
             return
         self.write_json({"ok": True, "slice_index": slice_index})
 
@@ -617,12 +616,12 @@ class UploadCompleteHandler(BaseHandler):
         body = self.json_body()
         upload_id = str(body.get("upload_id") or "")
         if not upload_id:
-            self.write_json({"error": "缺少 upload_id"}, 400)
+            self.write_error("missingUploadId", 400)
             return
 
         state = await read_upload_state(upload_id)
         if state is None:
-            self.write_json({"error": "上传不存在或已过期"}, 404)
+            self.write_error("uploadNotFoundOrExpired", 404)
             return
 
         visibility = body.get("visibility") or "private"
@@ -643,7 +642,7 @@ class UploadCompleteHandler(BaseHandler):
                                        visibility=visibility,
                                        note_language=note_language)
         if result is None:
-            self.write_json({"error": "分片不完整，无法合并"}, 400)
+            self.write_error("chunksIncomplete", 400)
             return
 
         # 合并成功但任务挂了 —— 要告诉前端这是失败。
@@ -651,8 +650,9 @@ class UploadCompleteHandler(BaseHandler):
             task_id = result.get("task_id", "")
             if task_id:
                 await JOB_RUNNER.mark_upload_failed(
-                    task_id, str(result.get("error") or "上传完成但任务无效"))
-            self.write_json({"error": result.get("error") or "上传失败"}, 400)
+                    task_id, str(result.get("error_code") or "uploadFailed"))
+            _code = str(result.get("error_code") or "uploadFailed")
+            self.write_json({"error_code": _code}, 400)
             return
 
         self.write_json(result)
@@ -677,25 +677,25 @@ class NoteDownloadHandler(BaseHandler):
         try:
             numeric_id = int(note_id)
         except ValueError:
-            self.write_json({"error": "笔记 id 无效"}, 400)
+            self.write_error("noteIdInvalid", 400)
             return
 
         note = await db.fetch_note(numeric_id)
         if note is None:
-            self.write_json({"error": "没有这条笔记"}, 404)
+            self.write_error("noteNotFound", 404)
             return
         if note.get("status") != "complete":
-            self.write_json({"error": "笔记还没生成完"}, 409)
+            self.write_error("noteNotReady", 409)
             return
 
         path = note.get("file_path") or ""
         if not path:
-            self.write_json({"error": "笔记没有文件路径"}, 404)
+            self.write_error("noteNoPath", 404)
             return
 
         file_path = Path(path)
         if not file_path.exists():
-            self.write_json({"error": "笔记文件不存在"}, 404)
+            self.write_error("noteFileMissing", 404)
             return
 
         filename = file_path.name
@@ -777,13 +777,12 @@ class PawnotesBooksHandler(BaseHandler):
 
         entries = await pipeline.list_accessible_books(owner_id)
 
-        # 「我的书」= 当前用户自己的书（不含公共库的那批）。
-        # 「公共库」= `owner_id` 是公共库所有者的书。
+        # 「我的书」= `user_book` 里有我一条未软删的关联。
+        # 「公共库」= 有公共库那条关联（或已被某人公开）。
         if scope == "mine":
-            visible = [e for e in entries if e["owner_id"] == owner_id]
+            visible = [e for e in entries if e["is_mine"]]
         elif scope == "public":
-            visible = [e for e in entries
-                       if e["owner_id"] == pipeline.PUBLIC_OWNER_ID]
+            visible = [e for e in entries if e["is_public"]]
         else:
             visible = entries
 
@@ -793,10 +792,8 @@ class PawnotesBooksHandler(BaseHandler):
             "total": len(visible),
             "counts": {
                 "all": len(entries),
-                "mine": sum(1 for e in entries
-                            if e["owner_id"] == owner_id),
-                "public": sum(1 for e in entries
-                              if e["owner_id"] == pipeline.PUBLIC_OWNER_ID),
+                "mine": sum(1 for e in entries if e["is_mine"]),
+                "public": sum(1 for e in entries if e["is_public"]),
             },
             "owner_id": owner_id,
         })
@@ -815,11 +812,11 @@ class BookHandler(BaseHandler):
             无。
         """
         if not book_id.isdigit():
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         book = await db.fetch_book(int(book_id))
         if book is None:
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         self.write_json(book)
 
@@ -864,14 +861,14 @@ class BookFavoriteHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "请先登录"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         book = await db.fetch_book(int(book_id))
         if book is None:
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         favorited = await db.toggle_book_favorite(int(user["id"]), int(book_id))
         self.write_json({"ok": True, "book_id": int(book_id),
@@ -879,10 +876,13 @@ class BookFavoriteHandler(BaseHandler):
 
 
 class BookVisibilityHandler(BaseHandler):
-    """切换自己书籍的可见性（私密 / 公开）。"""
+    """切换「我关联的这本书」的可见性（私密 / 公开）。"""
 
     async def post(self, book_id: str) -> None:
         """修改可见性。
+
+        **只改自己那条 `user_book`** —— 同一本书别人的关联、
+        `book` 行、版本与笔记都不受影响。
 
         请求体：`{"visibility": "private" | "public"}`。
 
@@ -894,32 +894,33 @@ class BookVisibilityHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "请先登录"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         visibility = (self.json_body().get("visibility") or "").strip()
         if visibility not in ("private", "public"):
-            self.write_json({"error": "visibility 只能是 private 或 public"},
-                            400)
+            self.write_error("visibilityInvalid", 400)
             return
-        book = await db.update_book_visibility(
+        link = await db.update_book_visibility(
             int(book_id), int(user["id"]), visibility)
-        if book is None:
-            self.write_json({"error": "没有这本书，或它不是你的"}, 404)
+        if link is None:
+            self.write_error("bookNotYours", 404)
             return
-        self.write_json({"ok": True, "book": book})
+        self.write_json({"ok": True, "book_id": int(book_id),
+                         "visibility": link.get("visibility")})
 
 
 class BookDeleteHandler(BaseHandler):
-    """把自己的书转交给公共库（软删除）。"""
+    """把一本书从自己的书架上移除（软删除）。"""
 
     async def post(self, book_id: str) -> None:
-        """转交书籍。
+        """软删除这本书。
 
-        **不删任何数据** —— 书籍与版本的所有者改为公共库，
-        可见性改为公开。文件、笔记、任务记录全部保留。
+        **只把自己那条 `user_book` 标成已删** —— `book` 行、
+        版本、笔记、磁盘文件、其他用户对同一本书的关联全部保留。
+        用户删除的是「我的书架里有它」这件事，不是书本身。
 
         Args:
             book_id: 书籍 id。
@@ -929,16 +930,18 @@ class BookDeleteHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "请先登录"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
-        book = await db.transfer_book_to_public(int(book_id), int(user["id"]))
-        if book is None:
-            self.write_json({"error": "没有这本书，或它不是你的"}, 404)
+        link = await db.transfer_book_to_public(int(book_id),
+                                                int(user["id"]))
+        if link is None:
+            self.write_error("bookNotYours", 404)
             return
-        self.write_json({"ok": True, "book": book})
+        self.write_json({"ok": True, "book_id": int(book_id),
+                         "is_deleted": link.get("is_deleted")})
 
 
 class BookNoteHandler(BaseHandler):
@@ -957,28 +960,29 @@ class BookNoteHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "请先登录"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         language = (self.json_body().get("language") or "").strip()
         if language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
-            self.write_json({"error": "不支持这个笔记语言"}, 400)
+            self.write_error("unsupportedNoteLanguage", 400)
             return
         book = await db.fetch_book(int(book_id))
-        if book is None or not pipeline.book_is_accessible(book, int(user["id"])):
-            self.write_json({"error": "没有这本书"}, 404)
+        if book is None or not await pipeline.book_is_accessible(
+                book, int(user["id"])):
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         versions = await db.list_book_versions(int(book_id))
         if not versions:
-            self.write_json({"error": "这本书还没有可读的文件"}, 400)
+            self.write_error("bookNoReadableFile", 400)
             return
         version = versions[0]
         note = await db.find_note_by_version_language(
             int(version["id"]), language)
         if note is not None and note.get("status") == "complete":
-            self.write_json({"error": "这个语言的笔记已经存在"}, 400)
+            self.write_error("noteLanguageExists", 400)
             return
 
         JOB_RUNNER.start()
@@ -993,7 +997,7 @@ class BookNoteHandler(BaseHandler):
             file_path=version.get("file_path") or "",
         )
         if job is None:
-            self.write_json({"error": "这本书这个语言正在生成中"}, 409)
+            self.write_error("noteLanguageGenerating", 409)
             return
         self.write_json({"ok": True, "task_id": job.task_id,
                          "language": language})
@@ -1013,7 +1017,7 @@ class NoteHandler(BaseHandler):
         """
         note = read_note(book_id)
         if note is None:
-            self.write_json({"error": "这本书还没有笔记"}, 404)
+            self.write_error("bookNoNotes", 404)
             return
         self.write_json({"book_id": book_id, "markdown": note})
 
@@ -1042,12 +1046,12 @@ class NoteVersionsHandler(BaseHandler):
         owner_id = int(user["id"]) if user else 0
         resolved = await pipeline.resolve_book_reference(book_id, owner_id)
         if resolved is None:
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         mysql_book_id = resolved["mysql_id"]
         book = await db.fetch_book(mysql_book_id)
-        if book is None or not pipeline.book_is_accessible(book, owner_id):
-            self.write_json({"error": "没有权限看这本书"}, 403)
+        if book is None or not await pipeline.book_is_accessible(book, owner_id):
+            self.write_error("bookForbidden", 403)
             return
         versions = await pipeline.list_note_versions(mysql_book_id, owner_id)
         self.write_json({
@@ -1096,7 +1100,7 @@ class LiveNoteHandler(BaseHandler):
         owner_id = int(user["id"]) if user else 0
         resolved = await pipeline.resolve_book_reference(book_id, owner_id)
         if resolved is None:
-            self.write_json({"error": "没有这本书"}, 404)
+            self.write_json({"error_code": "bookNotFound"}, 404)
             return
         mysql_book_id = resolved["mysql_id"]
         title = resolved["title"]
@@ -1151,7 +1155,7 @@ class LiveNoteHandler(BaseHandler):
             if note is None:
                 note = await pipeline.read_note_markdown(mysql_book_id)
             if note is None:
-                self.write_json({"error": "这本书还没有笔记"}, 404)
+                self.write_error("bookNoNotes", 404)
                 return
             self.write_json({
                 "book_id": book_id,
@@ -1285,7 +1289,7 @@ class ProfileApiHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "login required"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         self.write_json(await profile_payload(int(user["id"])))
 
@@ -1301,14 +1305,14 @@ class ProfileApiHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "login required"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         body = self.json_body()
         # 编辑资料弹窗只提交用户名 —— 只改名，不动模型配置。
         if "username" in body and "provider" not in body:
             username = str(body.get("username") or "").strip()
             if not username:
-                self.write_json({"error": "用户名不能为空"}, 400)
+                self.write_error("usernameEmpty", 400)
                 return
             await db.update_username(int(user["id"]), username)
             self.write_json(await profile_payload(int(user["id"])))
@@ -1317,11 +1321,11 @@ class ProfileApiHandler(BaseHandler):
         provider = str(body.get("provider") or "").strip()
         models = body.get("models") or []
         if not isinstance(models, list):
-            self.write_json({"error": "models 必须是数组"}, 400)
+            self.write_error("modelsMustBeArray", 400)
             return
         cleaned = [str(m).strip() for m in models if str(m).strip()]
         if base_url and not cleaned:
-            self.write_json({"error": "请至少选择一个模型"}, 400)
+            self.write_error("modelRequired", 400)
             return
 
         # Key 为空时沿用旧的密文；给了新 Key 就重新加密。
@@ -1361,7 +1365,7 @@ class TestKeyApiHandler(BaseHandler):
         api_key = str(body.get("api_key") or "").strip()
         if not base_url or not api_key:
             self.write_json({"ok": False,
-                             "error": "请填写接口地址与 API Key"}, 400)
+                             "error_code": "baseUrlAndKeyRequired"}, 400)
             return
         client = LLMClient(api_key=api_key, base_url=base_url)
         try:
@@ -1371,7 +1375,7 @@ class TestKeyApiHandler(BaseHandler):
             await client.complete_async("ping", model=probe_model,
                                         max_tokens=8, temperature=0.0)
         except LLMError as exc:
-            self.write_json({"ok": False, "error": exc.message}, 400)
+            self.write_json({"ok": False, "error_code": "testKeyFailed"}, 400)
             return
         finally:
             await client.close()
@@ -1392,7 +1396,7 @@ class UsageApiHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error": "login required"}, 401)
+            self.write_json({"error_code": "loginRequired"}, 401)
             return
         user_id = int(user["id"])
         window = self.get_argument("range", "all")
@@ -1460,6 +1464,7 @@ async def profile_payload(user_id: int) -> Dict[str, Any]:
             "has_key": user_llm.has_own_key(config),
             "updated_time": record.get("llm_updated_time") or "",
         },
+        "is_admin": user_llm.is_admin(config),
         "quota": quota,
         "usage": usage,
         "note_count": note_count,

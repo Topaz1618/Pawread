@@ -30,6 +30,7 @@ python3 -m pytest tests/test_pawnotes.py -v
 
 import unittest
 from pathlib import Path
+from typing import Dict, List, Optional
 
 from pawread.booklists import slugify
 from pawread.web import db, pipeline
@@ -37,6 +38,7 @@ from pawread.web.pipeline import (
     book_is_accessible,
     book_reference,
     normalize_title,
+    title_keys,
 )
 
 from tests.test_db import AsyncTestCase
@@ -57,88 +59,152 @@ TASK5_JS = ROOT / "static" / "js" / "task5.js"
 class BookReferenceTest(unittest.TestCase):
     """书籍标识的生成规则。"""
 
-    def test_english_title_uses_slug(self):
-        """英文书名 —— 用 slug。"""
-        value = book_reference({"id": 16, "title": "Difficult_Conversations"})
-        self.assertEqual(value, "difficult-conversations")
+    def test_identifier_is_always_book_id(self):
+        """标识一律是 `book.id`。
 
-    def test_chinese_title_falls_back_to_id(self):
-        """中文书名 —— slug 是空串，退回用 `book.id`。
-
-        **`slugify` 遇到中文会全部丢掉** ——
-        没有标识就没法做链接。
+        **slug 不唯一** —— `The Art of Strategy` 与
+        `The_Art_of_Strategy` 生成的 slug 完全相同，按 slug
+        反查只能靠打分猜一条，猜错就打开另一本书、看不到那本书
+        上挂的笔记。改用主键后这个问题不存在。
         """
+        self.assertEqual(
+            book_reference({"id": 16, "title": "Difficult_Conversations"}),
+            "16")
+        self.assertEqual(
+            book_reference({"id": 47, "title": "The Art of Strategy"}), "47")
+        self.assertEqual(
+            book_reference({"id": 57, "title": "The_Art_of_Strategy"}), "57")
+
+    def test_chinese_title_also_uses_id(self):
+        """中文书名同样用 `book.id`。"""
         value = book_reference({"id": 15, "title": "系统之美-测试版"})
         self.assertEqual(value, "15")
 
-    def test_slug_is_always_lowercase_hyphen(self):
-        """标识不含大写、空格与下划线。"""
-        value = book_reference({"id": 1, "title": "Poor Charlie's Almanack"})
-        self.assertEqual(value, "poor-charlies-almanack")
-        self.assertNotIn(" ", value)
-        self.assertNotIn("_", value)
-        self.assertEqual(value, value.lower())
+    def test_two_books_with_same_slug_get_distinct_references(self):
+        """同名两条 book 的标识必须不同。
 
-    def test_rule_matches_slugify(self):
-        """规则与 `slugify` 一致 —— 两处定规则会漂移。"""
-        for title in ("Difficult_Conversations", "Poor Charlie's Almanack",
-                      "High Output Management", "El Principito"):
-            expected = slugify(title) or "7"
-            actual = book_reference({"id": 7, "title": title})
-            self.assertEqual(actual, expected)
+        **这是修过缺陷的回归测试** —— 两条记录以前都返回
+        `the-art-of-strategy`，链接无法区分，下游按 slug 反查
+        只能挑一条，另一条的笔记永远看不到。
+        """
+        first = book_reference({"id": 47, "title": "The Art of Strategy"})
+        second = book_reference({"id": 57, "title": "The_Art_of_Strategy"})
+        self.assertNotEqual(first, second)
+
+    def test_missing_id_returns_empty(self):
+        """没有 id 时返回空串 —— 调用方据此不渲染链接。"""
+        self.assertEqual(book_reference({"title": "No Id Here"}), "")
 
 
 class NormalizeCandidateTest(unittest.TestCase):
     """反查时的候选形态。"""
 
-    def test_underscore_and_hyphen_normalize_differently(self):
-        """下划线形态与连字符形态归一后不同。
+    def test_underscore_and_hyphen_normalize_identically(self):
+        """下划线形态与连字符形态归一后**一致**。
 
-        **这是反查要试两种形态的原因** ——
-        `normalize_title` 去掉空白但保留下划线，
-        `slugify` 把下划线换成连字符。
+        **这是修过的缺陷** —— 旧规则保留下划线、删掉连字符，
+        于是 `The_Art_of_Strategy` 与 `The Art of Strategy`
+        归一结果不同，同一本书在 `book` 表里被建成两条记录，
+        阅读页只能解析到其中一条，另一条的任务在版本下拉里消失。
+        现在两者都归到同一个键。
         """
         underscore = normalize_title("difficult_conversations")
         hyphen = normalize_title("difficult-conversations")
-        self.assertNotEqual(underscore, hyphen)
-        self.assertEqual(underscore, "difficult_conversations")
-        self.assertEqual(hyphen, "difficultconversations")
+        self.assertEqual(underscore, hyphen)
+        self.assertEqual(underscore, "difficultconversations")
 
     def test_slug_matches_one_of_the_candidates(self):
-        """slug 一定能归一到候选形态之一。"""
-        slug = "difficult-conversations"
-        candidates = {normalize_title(slug),
-                      normalize_title(slug.replace("-", "_"))}
-        self.assertIn("difficult_conversations", candidates)
+        """slug 一定能归一到候选形态之一。
 
-
-class AccessibilityTest(unittest.TestCase):
-    """访问权限判定。"""
-
-    def test_public_library_book_visible_to_everyone(self):
-        """公共库的书（`owner_id = 0`）—— 任何人都能看。
-
-        **与 `pipeline.find_public_book` 一致** —— 那里
-        也是按 `owner_id` 判定的，不看 `visibility`。
+        **迁移期内两种键都要能查到** —— 库里存量行的
+        `normalized_title` 按旧规则算，新行的按新规则算。
+        `title_keys` 把两套规则的结果都展开，保证老行不会被漏掉。
         """
-        book = {"id": 16, "owner_id": 0, "visibility": "private"}
-        self.assertTrue(book_is_accessible(book, owner_id=0))
-        self.assertTrue(book_is_accessible(book, owner_id=99))
+        slug = "difficult-conversations"
+        keys = title_keys(slug)
+        self.assertIn("difficultconversations", keys)
+        self.assertIn("difficult_conversations", keys)
 
-    def test_own_private_book_visible_to_owner(self):
-        """自己的私有书 —— 主人能看。"""
-        book = {"id": 3, "owner_id": 42, "visibility": "private"}
-        self.assertTrue(book_is_accessible(book, owner_id=42))
 
-    def test_other_users_private_book_hidden(self):
-        """别人的私有书 —— 看不到。"""
-        book = {"id": 3, "owner_id": 42, "visibility": "private"}
-        self.assertFalse(book_is_accessible(book, owner_id=7))
+class AccessibilityTest(AsyncTestCase):
+    """访问权限判定 —— 判据是 `user_book`，不是 `book.owner_id`。"""
 
-    def test_anonymous_cannot_see_user_private_books(self):
+    async def _make_book(self, creator_id: int = 0,
+                         links: Optional[List[Dict]] = None) -> Dict:
+        """建一本书并写入指定的书架条目。
+
+        Args:
+            creator_id: 建立这条 `book` 记录的人。
+            links: 要写入的 `user_book` 行，每项 `{user_id, visibility}`。
+
+        Returns:
+            书籍记录字典。
+        """
+        book = await db.upsert_book(
+            owner_id=creator_id,
+            title="权限测试书",
+            normalized_title="权限测试书",
+        )
+        for link in (links or []):
+            await db.link_user_book(link["user_id"], book["id"],
+                                    visibility=link.get("visibility",
+                                                        "private"))
+        return book
+
+    async def test_public_library_book_visible_to_everyone(self):
+        """公共库条目（`user_id = 0`）—— 任何人都能看。"""
+        book = await self._make_book(0, [{"user_id": 0,
+                                          "visibility": "private"}])
+        self.assertTrue(await book_is_accessible(book, owner_id=0))
+        self.assertTrue(await book_is_accessible(book, owner_id=99))
+
+    async def test_own_private_book_visible_to_owner(self):
+        """自己有书架条目 —— 能看。"""
+        book = await self._make_book(42, [{"user_id": 42,
+                                           "visibility": "private"}])
+        self.assertTrue(await book_is_accessible(book, owner_id=42))
+
+    async def test_other_users_private_book_hidden(self):
+        """别人私有的条目 —— 看不到。"""
+        book = await self._make_book(42, [{"user_id": 42,
+                                           "visibility": "private"}])
+        self.assertFalse(await book_is_accessible(book, owner_id=7))
+
+    async def test_anonymous_cannot_see_user_private_books(self):
         """未登录 —— 只看得到公共库。"""
-        book = {"id": 3, "owner_id": 42, "visibility": "private"}
-        self.assertFalse(book_is_accessible(book, owner_id=0))
+        book = await self._make_book(42, [{"user_id": 42,
+                                           "visibility": "private"}])
+        self.assertFalse(await book_is_accessible(book, owner_id=0))
+
+    async def test_shared_book_keeps_every_owner(self):
+        """两个人关联同一本书 —— 两个人都能看，各有一条自己的记录。
+
+        **这就是 `user_book` 要解决的问题** —— 合并重复 `book` 行时，
+        每个原所有者都要拿到自己那条关联，谁也没丢书。
+        """
+        book = await self._make_book(8, [
+            {"user_id": 0, "visibility": "private"},
+            {"user_id": 8, "visibility": "private"},
+            {"user_id": 7, "visibility": "public"},
+        ])
+        self.assertTrue(await book_is_accessible(book, owner_id=0))
+        self.assertTrue(await book_is_accessible(book, owner_id=8))
+        self.assertTrue(await book_is_accessible(book, owner_id=7))
+        # 用户 7 设为公开之后，别人也能看到它。
+        self.assertTrue(await book_is_accessible(book, owner_id=99))
+        self.assertEqual(len(await db.list_book_user_books(book["id"])), 3)
+
+    async def test_soft_delete_only_affects_own_link(self):
+        """软删只影响自己那条记录，别人的书还在。"""
+        book = await self._make_book(8, [
+            {"user_id": 8, "visibility": "private"},
+            {"user_id": 7, "visibility": "private"},
+        ])
+        await db.soft_delete_user_book(8, book["id"])
+        self.assertFalse(await book_is_accessible(book, owner_id=8))
+        self.assertTrue(await book_is_accessible(book, owner_id=7))
+        # 书本身还在，只是用户 8 的书架里没有它了。
+        self.assertIsNotNone(await db.fetch_book(book["id"]))
 
 
 class RouteTest(unittest.TestCase):
@@ -297,12 +363,14 @@ class AccessibleBooksQueryTest(AsyncTestCase):
             无。
         """
         await super().asyncSetUp()
-        await db.upsert_book(
+        public_book = await db.upsert_book(
             owner_id=0, title="公共库之书",
             normalized_title=pipeline.normalize_title("公共库之书"))
-        await db.upsert_book(
+        await db.link_user_book(0, public_book["id"])
+        own_book = await db.upsert_book(
             owner_id=777, title="我自己的书",
             normalized_title=pipeline.normalize_title("我自己的书"))
+        await db.link_user_book(777, own_book["id"], role="creator")
 
     async def test_public_library_book_listed_for_anonymous(self):
         """公共库的书 —— 未登录也看得到。"""
@@ -332,6 +400,7 @@ class AccessibleBooksQueryTest(AsyncTestCase):
             owner_id=0, title="Difficult_Conversations",
             normalized_title=pipeline.normalize_title(
                 "Difficult_Conversations"))
+        await db.link_user_book(0, book["id"])
         version = await db.upsert_book_version(
             book_id=book["id"], owner_id=0, file_path="/tmp/dc.pdf",
             file_sha256="dc-sha", file_format="pdf", language="en")
@@ -350,6 +419,7 @@ class AccessibleBooksQueryTest(AsyncTestCase):
         book = await db.upsert_book(
             owner_id=0, title="半本书",
             normalized_title=pipeline.normalize_title("半本书"))
+        await db.link_user_book(0, book["id"])
         version = await db.upsert_book_version(
             book_id=book["id"], owner_id=0, file_path="/tmp/half.pdf",
             file_sha256="half-sha", file_format="pdf", language="en")
@@ -363,10 +433,11 @@ class AccessibleBooksQueryTest(AsyncTestCase):
 
     async def test_resolve_accessible_book_by_slug(self):
         """按 slug 能反查回书。"""
-        await db.upsert_book(
+        book = await db.upsert_book(
             owner_id=0, title="Difficult_Conversations",
             normalized_title=pipeline.normalize_title(
                 "Difficult_Conversations"))
+        await db.link_user_book(0, book["id"])
         found = await pipeline.resolve_accessible_book(
             "difficult-conversations", owner_id=0)
         self.assertIsNotNone(found)
@@ -377,6 +448,7 @@ class AccessibleBooksQueryTest(AsyncTestCase):
         book = await db.upsert_book(
             owner_id=0, title="系统之美-测试版",
             normalized_title=pipeline.normalize_title("系统之美-测试版"))
+        await db.link_user_book(0, book["id"])
         found = await pipeline.resolve_accessible_book(
             str(book["id"]), owner_id=0)
         self.assertIsNotNone(found)
@@ -389,6 +461,7 @@ class AccessibleBooksQueryTest(AsyncTestCase):
         book = await db.upsert_book(
             owner_id=777, title="我自己的书",
             normalized_title=pipeline.normalize_title("我自己的书"))
+        await db.link_user_book(777, book["id"], role="creator")
         found = await pipeline.resolve_accessible_book(
             str(book["id"]), owner_id=888)
         self.assertIsNone(found)
@@ -415,8 +488,11 @@ class LibraryEntriesTest(AsyncTestCase):
         book = await db.upsert_book(
             owner_id=owner_id, title="Thinking, Fast and Slow",
             normalized_title=pipeline.normalize_title("Thinking, Fast and Slow"),
-            author="Daniel Kahneman", visibility="public",
+            author="Daniel Kahneman",
             uploader_id=owner_id)
+        await db.link_user_book(owner_id, book["id"],
+                                role="creator" if owner_id else "owner",
+                                visibility="public")
         version_en = await db.upsert_book_version(
             book_id=book["id"], owner_id=owner_id, file_path="/tmp/tfs.pdf",
             file_sha256="tfs-en", file_format="pdf", language="en",
@@ -456,18 +532,25 @@ class LibraryEntriesTest(AsyncTestCase):
         self.assertEqual(data["counts"]["favorites"], 1)
 
     async def test_soft_deleted_book_leaves_mine(self):
-        """转交公共库之后不再算「我的」，也不算「我的上传」。"""
+        """软删之后不再算「我的」，也整本从他的书架消失。
+
+        **只删自己那条 `user_book`** —— `book` 行、版本、笔记都还在，
+        但他的书库列表里不该再有它。
+        """
         book, _, _, _, _ = await self._make_book_with_notes(owner_id=42)
         before = await pipeline.list_library_entries(42)
         self.assertEqual(before["counts"]["mine"], 1)
         self.assertEqual(before["counts"]["uploads"], 1)
 
-        await db.transfer_book_to_public(book["id"], 42)
+        await db.soft_delete_user_book(42, book["id"])
         after = await pipeline.list_library_entries(42)
         self.assertEqual(after["counts"]["mine"], 0)
         self.assertEqual(after["counts"]["uploads"], 0)
-        entry = next(e for e in after["books"] if e["mysql_id"] == book["id"])
-        self.assertTrue(entry["is_public"])
+        self.assertFalse(any(e["mysql_id"] == book["id"]
+                             for e in after["books"]))
+
+        # 书本身没被删。
+        self.assertIsNotNone(await db.fetch_book(book["id"]))
 
     async def test_read_note_markdown_by_language(self):
         """按语言读笔记；指定语言没有笔记时返回 None。"""

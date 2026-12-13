@@ -41,7 +41,7 @@
   /** 状态 → 图标、状态胶囊、圆点颜色、所属筛选分组。
    *
    * 分组名与模板里的 `data-filter` 一致：
-   * `all` / `active` / `available` / `noted` / `error`。 */
+   * `recent` / `active` / `available` / `noted` / `error` / `all`。 */
   const STATE_STYLE = {
     pending: {
       icon: 'schedule', group: 'active',
@@ -128,7 +128,6 @@
   const taskSection = document.getElementById('taskSection');
   const taskCountBadge = document.getElementById('taskCountBadge');
   const filterStrip = document.getElementById('filterStrip');
-  const pauseAllBtn = document.getElementById('pauseAllBtn');
   const langDropdown = document.getElementById('langDropdown');
   const langTriggerBtn = document.getElementById('langTriggerBtn');
   const langSelectedLabel = document.getElementById('langSelectedLabel');
@@ -178,8 +177,14 @@
   /** 后端任务表：task_id → 任务字典。 */
   const tasks = new Map();
 
-  /** 当前筛选分组。 */
-  let currentFilter = 'all';
+  /** 「最近任务」的时间窗：48 小时（毫秒）。 */
+  const RECENT_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+  /** 还没真正结束、藏掉会让用户错过待办的状态分组。 */
+  const UNFINISHED_GROUPS = ['active', 'available'];
+
+  /** 当前筛选分组。默认看最近任务，不把历史任务一直堆在首页。 */
+  let currentFilter = 'recent';
 
   /** 上传是否正在跑 —— 防止重复点。 */
   let uploading = false;
@@ -494,11 +499,28 @@
    * @returns {string} 说明文字。
    */
   function resolveDetail(key, params, fallback, state) {
+    // 旧任务的中文 {reason} 参数不直接展示 —— 重新按代码本地化。
+    if (key === 'job.detail.noNotesWithReason' && params
+        && /[\u4e00-\u9fff]/.test(String(params.reason || ''))) {
+      const m = String(params.reason).match(/(\d+)\s*\u5b57\u7b26/);
+      if (m) return t('job.detail.noNotesTooShort', { chars: m[1] });
+      return t('job.detail.noNotes') || fallback || '';
+    }
     if (!key) {
       // 没有翻译键 —— 先按状态兜底，再退回后端原文。
       const byState = state ? t('stateDetail.' + state) : '';
       if (byState) return byState;
       return fallback || '';
+    }
+    if (key === 'job.detail.uploadFailed' && params) {
+      const code = params.reason_code || params.reason || '';
+      if (code && !/[\u4e00-\u9fff]/.test(String(code))) {
+        const reasonText = t('error.' + code);
+        if (reasonText && reasonText !== 'error.' + code) {
+          return t('job.detail.uploadFailed', { reason: reasonText }) || reasonText;
+        }
+      }
+      return t('error.uploadFailed') || fallback || '';
     }
     const translated = t(key, params || {});
     return translated || fallback || '';
@@ -619,7 +641,10 @@
       }
       btns.push(`<button type="button" data-action="retry" data-id="${id}" data-title="${title}" class="px-3.5 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">${esc(t('t5.actionRetry'))}</button>`);
     } else if (s === 'noted') {
-      const slug = job.book_slug || (job.book_id ? String(job.book_id) : '');
+      // **优先用 `book_id`** —— `book_slug` 是旧字段，书名不同写法
+      // 会生成同一个 slug，两条 book 的链接无法区分，打开的是
+      // 哪一本要靠后端打分猜。`book_id` 是主键，指向确定。
+      const slug = job.book_id ? String(job.book_id) : (job.book_slug || '');
       if (slug) {
         // 带上 task_id —— 阅读页据此直接显示这条任务的版本，
         // 而不是按语言猜一个。
@@ -646,7 +671,8 @@
    * @returns {string} 按钮 HTML；没有 `book_id` 时返回空字符串。
    */
   function renderViewNoteButton(job) {
-    const slug = job.book_slug || (job.book_id ? String(job.book_id) : '');
+    // 优先 `book_id` —— slug 不唯一，两条 book 可能生成同一个链接。
+    const slug = job.book_id ? String(job.book_id) : (job.book_slug || '');
     if (!slug) return '';
     // 带上 task_id —— 阅读页据此直接显示这条任务的版本。
     const href = `/pawnotes/${encodeURIComponent(slug)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}`;
@@ -734,12 +760,33 @@
     </div>`;
   }
 
+  /** 任务属于哪个筛选分组。 */
+  function groupOf(job) {
+    return (STATE_STYLE[job.state] || STATE_STYLE.pending).group;
+  }
+
+  /**
+   * 判断任务是否属于「最近任务」：48 小时内创建；仍在处理或待确认的老任务不隐藏。
+   *
+   * @param {object} job 任务。
+   * @param {number} nowMs 当前时间（毫秒）。
+   * @returns {boolean} 是否计入最近任务。
+   */
+  function isRecentTask(job, nowMs) {
+    if (UNFINISHED_GROUPS.indexOf(groupOf(job)) >= 0) return true;
+    const createdMs = Number(job.created_at) * 1000;
+    if (!createdMs) return true;
+    return nowMs - createdMs <= RECENT_WINDOW_MS;
+  }
+
   /** 统计各筛选分组的任务数。 */
   function countGroups() {
-    const counts = { all: tasks.size, active: 0, available: 0, noted: 0, error: 0 };
+    const nowMs = Date.now();
+    const counts = { all: tasks.size, recent: 0, active: 0, available: 0, noted: 0, error: 0 };
     tasks.forEach((job) => {
-      const group = (STATE_STYLE[job.state] || STATE_STYLE.pending).group;
+      const group = groupOf(job);
       if (counts[group] !== undefined) counts[group] += 1;
+      if (isRecentTask(job, nowMs)) counts.recent += 1;
     });
     return counts;
   }
@@ -761,17 +808,29 @@
     }
     if (taskSection) taskSection.classList.remove('hidden');
 
-    document.getElementById('countAll').textContent = String(counts.all);
+    document.getElementById('countRecent').textContent = String(counts.recent);
     document.getElementById('countActive').textContent = String(counts.active);
     document.getElementById('countAvailable').textContent = String(counts.available);
     document.getElementById('countNoted').textContent = String(counts.noted);
     document.getElementById('countError').textContent = String(counts.error);
+    document.getElementById('countAll').textContent = String(counts.all);
     taskCountBadge.textContent = String(counts.all);
 
-    const visible = currentFilter === 'all'
-      ? Array.from(tasks.values())
-      : Array.from(tasks.values()).filter(
-          (job) => (STATE_STYLE[job.state] || STATE_STYLE.pending).group === currentFilter);
+    // 最新创建的任务排最上面；创建时间缺失时按原插入顺序靠后排。
+    const allJobs = Array.from(tasks.values()).sort((a, b) => {
+      const aTime = Number(a.created_at) || 0;
+      const bTime = Number(b.created_at) || 0;
+      return bTime - aTime;
+    });
+    const nowMs = Date.now();
+    let visible;
+    if (currentFilter === 'all') {
+      visible = allJobs;
+    } else if (currentFilter === 'recent') {
+      visible = allJobs.filter((job) => isRecentTask(job, nowMs));
+    } else {
+      visible = allJobs.filter((job) => groupOf(job) === currentFilter);
+    }
 
     // 筛选后没有匹配的任务 —— 只留空态提示，不恢复整个任务区。
     if (!visible.length) {
@@ -896,7 +955,7 @@
         },
       });
     } catch (e) {
-      await reportUploadFailed(item, e.message);
+      await reportUploadFailed(item, e);
       return false;
     }
     pawreadLog('upload_init', { task: item.taskId, file: file.name,
@@ -919,7 +978,7 @@
           raw: true,
         });
       } catch (e) {
-        await reportUploadFailed(item, e.message);
+        await reportUploadFailed(item, e);
         return false;
       }
     }
@@ -942,7 +1001,7 @@
         upload_id: info.upload_id, ms: Date.now() - completeStarted });
       return true;
     } catch (e) {
-      await reportUploadFailed(item, e.message);
+      await reportUploadFailed(item, e);
       return false;
     }
   }
@@ -985,7 +1044,7 @@
     try {
       await api(`/api/tasks/${encodeURIComponent(item.taskId)}/upload-failed`, {
         method: 'POST',
-        body: { reason: reason || '' },
+        body: { reason: (reason && reason.errorCode) || 'uploadFailed' },
       });
     } catch (e) {
       // 标不上去也不影响用户看到任务上的失败状态。
@@ -1128,34 +1187,6 @@
     }
   }
 
-  /** 中止全部处理中的任务。
-   *
-   * ★ 要记中止了几个 —— 「暂停全部」点了之后卡片还在跑，
-   * ★ 可能是只发出了一半。
-   *
-   * @returns {Promise<number|undefined>} 成功中止的任务数。
-   */
-  async function pauseAll() {
-    const running = Array.from(tasks.values()).filter(
-      (job) => ['uploading', 'searching', 'downloading', 'verifying', 'noting'].indexOf(job.state) >= 0);
-    pawreadLog('pause_all', { count: running.length });
-    if (!running.length) {
-      toast(t('t5.pauseAllDone'));
-      return;
-    }
-    let ok = 0;
-    for (const job of running) {
-      try {
-        await postJobAction(job.task_id, 'cancel');
-        ok += 1;
-      } catch (e) {
-        // 单个任务失败不影响其他任务。
-      }
-    }
-    pawreadLog('pause_all_done', { requested: running.length, cancelled: ok });
-    toast(t('t5.pauseAllDone'));
-    return ok;
-  }
 
   /* ---------------------------------------------------------- 事件绑定 */
 
@@ -1283,8 +1314,6 @@
     renderTaskList();
   });
 
-  pauseAllBtn.addEventListener('click', pauseAll);
-
   // 任务卡上的动作 —— 事件委托。
   document.addEventListener('click', async (event) => {
     const toggle = event.target.closest('[data-toggle-card]');
@@ -1311,7 +1340,8 @@
         const confirmed = await toastConfirm(
           t('t5.toastConfirmDelete', { title: title }),
           t('t5.toastConfirmDeleteOk'),
-          t('t5.toastConfirmDeleteCancel'));
+          t('t5.toastConfirmDeleteCancel'),
+          t('t5.toastConfirmDeleteTitle'));
         if (!confirmed) return;
         await postJobAction(id, 'delete');
         tasks.delete(id);

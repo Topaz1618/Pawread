@@ -145,9 +145,9 @@ class PawnotesHandler(PageHandler):
     **书单的数据源是 MySQL** —— 任务流水线写进的是
     `book` / `note` 表，读 JSON 清单的话看不到真实处理过的书。
 
-    **书籍标识有两种** —— 英文书名用 slug（`difficult_conversations`），
-    中文书名用 MySQL 的 `book.id`（`slugify` 遇到中文会全部丢掉，
-    没有标识就没法做链接）。
+    **书籍标识一律是 `book.id`** —— slug 不唯一，同名不同写法的书
+    会生成同一个 slug，按它反查只能打分猜一条。老链接里的 slug
+    仍然接受，作为兼容入参。
 
     **私有书只有主人能看** —— 公共库的书任何人都能看。
     """

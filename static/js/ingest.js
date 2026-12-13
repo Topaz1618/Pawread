@@ -383,7 +383,7 @@
       item.state = 'failed';
       item.error = e.message;
       renderUploadList();
-      await reportUploadFailed(item, e.message);
+      await reportUploadFailed(item, e);
       return false;
     }
 
@@ -412,7 +412,7 @@
         item.state = 'failed';
         item.error = e.message;
         renderUploadList();
-        await reportUploadFailed(item, e.message);
+        await reportUploadFailed(item, e);
         return false;
       }
       item.sent += 1;
@@ -438,7 +438,7 @@
       item.state = 'failed';
       item.error = e.message;
       renderUploadList();
-      await reportUploadFailed(item, e.message);
+      await reportUploadFailed(item, e);
       return false;
     }
   }
@@ -449,7 +449,7 @@
     try {
       await api(`/api/tasks/${encodeURIComponent(item.taskId)}/upload-failed`, {
         method: 'POST',
-        body: { reason: reason || '' },
+        body: { reason: (reason && reason.errorCode) || 'uploadFailed' },
       });
     } catch (e) {
       // 标不上去也不影响用户看到面板里的错误。
@@ -609,9 +609,14 @@
         button.disabled = false;
       }
     } else if (action === 'delete') {
-      // 删除 —— 不可逆，要先确认。
+      // 删除 —— 不可逆，要先确认（与书库页同款居中弹窗）。
       const taskId = button.dataset.taskId;
-      if (!confirm(t('ingest.confirmDeleteTask'))) return;
+      const confirmed = await toastConfirm(
+        t('ingest.confirmDeleteTask'),
+        t('t5.toastConfirmDeleteOk'),
+        t('t5.toastConfirmDeleteCancel'),
+        t('t5.toastConfirmDeleteTitle'));
+      if (!confirmed) return;
       button.disabled = true;
       try {
         await api(`/api/jobs/${encodeURIComponent(taskId)}/delete`, {

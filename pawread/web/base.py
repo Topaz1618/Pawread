@@ -29,6 +29,18 @@ class BaseHandler(tornado.web.RequestHandler):
         self.set_header("Content-Type", "application/json; charset=UTF-8")
         self.finish(json.dumps(data, ensure_ascii=False))
 
+    def write_error(self, code: str, status: int = 400,
+                    **params: Any) -> None:
+        """写带错误码的 JSON 响应。
+
+        后端只回错误码与参数，前端按当前界面语言翻译 —— 后端写死的
+        中文文案曾在英文界面直接显示给用户看。
+        """
+        payload: Dict[str, Any] = {"error_code": code}
+        if params:
+            payload["error_params"] = params
+        self.write_json(payload, status)
+
     def json_body(self) -> Dict[str, Any]:
         """解析请求体里的 JSON。
 
