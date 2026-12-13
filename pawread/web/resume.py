@@ -353,12 +353,32 @@ async def write_chunk_manifest(task_id: str,
 async def read_chunk_manifest(task_id: str) -> List[Dict[str, Any]]:
     """读回切片清单。
 
+    **MySQL 有任务记录时以它为准**，Redis 只作为兜底缓存：
+    Redis 的键带 TTL，过期之后块清单就没了，而 `task_chunk`
+    不会。读的顺序反过来，断点续传会在 Redis 过期后从头开始。
+
     Args:
         task_id: 任务 id。
 
     Returns:
         按序号升序的切片信息列表；没有清单时返回空列表。
     """
+    if await _persisted_task(task_id):
+        from . import db
+        rows = await db.list_task_chunks(task_id)
+        if rows:
+            return [
+                {
+                    "index": int(row["chunk_index"]),
+                    "state": row.get("state") or CHUNK_STATE_PENDING,
+                    "start_page": row.get("start_page") or 0,
+                    "end_page": row.get("end_page") or 0,
+                    "chapter": row.get("chapter") or "",
+                    "note_path": row.get("note_path") or "",
+                    "error": row.get("error") or "",
+                }
+                for row in rows
+            ]
     try:
         data = await get_redis().hgetall(chunks_key(task_id))
     except RedisError:
@@ -425,6 +445,8 @@ async def update_chunk_state(task_id: str, chunk_index: int, state: str,
 async def read_chunk_state(task_id: str, chunk_index: int) -> str:
     """读某一块的状态。
 
+    **MySQL 有任务记录时以它为准**，Redis 只作为兜底缓存。
+
     Args:
         task_id: 任务 id。
         chunk_index: 块序号。
@@ -432,6 +454,11 @@ async def read_chunk_state(task_id: str, chunk_index: int) -> str:
     Returns:
         状态字符串；块不存在时返回 `pending`。
     """
+    if await _persisted_task(task_id):
+        from . import db
+        for row in await db.list_task_chunks(task_id):
+            if int(row["chunk_index"]) == int(chunk_index):
+                return row.get("state") or CHUNK_STATE_PENDING
     try:
         raw = await get_redis().hget(chunks_key(task_id), str(chunk_index))
     except RedisError:

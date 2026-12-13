@@ -18,8 +18,9 @@ python3 -m pytest tests/test_job_contract.py -v
 """
 
 import unittest
+from unittest import mock
 
-from pawread.web import task_state
+from pawread.web import db, task_state
 from pawread.web.jobs import Job, JobRunner
 
 
@@ -175,7 +176,26 @@ class JobRestoreFromRedisTest(unittest.IsolatedAsyncioTestCase):
     **任务状态存在 Redis 里，重启不丢** —— 但内存里的
     `_jobs` 索引是空的。不恢复的话 `/api/jobs` 返回空列表，
     用户刷新页面就看不到自己之前的任务。
+
+    **MySQL 不参与**：这里只验证 Redis 补齐这条路，
+    MySQL 对账由 `tests/test_reading_task.py` 覆盖。
     """
+
+    async def asyncSetUp(self):
+        """把 MySQL 对账和 `reading_task` 查询关掉。
+
+        Returns:
+            无。
+        """
+        self._patch_unfinished = mock.patch.object(
+            db, "list_unfinished_reading_tasks",
+            mock.AsyncMock(return_value=[]))
+        self._patch_unfinished.start()
+        self.addCleanup(self._patch_unfinished.stop)
+        self._patch_exists = mock.patch.object(
+            db, "reading_task_exists", mock.AsyncMock(return_value=False))
+        self._patch_exists.start()
+        self.addCleanup(self._patch_exists.stop)
 
     async def asyncTearDown(self):
         """清掉测试写入的键，关掉连接。

@@ -1815,6 +1815,25 @@ async def fetch_reading_task(task_id: str) -> Optional[Dict[str, Any]]:
     return record.to_dict() if record else None
 
 
+async def reading_task_exists(task_id: str) -> bool:
+    """这个任务在 `reading_task` 里有没有行。
+
+    **给启动对账与 `resume` 用**：确认有行之后才登记为「需要同步
+    写 `task_chunk`」，否则 Redis 里只剩缓存的任务会被引去连库。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        存在返回 True。
+    """
+    async with db_session() as session:
+        result = await session.execute(
+            select(func.count(ReadingTask.task_id))
+            .where(ReadingTask.task_id == task_id))
+        return bool(result.scalar() or 0)
+
+
 async def list_unfinished_reading_tasks() -> List[Dict[str, Any]]:
     """列出未终结且未删除的任务。
 

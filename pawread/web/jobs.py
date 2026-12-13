@@ -1148,18 +1148,19 @@ class JobRunner:
         _log("worker_closed", count=len(workers))
 
     async def restore_from_redis(self) -> int:
-        """从 Redis 把任务恢复到内存队列。
+        """把任务恢复到内存队列，并与 MySQL 对账。
 
-        **任务状态存在 Redis 里，进程重启后不会丢** ——
-        但内存里的 `_jobs` 索引是空的，不恢复的话
-        `/api/jobs` 返回空列表，用户刷新页面就看不到
-        自己之前的任务了。
+        **MySQL 是任务事实来源，Redis 是运行时缓存**：
 
-        **只恢复终态的任务。** 停在中间状态的任务
-        （`noting`、`downloading` 等）对应的 worker 已经
-        随进程一起没了，直接恢复成终态更诚实 ——
-        用户看到的是「已完成」或「已中止」，而不是一个
-        永远不动的进度条。
+        1. 先从 MySQL 读未终结的任务。进程重启后它们对应的 worker
+           已经没了，中间态一律改成 `interrupted`（用户暂停的仍是
+           `paused`，那是用户自己的选择），并校验块文件。
+        2. 再从 Redis 补齐 MySQL 里没有的任务（旧数据、终态任务），
+           否则用户刷新页面会看不到自己之前的任务。
+        3. MySQL 不可连时只做第 2 步，与旧行为一致。
+
+        **只恢复、不自动重跑**：把任务重新投递会烧 token，
+        交给用户在界面上点「继续」。
 
         Args:
             无。
@@ -1178,21 +1179,78 @@ class JobRunner:
             task_state.STATE_NOTING,
         }
 
+        restored = 0
+        restored_ids = set()
+
+        # ---- 第 1 步：MySQL 对账 ----
+        try:
+            from . import db
+            mysql_records = await db.list_unfinished_reading_tasks()
+        except Exception as exc:      # noqa: BLE001 - MySQL 不可连不该阻断启动
+            print(f"[pawread] 从 MySQL 对账任务失败："
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            mysql_records = []
+
+        for record in mysql_records:
+            task_id = record.get("task_id") or ""
+            if not task_id or task_id in self._jobs:
+                continue
+            state = record.get("state") or task_state.STATE_PENDING
+            if state in interrupted:
+                # 重启打断了它。先校验块文件，再标记为 `interrupted`。
+                # `paused` 不在这里面 —— 那是用户自己的选择，保持原样。
+                await self._reconcile_chunks(task_id)
+                record = dict(record, state=task_state.STATE_INTERRUPTED,
+                              detail="服务重启，任务已中断，可继续")
+            job = self._job_from_record(record)
+            job.state = record.get("state") or task_state.STATE_PENDING
+            job.progress = int(record.get("progress") or 0)
+            job.stage1_progress = _read_optional_int(
+                record.get("stage1_progress"))
+            job.stage2_progress = _read_optional_int(
+                record.get("stage2_progress"))
+            job.detail_key = record.get("detail_key") or ""
+            job.book_id = _optional_int(record.get("book_id"))
+            job.version_id = _optional_int(record.get("book_version_id"))
+            job.note_id = _optional_int(record.get("note_id"))
+            self._jobs[task_id] = job
+            self._order.append(task_id)
+            restored_ids.add(task_id)
+            restored += 1
+            # MySQL 里有行，块清单以 MySQL 为准。
+            from . import resume
+            resume.mark_persisted(task_id)
+            if state in interrupted:
+                await task_state.set_state(
+                    task_id, task_state.STATE_INTERRUPTED,
+                    detail="服务重启，任务已中断，可继续")
+                # MySQL 也要改 —— 它才是事实来源，
+                # 只改 Redis 的话下次对账又看到 `noting`。
+                from . import db
+                await db.upsert_reading_task(
+                    task_id, state=task_state.STATE_INTERRUPTED,
+                    detail_key="job.detail.interrupted")
+                _log("restore_interrupted", task_id,
+                     title=record.get("title") or "",
+                     owner=record.get("owner_id") or 0,
+                     old_state=state, state=task_state.STATE_INTERRUPTED)
+
+        # ---- 第 2 步：Redis 补齐 ----
         try:
             records = await task_state.list_all_tasks()
         except Exception as exc:      # noqa: BLE001 - 恢复失败不该阻断启动
             print(f"[pawread] 从 Redis 恢复任务失败："
                   f"{type(exc).__name__}: {exc}", flush=True)
-            return 0
+            records = []
 
         # 局部导入 —— `resume` 依赖 `reader`，模块级导入会成环。
         from . import resume
 
-        restored = 0
         with self._lock:
             for record in records:
                 task_id = record.get("id") or ""
-                if not task_id or task_id in self._jobs:
+                if (not task_id or task_id in self._jobs
+                        or task_id in restored_ids):
                     continue
 
                 state = record.get("state") or task_state.STATE_PENDING
@@ -1219,22 +1277,8 @@ class JobRunner:
                          owner=record.get("owner_id") or 0,
                          old_state=previous_state, state=state)
 
-                job = Job(
-                    task_id=task_id,
-                    title=record.get("title") or "",
-                    owner_id=int(record.get("owner_id") or 0),
-                    author=record.get("author") or "",
-                    note_language=record.get("note_language") or "cn",
-                    visibility=record.get("visibility") or "private",
-                    # ★ 来源从 Redis 读回来 —— 重启后内存里的
-                    # ★ 全没了。不读的话上传的任务会被当成检索任务，
-                    # ★ 掉进 `_lookup`，命中库里同一本书，
-                    # ★ 变成「用这一本」而不是直接处理上传的文件。
-                    origin=record.get("origin") or task_state.ORIGIN_SEARCH,
-                )
+                job = self._job_from_record(record)
                 job.state = state
-                job.detail = record.get("detail") or ""
-                job.error = record.get("error") or ""
                 job.progress = int(record.get("progress") or 0)
                 # 两段进度与说明从 Redis 读回来 —— 重启后卡片上
                 # 的两条进度条要显示重启前的样子。
@@ -1268,20 +1312,85 @@ class JobRunner:
                 job.upload_filename = record.get("upload_filename") or ""
                 job.upload_bytes = int(record.get("upload_bytes") or 0)
                 try:
-                    job.created_at = float(record.get("created_time") or 0) or \
-                        time.time()
+                    job.created_time = float(record.get("created_time") or 0)
                 except (TypeError, ValueError):
-                    job.created_at = time.time()
+                    job.created_time = 0.0
+                job.created_at = job.created_time or time.time()
 
                 self._jobs[task_id] = job
                 self._order.append(task_id)
-                # 块清单以 MySQL 为准，登记之后 resume 才会同步写库。
-                resume.mark_persisted(task_id)
+                # MySQL 里有行才登记；没有的话 `resume` 退回只写 Redis。
+                if await db.reading_task_exists(task_id):
+                    resume.mark_persisted(task_id)
                 restored += 1
 
         if restored:
-            print(f"[pawread] 从 Redis 恢复 {restored} 个任务", flush=True)
+            print(f"[pawread] 恢复 {restored} 个任务", flush=True)
         return restored
+
+    def _job_from_record(self, record: Dict[str, Any]) -> Job:
+        """把一条任务记录（MySQL 行或 Redis HASH）转成 `Job`。
+
+        **两处共用同一个转换**：启动对账读 MySQL，Redis 补齐读 HASH，
+        字段名一致（MySQL 的 `task_id` 在这里映射成 `id`），
+        转换写两遍迟早会漂移。
+
+        Args:
+            record: 任务记录。
+
+        Returns:
+            任务对象。
+        """
+        return Job(
+            task_id=record.get("id") or record.get("task_id") or "",
+            title=record.get("title") or "",
+            owner_id=int(record.get("owner_id") or 0),
+            author=record.get("author") or "",
+            note_language=record.get("note_language") or "cn",
+            visibility=record.get("visibility") or "private",
+            # ★ 来源要读回来 —— 重启后内存里的全没了。
+            # ★ 不读的话上传的任务会被当成检索任务，
+            # ★ 掉进 `_lookup`，命中库里同一本书，
+            # ★ 变成「用这一本」而不是直接处理上传的文件。
+            origin=record.get("origin") or task_state.ORIGIN_SEARCH,
+        )
+
+    async def _reconcile_chunks(self, task_id: str) -> Dict[str, int]:
+        """核对一个任务的块记录与磁盘文件是否一致。
+
+        **磁盘是块笔记的事实来源**：`task_chunk` 说 `done` 但文件
+        不在（或大小不符），就把这块改回 `failed`，让它重跑，
+        而不是带着一个读不到产物的「已完成」继续拼最终 Markdown。
+
+        Args:
+            task_id: 任务 id。
+
+        Returns:
+            计数：`checked`、`missing`、`repaired`。
+        """
+        from . import db, resume
+
+        counts = {"checked": 0, "missing": 0, "repaired": 0}
+        rows = await db.list_task_chunks(task_id)
+        for row in rows:
+            if row.get("state") not in resume.TERMINAL_CHUNK_STATES:
+                continue
+            counts["checked"] += 1
+            path_text = row.get("note_path") or ""
+            path = Path(path_text) if path_text else resume.note_path(
+                task_id, int(row["chunk_index"]))
+            expected_bytes = int(row.get("note_bytes") or 0)
+            if not path.exists() or (
+                    expected_bytes and path.stat().st_size != expected_bytes):
+                counts["missing"] += 1
+                await resume.update_chunk_state(
+                    task_id, int(row["chunk_index"]),
+                    resume.CHUNK_STATE_FAILED,
+                    error="块文件缺失或大小不符，需重跑")
+                counts["repaired"] += 1
+        if counts["repaired"]:
+            _log("reconcile_chunks", task_id, **counts)
+        return counts
 
     def requeue(self, task_id: str) -> bool:
         """把任务重新塞回队列。
