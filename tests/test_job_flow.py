@@ -209,15 +209,18 @@ class JobFlowTest(AsyncTestCase):
 
         chinese = await pipeline.ensure_note(book_version_id=version["id"],
                                              book_id=book["id"],
-                                             language="cn")
+                                             language="cn",
+                                             contributor_id=999)
         japanese = await pipeline.ensure_note(book_version_id=version["id"],
                                               book_id=book["id"],
-                                              language="ja")
+                                              language="ja",
+                                              contributor_id=999)
 
         self.assertNotEqual(chinese["id"], japanese["id"])
         self.assertEqual(len(await db.list_notes_for_book(book["id"])), 2)
+        self.assertEqual(chinese["user_id"], 999)
 
-        # 中文笔记完成 → 中文可复用，日文不可
+        # 中文笔记完成 → 本人可复用，日文不可
         await db.update_note(chinese["id"], status="complete")
         reusable_cn = await pipeline.find_reusable_note(book["id"], "cn", 999)
         reusable_ja = await pipeline.find_reusable_note(book["id"], "ja", 999)

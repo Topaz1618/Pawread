@@ -690,12 +690,13 @@ class JobRunner:
                        note_language: str) -> Optional[Job]:
         """找同一用户同一本书同一语言已有的任务。
 
-        **一个用户一本书一种语言只应该有一个任务** —— 同一份笔记
-        只有一个文件、一行 `note` 记录，两个任务同时跑就是两个线程
-        写同一份笔记。重复提交时这里返回已有的那个，由调用方跳过。
+        **一个用户一本书一种语言只允许一个任务**，已终结的也算：
+        同一份笔记只有一个文件、一行 `note` 记录，两个任务同时跑
+        就是两个线程写同一份笔记。
 
-        **已终结的任务也算** —— 完成了就是「已有版本」，
-        失败了可以重试、中止了可以继续，都不该再建一个新任务。
+        重复提交时这里返回已有的那个，由调用方跳过并提示用户：
+        「已有处理中的任务（暂停中的也算），请先删除或继续」。
+        不同用户、不同语言互不影响。
 
         Args:
             title: 书名。
@@ -758,7 +759,8 @@ class JobRunner:
                 if skipped is not None:
                     skipped.append({"title": title,
                                     "task_id": duplicate.task_id,
-                                    "state": duplicate.state})
+                                    "state": duplicate.state,
+                                    "note_language": note_language})
                 continue
             task_id = task_state.new_task_id()
             job = Job(task_id, title, owner_id=owner_id, author=author,
@@ -839,7 +841,8 @@ class JobRunner:
                 if skipped is not None:
                     skipped.append({"title": title,
                                     "task_id": duplicate.task_id,
-                                    "state": duplicate.state})
+                                    "state": duplicate.state,
+                                    "note_language": note_language})
                 continue
             job = Job(task_id, title, owner_id=owner_id,
                       note_language=note_language, visibility=visibility,
@@ -1281,10 +1284,13 @@ class JobRunner:
             file_path: 版本的磁盘路径。
 
         Returns:
-            创建的任务；同一本书同一语言已有在跑的任务时返回 None。
+            创建的任务；同一用户同一本书同一语言已有在跑的任务时返回 None。
         """
+        # **按用户判断**：不同用户的笔记互相独立，同一本书同一语言
+        # 也应当能并行。只有同一用户同一本书同一语言需要串行。
         for existing in self._jobs.values():
             if (existing.book_id == book_id
+                    and existing.owner_id == owner_id
                     and existing.note_language == note_language
                     and existing.state in task_state.RESUMABLE_STATES):
                 return None
@@ -1635,17 +1641,21 @@ class JobRunner:
         self._send_job_message(job)
 
     def _book_lock_key(self, job: Job) -> str:
-        """取这本书的串行化锁键。
+        """取这个任务的串行化锁键。
 
-        **键是「书籍 id + 笔记语言」**，书籍 id 未知时退回书名。
-        `book` 与 `book_version` 的唯一约束（文件名 SHA256、
-        `note` 的版本+语言）都作用在书籍上，与「谁发起的任务」无关，
-        所以锁不能带 `owner_id`：两个用户同时给同一本书生成笔记，
-        带 owner 就是两把锁，会同时写同一份笔记文件。
+        **键是「笔记所有者 + 书籍 id + 笔记语言」**，书籍 id 未知时退回书名。
 
-        **为什么需要锁** —— 两个 worker 同时处理同一本书时，
-        都会「查不到 → 插入」，后一个撞唯一键；写同一个 Markdown
-        文件也会互相覆盖。
+        **为什么带所有者** —— 笔记属于用户自己的 `user_book`：
+        同一本书同一语言，两个用户各写各的 `note` 行、各写各的
+        Markdown 文件，互不相干，必须能并行。私密笔记也不占别人的名额。
+        带所有者才不影响这一点。
+
+        **为什么要锁** —— 同一用户、同一本书、同一语言的两个任务
+        会写同一行 `note` 和同一个 Markdown 文件，必须串行。
+        不同语言是不同行、不同文件，可以并行。
+
+        书层的唯一约束（`book_version.file_sha256`）由写库处的
+        唯一索引兜底，不靠这把锁。
 
         Args:
             job: 任务。
@@ -1653,11 +1663,9 @@ class JobRunner:
         Returns:
             锁键字符串。
         """
-        # 锁键带语言 —— 同一本书不同语言的笔记写不同的文件和
-        # 不同的 `note` 行，可以并行；只有同语言才共用同一份笔记。
         identity = (f"book-{job.book_id}" if job.book_id
                     else pipeline.normalize_title(job.title))
-        return f"{identity}:{job.note_language}"
+        return f"{job.owner_id}:{identity}:{job.note_language}"
 
     def _book_lock(self, key: str) -> asyncio.Lock:
         """取这本书的锁，没有就建一把。
@@ -2424,20 +2432,17 @@ class JobRunner:
                 "total_tokens": client.summary()["pool"]["total_tokens"],
             })
 
-        # **笔记路径带书 id 与版本 id** —— `note` 表的唯一键是
-        # `(book_version_id, language)`，路径必须表达同一件事。
-        # 旧路径只有「归一标题 + 语言」，同一部作品的 EPUB 与 PDF
-        # 出同语言笔记时会写到同一个文件，后写覆盖先写。
-        #
-        # 按 `book_id` 分目录而不是按 `owner_id` —— 多对多之后
-        # 一本书可能被多个用户各自生成笔记，按 owner 分会把
-        # 同一「书 + 版本 + 语言」拆成多份内容不同的文件。
+        # **笔记路径带书 id、用户 id 与版本 id** —— `note` 表的唯一键是
+        # `(book_id, user_id, language)`，路径必须表达同一件事。
+        # 少了用户这一层，两个用户给同一本书同一语言各写一份笔记时
+        # 会写到同一个文件，后写覆盖先写。
         # 没拿到 id 时（理论上不会发生）退回旧路径。
         owner_id = job.owner_id or pipeline.PUBLIC_OWNER_ID
         normalized = pipeline.normalize_title(job.title)
         out = pipeline.notes_markdown_path(
             owner_id, normalized, job.note_language,
-            book_id=job.book_id, version_id=job.version_id)
+            book_id=job.book_id, version_id=job.version_id,
+            user_id=owner_id)
         out.parent.mkdir(parents=True, exist_ok=True)
         # **写临时文件再原子替换** —— `write_text` 是「先截断再写」，
         # 写到一半被另一个 worker 或前端读到这个文件就会看到半截内容。

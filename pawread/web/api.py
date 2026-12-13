@@ -684,6 +684,12 @@ class NoteDownloadHandler(BaseHandler):
         if note is None:
             self.write_error("noteNotFound", 404)
             return
+        # **只能下自己有权读的笔记**：别人的私密笔记连存在都不能暴露。
+        user = await auth.current_user(self)
+        if not await pipeline.note_is_readable(
+                note, int((user or {}).get("id") or 0)):
+            self.write_error("noteNotFound", 404)
+            return
         if note.get("status") != "complete":
             self.write_error("noteNotReady", 409)
             return
@@ -979,9 +985,17 @@ class BookNoteHandler(BaseHandler):
             self.write_error("bookNoReadableFile", 400)
             return
         version = versions[0]
-        note = await db.find_note_by_version_language(
-            int(version["id"]), language)
-        if note is not None and note.get("status") == "complete":
+        # **名额按「书 + 语言」判，不按版本**：笔记属于用户自己的
+        # user_book，同一用户已有该语言笔记、或全局已有公开笔记时，
+        # 不能再建。旧实现按版本查，换一个版本就绕过了名额。
+        own_note = await db.find_note_for_user(
+            int(book_id), int(user["id"]), language)
+        if (own_note is not None and not own_note.get("is_deleted")
+                and own_note.get("status") == "complete"):
+            self.write_error("noteLanguageExists", 400)
+            return
+        public_note = await db.find_public_note(int(book_id), language)
+        if public_note is not None and public_note.get("status") == "complete":
             self.write_error("noteLanguageExists", 400)
             return
 
@@ -1109,7 +1123,10 @@ class LiveNoteHandler(BaseHandler):
         # ★ 1. URL 指定的 note_id / task_id（从任务点进来时带的就是它）；
         # ★ 2. 用户界面语言的那条；
         # ★ 3. 最近完成的那条。
-        notes = await db.list_notes_for_book(mysql_book_id)
+        # **只列当前用户有权读的笔记** —— 别人的私密笔记不进候选，
+        # 否则下拉框会显示别人笔记的语言，点开却读不到。
+        notes = [n for n in await db.list_notes_for_book(mysql_book_id)
+                 if await pipeline.note_is_readable(n, owner_id)]
         completed = sorted(
             (n for n in notes if n.get("status") == "complete"),
             key=lambda n: n.get("id", 0),
@@ -1153,7 +1170,8 @@ class LiveNoteHandler(BaseHandler):
                     note = await pipeline.read_note_markdown_for_note(
                         same_lang[-1])
             if note is None:
-                note = await pipeline.read_note_markdown(mysql_book_id)
+                note = await pipeline.read_note_markdown(mysql_book_id,
+                                                        owner_id=owner_id)
             if note is None:
                 self.write_error("bookNoNotes", 404)
                 return

@@ -252,6 +252,40 @@
   }
 
   /**
+   * 笔记语言代码 → 当前界面语言的译名。
+   *
+   * **与 `langLabel` 分开**：`langLabel` 是下拉框里的语言自称
+   * （「Deutsch」永远是 Deutsch），提示语里要的是界面语言的说法
+   * （英文界面写「German」）。没有译名时退回代码本身。
+   *
+   * @param {string} code 语言代码，如 `de`。
+   * @returns {string} 译名。
+   */
+  function langNameTranslated(code) {
+    if (!code) return '';
+    const key = `noteLang.${code}`;
+    const text = t(key);
+    return text === key ? code : text;
+  }
+
+  /**
+   * 重复任务的提示 —— 一条一个，说清是哪本书、哪种语言。
+   *
+   * **不用「{n} 个文件已存在同语言任务」这种汇总话术**：
+   * 用户需要知道具体是哪本书被跳过，才有下一步可做。
+   *
+   * @param {Array<{title: string, note_language: string}>} skipped 后端跳过的条目。
+   */
+  function reportDuplicateTasks(skipped) {
+    (skipped || []).forEach((entry) => {
+      toast(t('t5.toastDuplicateTask', {
+        title: entry.title || '',
+        lang: langNameTranslated(entry.note_language),
+      }), true);
+    });
+  }
+
+  /**
    * 来源标签 → 可读名称。
    *
    * **后端写的是中文来源名** —— 「用户上传」「本地已有」，
@@ -922,9 +956,7 @@
       },
     });
     (payload.jobs || []).forEach(upsert);
-    if ((payload.skipped || []).length) {
-      toast(t('t5.toastDuplicateTask', { n: payload.skipped.length }), true);
-    }
+    reportDuplicateTasks(payload.skipped);
     if ((payload.jobs || []).length) {
       toast(t('t5.toastSubmitted', { n: payload.jobs.length }));
     }
@@ -1093,7 +1125,7 @@
     (created.tasks || []).forEach(upsert);
     // 已有的重复任务不重传，从这一批里去掉。
     const toUpload = items.filter((item) => item.taskId);
-    const skippedCount = items.length - toUpload.length;
+    const skippedItems = items.filter((item) => !item.taskId);
 
     const results = await Promise.all(toUpload.map(uploadFile));
     const failed = results.filter((ok) => !ok).length;
@@ -1104,10 +1136,12 @@
 
     if (failed) {
       toast(t('t5.toastUploadPartial', { done: total - failed, total: total }), true);
-    } else if (skippedCount) {
-      // 有文件因为同书同语言已有任务被跳过 —— 说明已有任务在处理，
-      // 不再重复上传。
-      toast(t('t5.toastDuplicateTask', { n: skippedCount }), true);
+    } else if (skippedItems.length) {
+      // 有文件因为同书同语言已有任务被跳过 —— 逐条说明是哪本书。
+      reportDuplicateTasks(skippedItems.map((item) => ({
+        title: item.name.replace(/\.[^.]+$/, ''),
+        note_language: langSelect.value || '',
+      })));
     } else {
       toast(t('t5.toastUploadAllDone', { total: total }));
     }

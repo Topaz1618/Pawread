@@ -574,22 +574,60 @@ async def resolve_accessible_book(reference: str, owner_id: int
     }
 
 
+async def note_is_readable(note: Dict[str, Any], owner_id: int) -> bool:
+    """当前用户能不能读这份笔记。
+
+    **笔记属于用户自己的 `user_book`**：能读的条件是
+
+    - 未软删，且
+    - 是本人的笔记，或是公开的笔记（公开笔记的前提是书籍也公开，
+      这一点由 `book_is_accessible` 在调用方保证）。
+
+    Args:
+        note: MySQL `note` 表的记录。
+        owner_id: 当前用户 id；`0` 表示未登录。
+
+    Returns:
+        能读返回 True。
+    """
+    if note.get("is_deleted"):
+        return False
+    if note.get("visibility") == "public":
+        return True
+    # **按「字段在不在」取值，不能 `user_id or contributor_id`** ——
+    # 公共库笔记的 `user_id` 就是 0，`or` 会把它当成空值落到
+    # 贡献者上，公共库笔记就变成只有贡献者能读了。
+    if "user_id" in note:
+        note_owner = int(note.get("user_id") or 0)
+    else:
+        note_owner = int(note.get("contributor_id") or 0)
+    # 公共库的笔记（所有者 0）对所有人可读。
+    if note_owner == PUBLIC_OWNER_ID:
+        return True
+    return bool(owner_id) and note_owner == owner_id
+
+
 async def read_note_markdown(book_id: int,
-                             language: str = "") -> Optional[str]:
+                             language: str = "",
+                             owner_id: int = 0) -> Optional[str]:
     """读一本书的笔记正文。
 
-    **笔记文件在 MySQL 的 `note.file_path` 里** ——
-    路径带所有者与语言：`notes/{owner_id}/{归一书名}_{语言}.md`。
-    按 id 找最新的那条笔记，读它的文件。
+    **笔记文件在 MySQL 的 `note.file_path` 里**。
+    只读当前用户有权读的笔记（见 `note_is_readable`），
+    别人的私密笔记一律跳过。
 
     Args:
         book_id: MySQL `book.id`。
         language: 指定笔记语言；空串表示取最新完成的那条。
+        owner_id: 当前用户 id；`0` 表示未登录。
 
     Returns:
         Markdown 原文；没有笔记或文件不在时返回 None。
     """
     notes = await db.list_notes_for_book(book_id)
+    if not notes:
+        return None
+    notes = [n for n in notes if await note_is_readable(n, owner_id)]
     if not notes:
         return None
     if language:
@@ -649,6 +687,10 @@ async def list_note_versions(book_id: int, owner_id: int
     seen_languages = set()
 
     for note in notes:
+        # **能不能读只由 note_is_readable 决定**：本人的，或公开且
+        # 未删除的。别人的私密笔记连语言都不该出现在下拉框里。
+        if not await note_is_readable(note, owner_id):
+            continue
         language = note.get("language") or ""
         task = await task_state.find_task_by_book_id(book_id, language)
         task_id = (task or {}).get("id") or ""
@@ -664,14 +706,14 @@ async def list_note_versions(book_id: int, owner_id: int
                 (task or {}).get("progress") or 0)
         elif note.get("status") == "complete":
             progress = 100
-        # 笔记的所有者看笔记自己的贡献者，不是书的所有者。
-        note_owner = int(note.get("contributor_id") or 0)
-        # **公开只显示已完成的** —— 别人进行中或失败的任务
-        # 不该出现在公共列表里，只有主人自己能看到。
-        is_public = bool(note_owner == PUBLIC_OWNER_ID
+        # 笔记的所有者看笔记自己的所有者，不是书的所有者。
+        # 按字段在不在取值 —— 公共库笔记的 `user_id` 就是 0。
+        if "user_id" in note:
+            note_owner = int(note.get("user_id") or 0)
+        else:
+            note_owner = int(note.get("contributor_id") or 0)
+        is_public = bool(note.get("visibility") == "public"
                          and note.get("status") == "complete")
-        if note_owner and note_owner != owner_id and not is_public:
-            continue
         versions.append({
             "note_id": note.get("id"),
             "task_id": task_id,
@@ -817,28 +859,32 @@ async def find_reusable_note(book_id: int, language: str,
                              owner_id: int) -> Optional[Dict[str, Any]]:
     """找可以复用的笔记。
 
-    **这是「公共库命中」的判定逻辑** —— 遍历这本书的版本，
-    找当前语言已完成（`status = complete`）的笔记。
+    **只复用本人拥有的，或公开的** —— 笔记属于用户自己的
+    `user_book`：别人的私密笔记既不可见，也不该被当成已有结果。
 
-    命中就直接展示，不重跑 LLM。
+    命中且已完成（`status = complete`）就直接展示，不重跑 LLM。
 
     Args:
         book_id: 书籍 id。
         language: 笔记语言。
-        owner_id: 请求者 id。用于排除私有版本。
+        owner_id: 请求者 id。
 
     Returns:
-        含 `note`、`version`、`book` 三条记录的字典；
-        没有可复用的笔记时返回 None。
+        含 `note`、`version` 的字典；没有可复用的笔记时返回 None。
     """
-    versions = await db.list_book_versions(book_id)
-    for version in versions:
-        # 私有版本只对主人可见。
-        version_owner = version.get("owner_id", PUBLIC_OWNER_ID)
-        if version_owner != PUBLIC_OWNER_ID and version_owner != owner_id:
+    candidates = []
+    own = await db.find_note_for_user(book_id, owner_id, language)
+    if own is not None and not own.get("is_deleted"):
+        candidates.append(own)
+    public = await db.find_public_note(book_id, language)
+    if public is not None and all(c["id"] != public["id"] for c in candidates):
+        candidates.append(public)
+
+    for note in candidates:
+        if note.get("status") != "complete":
             continue
-        note = await db.find_note_by_version_language(version["id"], language)
-        if note and note.get("status") == "complete":
+        version = await db.fetch_book_version(int(note["book_version_id"]))
+        if version is not None:
             return {"note": note, "version": version}
     return None
 
@@ -983,64 +1029,72 @@ async def ensure_version(book_id: int, owner_id: int, file_path: str,
 async def ensure_note(book_version_id: int, book_id: int, language: str,
                       contributor_id: Optional[int] = None,
                       prompt_version: str = "v1") -> Dict[str, Any]:
-    """确保 `note` 表里有这条笔记。
+    """按名额规则确保 `note` 表里有这条笔记。
 
-    唯一键是「版本 + 语言」。
+    **`contributor_id` 就是笔记所有者**：笔记属于用户自己的
+    `user_book`。名额规则见 `db.claim_note`。
 
     Args:
         book_version_id: 版本 id。
         book_id: 书籍 id。
         language: 笔记语言。
-        contributor_id: 笔记贡献者 id。
+        contributor_id: 笔记所有者 id。`None` 视为公共库（0）。
         prompt_version: 提示词版本。
 
     Returns:
         笔记记录字典。
+
+    Raises:
+        db.NoteQuotaError: 该语言的名额已被占用。
     """
-    return await db.upsert_note(
+    return await db.claim_note(
         book_version_id=book_version_id,
         book_id=book_id,
+        user_id=int(contributor_id or 0),
         language=language,
         prompt_version=prompt_version,
-        contributor_id=contributor_id,
     )
 
 
 def notes_markdown_path(owner_id: int, normalized_title: str,
                         language: str,
                         book_id: Optional[int] = None,
-                        version_id: Optional[int] = None) -> Path:
+                        version_id: Optional[int] = None,
+                        user_id: Optional[int] = None) -> Path:
     """取笔记 Markdown 的磁盘路径。
 
-    **一个版本每种语言一份笔记** —— `note` 表的唯一键是
-    `(book_version_id, language)`，磁盘路径必须能表达同一件事，
-    否则同一部作品的不同版本（EPUB / PDF）出同语言笔记时会写到
-    同一个文件上，后写覆盖先写。
+    **一份笔记一个文件** —— `note` 表的唯一键是
+    `(book_id, user_id, language)`，磁盘路径必须能表达同一件事，
+    否则两个用户给同一本书同一语言各写一份笔记时会写到同一个
+    文件上，后写覆盖先写。
 
-    传了 `book_id` 与 `version_id` 时用新的分层路径：
+    传了 `book_id`、`version_id` 与 `user_id` 时用新的分层路径：
 
     ```
-    notes/{book_id}/{version_id}_{language}.md
+    notes/{book_id}/{user_id}/{version_id}_{language}.md
     ```
 
-    **按书 id 分目录** —— 多对多之后 `owner_id` 不再是书的唯一
-    归属，同一本书可能被多个用户各自生成笔记，按 `owner_id` 分
-    目录会把同一「书 + 版本 + 语言」拆成多份内容不同的文件。
+    **按书 id 分目录，再按用户分** —— 多对多之后同一本书会被多个
+    用户各自生成笔记，少了任何一层都会撞名。
 
     没传时退回旧路径（`notes/{owner_id}/{归一标题}_{语言}.md`），
-    保持既有调用与测试可用。**新代码一律传 id**。
+    仅用于兼容历史文件与旧测试。**新代码一律传 id**。
 
     Args:
         owner_id: 所有者 id。`0` 表示公共库。仅旧路径使用。
         normalized_title: 归一后的书名。仅旧路径使用。
         language: 笔记语言。
-        book_id: 书籍 id。传了就启用新路径。
-        version_id: 版本 id。传了就启用新路径。
+        book_id: 书籍 id。
+        version_id: 版本 id。
+        user_id: 笔记所有者 id。`0` 表示公共库。
 
     Returns:
         文件路径。
     """
     from .state import ROOT
+    if book_id is not None and version_id is not None and user_id is not None:
+        return (ROOT / "notes" / str(book_id) / str(user_id)
+                / f"{version_id}_{language}.md")
     if book_id is not None and version_id is not None:
         return (ROOT / "notes" / str(book_id)
                 / f"{version_id}_{language}.md")

@@ -190,7 +190,8 @@ class PawnotesHandler(PageHandler):
         language = self.get_argument("lang", "")
         if book.get("has_note"):
             note = await pipeline.read_note_markdown(
-                book["mysql_id"], language) or ""
+                book["mysql_id"], language,
+                owner_id=int((self.current_user or {}).get("id") or 0)) or ""
             if note and language:
                 book["note_language"] = language
 

@@ -434,9 +434,10 @@ class BookHierarchyTest(AsyncTestCase):
                                    contributor_id=43)
         self.assertNotEqual(cn["id"], ja["id"])
 
-        # 同版本同语言再 upsert 一次 —— 不新增。
+        # 同一用户同书同语言再 upsert 一次 —— 不新增。
         again = await db.upsert_note(book_version_id=version["id"],
-                                     book_id=book["id"], language="cn")
+                                     book_id=book["id"], language="cn",
+                                     contributor_id=42)
         self.assertEqual(cn["id"], again["id"])
         self.assertEqual(len(await db.list_notes_for_book(book["id"])), 2)
 

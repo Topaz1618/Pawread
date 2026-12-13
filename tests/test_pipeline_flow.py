@@ -71,7 +71,8 @@ class PipelineFlowTest(AsyncTestCase):
             book_id=book["id"], owner_id=0, file_path="/tmp/orig.pdf",
             file_sha256="reuse-sha", file_format="pdf", language="en")
         note = await db.upsert_note(book_version_id=version["id"],
-                                    book_id=book["id"], language="cn")
+                                    book_id=book["id"], language="cn",
+                                    contributor_id=999)
         await db.update_note(note["id"], status="complete",
                              file_path="/tmp/note.md")
 

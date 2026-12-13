@@ -82,6 +82,11 @@ USER_BOOK_ROLE = ("creator", "owner")
 #: - `complete` —— 已完成，可直接复用
 NOTE_STATUS = ("none", "partial", "complete")
 
+#: 笔记自身的可见性。
+#: - `private` —— 只有所有者可见（默认）
+#: - `public`  —— 所有人可见，前提是所属书籍也公开
+NOTE_VISIBILITY = ("private", "public")
+
 
 class Base(DeclarativeBase):
     """所有表的基类。"""
@@ -416,8 +421,12 @@ class BookVersion(Base):
 class Note(Base):
     """笔记表。
 
-    一行 = 某个版本的一种语言笔记。
-    唯一键 `version_language` 保证「每个版本每种语言只有一份笔记」。
+    一行 = 某个用户在某本书上的一种语言笔记。
+
+    笔记属于用户自己的 `user_book`，不属于全局 `book`，也不直接属于
+    物理文件。唯一键 `(book_id, user_id, language)` 保证「每个用户
+    每本书每种语言只有一份笔记」；名额规则（同语言全局只允许一份
+    公开笔记）由 `db.claim_note` 在事务里校验。
     """
 
     __tablename__ = "note"
@@ -428,6 +437,17 @@ class Note(Base):
     book_version_id: Mapped[int] = mapped_column(Integer, nullable=False)
     #: 冗余的书籍 id。便于按书查笔记而不必连表。
     book_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 笔记所有者 id。`0` 表示公共库。
+    user_id: Mapped[int] = mapped_column(Integer, default=0,
+                                         nullable=False)
+    #: 笔记自身的可见性。公开的前提是书籍也公开。
+    visibility: Mapped[str] = mapped_column(
+        Enum(*NOTE_VISIBILITY, name="note_visibility"),
+        default="private", nullable=False)
+    #: 软删标记。置 1 表示用户删除了这份笔记，行与文件都保留。
+    is_deleted: Mapped[int] = mapped_column(Integer, default=0,
+                                            nullable=False)
+    deleted_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
     #: 笔记输出的语言。与版本的语言是两回事。
     language: Mapped[str] = mapped_column(String(16), default="cn",
                                            nullable=False)
@@ -455,8 +475,12 @@ class Note(Base):
         DateTime, server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
-        Index("idx_note_version_language", "book_version_id", "language",
+        # **笔记属于用户，不属于版本** —— 同一版本可以被多个用户各写一份。
+        # 旧键 `(book_version_id, language)` 是全局的：别人先建了同语言
+        # 笔记（哪怕私密），你就建不了。
+        Index("idx_note_book_user_language", "book_id", "user_id", "language",
               unique=True),
+        Index("idx_note_version", "book_version_id"),
         Index("idx_note_book", "book_id"),
         Index("idx_note_book_language", "book_id", "language"),
         Index("idx_note_status", "status"),
@@ -473,6 +497,10 @@ class Note(Base):
             "id": self.id,
             "book_version_id": self.book_version_id,
             "book_id": self.book_id,
+            "user_id": self.user_id,
+            "visibility": self.visibility,
+            "is_deleted": self.is_deleted,
+            "deleted_time": str(self.deleted_time or ""),
             "language": self.language,
             "status": self.status,
             "file_path": self.file_path or "",

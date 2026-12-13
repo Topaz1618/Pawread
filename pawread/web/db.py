@@ -967,8 +967,13 @@ async def set_user_book_visibility(user_id: int, book_id: int,
     """改某个用户自己那条书架条目的可见性。
 
     **只动这一行** —— 同一本书别的用户的条目、`book` 行、
-    版本与笔记都不受影响。这就是「用户公开自己关联的书，
+    版本都不受影响。这就是「用户公开自己关联的书，
     只操作自己的记录」。
+
+    **笔记跟着书走**：笔记公开的前提是书籍公开，所以书从
+    `public` 改成 `private` 时，在同一事务里把这个用户在这本书上
+    的公开笔记一并改成私密。反向不自动公开 —— 用户公开书不代表
+    他愿意公开笔记。
 
     Args:
         user_id: 用户 id。
@@ -990,6 +995,15 @@ async def set_user_book_visibility(user_id: int, book_id: int,
         if record is None or record.is_deleted:
             return None
         record.visibility = visibility
+        if visibility == "private":
+            notes = await session.execute(
+                select(Note).where(
+                    Note.book_id == book_id,
+                    Note.user_id == user_id,
+                    Note.visibility == "public",
+                ))
+            for note in notes.scalars().all():
+                note.visibility = "private"
         await session.commit()
         await session.refresh(record)
         result = record.to_dict()
@@ -1296,22 +1310,111 @@ async def find_version_by_sha256(file_sha256: str,
 
 # --------------------------------------------------------------------- note
 
+class NoteQuotaError(Exception):
+    """笔记名额已被占用。
+
+    业务逻辑规定：同一个全局 book、同一种语言，
+    - 当前用户已经有该语言的有效笔记，不能再建；
+    - 其他用户已经有该语言的公开笔记，不能再建。
+    """
+
+    def __init__(self, reason: str, holder: Optional[Dict[str, Any]] = None):
+        """记录原因与占用名额的那条笔记。
+
+        Args:
+            reason: `own`（自己已有）或 `public`（他人已公开）。
+            holder: 占用名额的笔记记录。
+        """
+        super().__init__(reason)
+        self.reason = reason
+        self.holder = holder or {}
+
+
+async def claim_note(book_version_id: int, book_id: int, user_id: int,
+                     language: str = "cn",
+                     prompt_version: str = "v3",
+                     ) -> Dict[str, Any]:
+    """按名额规则取得一份笔记记录。
+
+    **名额校验必须在同一个事务里做**，否则两个并发请求都会
+    「查到没有 → 插入」。这里先锁住这本书在该语言下的笔记行
+    （`SELECT ... FOR UPDATE`），再判断名额。
+
+    规则（docs/book-ownership-business-logic.md 第四节）：
+
+    1. 当前用户该语言已有未删除笔记 → 复用这一行，重置状态。
+    2. 全局已有该语言未删除的公开笔记 → 拒绝，抛 `NoteQuotaError`。
+    3. 否则新建一行；若存在当前用户已软删的旧行，复用它。
+
+    Args:
+        book_version_id: 所属版本 id。
+        book_id: 书籍 id。
+        user_id: 笔记所有者 id。
+        language: 笔记输出语言。
+        prompt_version: 提示词版本。
+
+    Returns:
+        笔记记录字典。
+
+    Raises:
+        NoteQuotaError: 名额已被自己或他人的公开笔记占用。
+    """
+    async with db_session() as session:
+        # 锁住这本书、这个语言的全部笔记行，防并发抢名额。
+        row = await session.execute(
+            select(Note)
+            .where(Note.book_id == book_id, Note.language == language)
+            .with_for_update())
+        existing = row.scalars().all()
+
+        mine = next((n for n in existing
+                     if n.user_id == user_id and not n.is_deleted), None)
+        if mine is not None:
+            mine.book_version_id = book_version_id
+            mine.prompt_version = prompt_version or mine.prompt_version
+            await session.flush()
+            await session.refresh(mine)
+            return mine.to_dict()
+
+        public = next((n for n in existing
+                       if n.visibility == "public" and not n.is_deleted), None)
+        if public is not None:
+            holder = public.to_dict()
+            raise NoteQuotaError("public", holder)
+
+        # 复用自己已软删的旧行，避免唯一键被历史行挡住。
+        record = next((n for n in existing
+                       if n.user_id == user_id and n.is_deleted), None)
+        if record is None:
+            record = Note(book_id=book_id, user_id=user_id,
+                          language=language)
+            session.add(record)
+        record.book_version_id = book_version_id
+        record.status = "none"
+        record.is_deleted = 0
+        record.deleted_time = None
+        record.chunk_done = 0
+        record.prompt_version = prompt_version
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
 async def upsert_note(book_version_id: int, book_id: int,
                       language: str = "cn",
                       prompt_version: str = "v3",
                       contributor_id: Optional[int] = None
                       ) -> Dict[str, Any]:
-    """写入或更新一条笔记记录。
+    """写入或更新一条笔记记录（不带名额校验）。
 
-    唯一键是「版本 + 语言」—— 每个版本每种语言只有一份笔记。
-    已存在的记录保留原有的完成度与贡献者，除非显式更新。
+    **测试与迁移专用**。正常业务流程走 `claim_note`。
 
     Args:
         book_version_id: 所属版本 id。
         book_id: 书籍 id。
         language: 笔记输出语言。
         prompt_version: 提示词版本。
-        contributor_id: 笔记贡献者 id。
+        contributor_id: 笔记贡献者 id，同时作为笔记所有者。
 
     Returns:
         笔记记录字典。
@@ -1319,7 +1422,8 @@ async def upsert_note(book_version_id: int, book_id: int,
     async with db_session() as session:
         row = await session.execute(
             select(Note).where(
-                Note.book_version_id == book_version_id,
+                Note.book_id == book_id,
+                Note.user_id == (contributor_id or 0),
                 Note.language == language,
             ).limit(1))
         record = row.scalars().first()
@@ -1327,6 +1431,7 @@ async def upsert_note(book_version_id: int, book_id: int,
             record = Note(
                 book_version_id=book_version_id,
                 book_id=book_id,
+                user_id=contributor_id or 0,
                 language=language,
                 status="none",
                 prompt_version=prompt_version,
@@ -1334,7 +1439,9 @@ async def upsert_note(book_version_id: int, book_id: int,
             )
             session.add(record)
         else:
-            record.book_id = book_id
+            record.book_version_id = book_version_id
+            record.is_deleted = 0
+            record.deleted_time = None
             record.prompt_version = prompt_version or record.prompt_version
             if contributor_id is not None:
                 record.contributor_id = contributor_id
@@ -1386,13 +1493,60 @@ async def fetch_note(note_id: int) -> Optional[Dict[str, Any]]:
     return record.to_dict() if record else None
 
 
+async def find_note_for_user(book_id: int, user_id: int,
+                             language: str
+                             ) -> Optional[Dict[str, Any]]:
+    """按书、用户、语言查笔记。
+
+    Args:
+        book_id: 书籍 id。
+        user_id: 笔记所有者 id。
+        language: 笔记输出语言。
+
+    Returns:
+        笔记记录字典（含已软删的）；查不到时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Note).where(
+                Note.book_id == book_id,
+                Note.user_id == user_id,
+                Note.language == language,
+            ).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def find_public_note(book_id: int, language: str
+                           ) -> Optional[Dict[str, Any]]:
+    """找这本书该语言下公开且未删除的笔记。
+
+    Args:
+        book_id: 书籍 id。
+        language: 笔记输出语言。
+
+    Returns:
+        笔记记录字典；没有时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Note).where(
+                Note.book_id == book_id,
+                Note.language == language,
+                Note.visibility == "public",
+                Note.is_deleted == 0,
+            ).order_by(Note.id).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
 async def find_note_by_version_language(book_version_id: int,
                                         language: str
                                         ) -> Optional[Dict[str, Any]]:
     """按版本与语言查笔记。
 
-    **这是「公共库命中且当前语言已有笔记」的核心查询** ——
-    命中且 `status` 为 `complete` 就直接复用，不重跑 LLM。
+    **仅用于迁移与兼容旧数据**。新逻辑按书、用户、语言查，
+    见 `find_note_for_user` 与 `find_public_note`。
 
     Args:
         book_version_id: 版本 id。
@@ -1406,7 +1560,7 @@ async def find_note_by_version_language(book_version_id: int,
             select(Note).where(
                 Note.book_version_id == book_version_id,
                 Note.language == language,
-            ).limit(1))
+            ).order_by(Note.id).limit(1))
         record = row.scalars().first()
     return record.to_dict() if record else None
 

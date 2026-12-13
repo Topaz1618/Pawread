@@ -545,9 +545,15 @@
         method: 'POST',
         body: { titles },
       });
-      if ((payload.skipped || []).length) {
-        toast(t('t5.toastDuplicateTask', { n: payload.skipped.length }), true);
-      }
+      // 重复任务逐条提示 —— 说清是哪本书、哪种语言被跳过。
+      (payload.skipped || []).forEach((entry) => {
+        const langKey = `noteLang.${entry.note_language}`;
+        const langName = t(langKey);
+        toast(t('t5.toastDuplicateTask', {
+          title: entry.title || '',
+          lang: langName === langKey ? (entry.note_language || '') : langName,
+        }), true);
+      });
       if ((payload.jobs || []).length) {
         toast(t('ingest.submitted', { n: payload.jobs.length }));
       }
