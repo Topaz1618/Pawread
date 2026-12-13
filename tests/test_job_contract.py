@@ -214,12 +214,12 @@ class JobRestoreFromRedisTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job.state, task_state.STATE_NOTED)
         self.assertEqual(job.progress, 100)
 
-    async def test_interrupted_task_becomes_cancelled(self):
-        """中间态任务恢复成已中止。
+    async def test_interrupted_task_becomes_interrupted(self):
+        """中间态任务恢复成已中断。
 
         **对应的 worker 随进程一起没了** —— 恢复成
         「生成笔记 40%」会让用户看到一个永远不动的
-        进度条。标记成已中止，用户还能点「继续」。
+        进度条。标记成已中断，用户还能点「继续」。
         """
         await task_state.write_task("task-restore-running", {
             "owner_id": 0,
@@ -232,7 +232,7 @@ class JobRestoreFromRedisTest(unittest.IsolatedAsyncioTestCase):
 
         job = queue.get("task-restore-running")
         self.assertIsNotNone(job)
-        self.assertEqual(job.state, task_state.STATE_CANCELLED)
+        self.assertEqual(job.state, task_state.STATE_INTERRUPTED)
 
     async def test_restored_task_appears_in_snapshot(self):
         """恢复的任务出现在快照里。"""

@@ -159,6 +159,9 @@ class IngestHandler(BaseHandler):
         jobs = JOB_RUNNER.submit(cleaned, authors, owner_id=owner_id,
                             note_language=note_language,
                             visibility=visibility, skipped=skipped)
+        # 新任务登记进 MySQL —— 任务状态以它为准。
+        for job in jobs:
+            await JOB_RUNNER.register_task(job)
         # 资源信息在 Redis —— 逐个读回来拼进响应。
         payloads = []
         for job in jobs:
@@ -449,8 +452,9 @@ class UploadTasksHandler(BaseHandler):
                                     note_language=note_language,
                                     visibility=visibility, skipped=skipped)
 
-        # 任务建好了就写进 Redis —— 页面刷新后还能看到。
+        # 任务建好了先落 MySQL，再写进 Redis 缓存。
         for job in jobs:
+            await JOB_RUNNER.register_task(job)
             await task_state.write_task(job.task_id, {
                 "id": job.task_id,
                 "owner_id": job.owner_id,

@@ -665,3 +665,170 @@ class BookFavorite(Base):
             "book_id": self.book_id,
             "created_time": str(self.created_time or ""),
         }
+
+
+class ReadingTask(Base):
+    """阅读任务表。
+
+    **这是任务的持久化事实** —— 状态、阶段、进度、关联的书与笔记
+    都写在这里。Redis 只做队列投递、运行时锁、取消标记与高频进度
+    缓存，不再承担持久化。
+
+    **为什么要落 MySQL**：Redis 有 TTL，重启或过期之后
+    「这个任务跑到第几块、属于谁、关联哪条笔记」就全丢了。
+    可恢复的信息不能只存在缓存里。
+    """
+
+    __tablename__ = "reading_task"
+
+    #: 任务 id，与 Redis 的键同名。
+    task_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[int] = mapped_column(Integer, default=0,
+                                         nullable=False)
+    #: 任务来源：`search`（按书名检索）或 `upload`（用户上传）。
+    origin: Mapped[str] = mapped_column(String(16), default="search",
+                                       nullable=False)
+    title: Mapped[str] = mapped_column(String(255), default="",
+                                      nullable=False)
+    author: Mapped[str] = mapped_column(String(255), default="",
+                                       nullable=False)
+    note_language: Mapped[str] = mapped_column(String(16), default="cn",
+                                              nullable=False)
+    visibility: Mapped[str] = mapped_column(String(16), default="private",
+                                            nullable=False)
+    book_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    book_version_id: Mapped[Optional[int]] = mapped_column(Integer,
+                                                          nullable=True)
+    note_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    #: 任务状态，见 `task_state.STATE_*`。
+    state: Mapped[str] = mapped_column(String(32), default="pending",
+                                      nullable=False)
+    #: 所属阶段：`acquire` 或 `note`。
+    stage: Mapped[str] = mapped_column(String(16), default="acquire",
+                                      nullable=False)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    stage1_progress: Mapped[int] = mapped_column(Integer, default=0)
+    stage2_progress: Mapped[int] = mapped_column(Integer, default=0)
+    detail_key: Mapped[str] = mapped_column(String(128), default="",
+                                           nullable=False)
+    detail_params: Mapped[str] = mapped_column(String(512), default="",
+                                              nullable=False)
+    error: Mapped[str] = mapped_column(String(1024), default="",
+                                      nullable=False)
+    upload_filename: Mapped[str] = mapped_column(String(255), default="",
+                                                nullable=False)
+    upload_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 执行次数。恢复与重试各加一。
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    is_deleted: Mapped[int] = mapped_column(Integer, default=0,
+                                           nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+    finished_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        Index("idx_reading_task_owner_time", "owner_id", "created_time"),
+        Index("idx_reading_task_state", "state"),
+        Index("idx_reading_task_book", "book_id"),
+        Index("idx_reading_task_note", "note_id"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "task_id": self.task_id,
+            "owner_id": self.owner_id,
+            "origin": self.origin,
+            "title": self.title,
+            "author": self.author,
+            "note_language": self.note_language,
+            "visibility": self.visibility,
+            "book_id": self.book_id,
+            "book_version_id": self.book_version_id,
+            "note_id": self.note_id,
+            "state": self.state,
+            "stage": self.stage,
+            "progress": self.progress,
+            "stage1_progress": self.stage1_progress,
+            "stage2_progress": self.stage2_progress,
+            "detail_key": self.detail_key,
+            "detail_params": self.detail_params,
+            "error": self.error,
+            "upload_filename": self.upload_filename,
+            "upload_bytes": self.upload_bytes,
+            "attempt_count": self.attempt_count,
+            "is_deleted": self.is_deleted,
+            "created_time": str(self.created_time or ""),
+            "updated_time": str(self.updated_time or ""),
+            "finished_time": str(self.finished_time or ""),
+        }
+
+
+class TaskChunk(Base):
+    """任务分块表。
+
+    一行 = 一个任务的一块。块的定位信息（起止页、章节）与产物
+    （笔记文件路径、字节数、校验和）都在这里，断点续传以它为准。
+
+    **状态顺序是固定的**：先把块笔记落盘并校验，再把这一行标成
+    `done`。反过来会出现「表里说完成了、磁盘上没有文件」。
+    """
+
+    __tablename__ = "task_chunk"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    task_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: `pending` / `running` / `done` / `skipped` / `failed`。
+    state: Mapped[str] = mapped_column(String(16), default="pending",
+                                      nullable=False)
+    start_page: Mapped[int] = mapped_column(Integer, default=0)
+    end_page: Mapped[int] = mapped_column(Integer, default=0)
+    chapter: Mapped[str] = mapped_column(String(255), default="",
+                                        nullable=False)
+    #: 块笔记的磁盘路径与校验信息。
+    note_path: Mapped[str] = mapped_column(String(512), default="",
+                                          nullable=False)
+    note_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    note_sha256: Mapped[str] = mapped_column(String(64), default="",
+                                            nullable=False)
+    error: Mapped[str] = mapped_column(String(1024), default="",
+                                      nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_task_chunk_unique", "task_id", "chunk_index", unique=True),
+        Index("idx_task_chunk_state", "task_id", "state"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "task_id": self.task_id,
+            "chunk_index": self.chunk_index,
+            "state": self.state,
+            "start_page": self.start_page,
+            "end_page": self.end_page,
+            "chapter": self.chapter,
+            "note_path": self.note_path,
+            "note_bytes": self.note_bytes,
+            "note_sha256": self.note_sha256,
+            "error": self.error,
+            "created_time": str(self.created_time or ""),
+            "updated_time": str(self.updated_time or ""),
+        }

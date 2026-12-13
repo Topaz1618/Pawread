@@ -772,6 +772,35 @@ class JobRunner:
             self._enqueue(task_id, job, "书单检索")
         return created
 
+    async def register_task(self, job: Job) -> None:
+        """把一个新任务登记进 MySQL 的 `reading_task`。
+
+        **由异步调用方在任务创建后立刻调用**（`api.py` 的提交接口）。
+        worker 出队时 `_set_state` 会更新这一行；行还没写到时
+        `_set_state` 的 upsert 会补上，不会丢状态。
+
+        Args:
+            job: 任务。
+
+        Returns:
+            无。
+        """
+        await db.upsert_reading_task(
+            job.task_id,
+            owner_id=job.owner_id,
+            origin=job.origin,
+            title=job.title,
+            author=job.author,
+            note_language=job.note_language,
+            visibility=job.visibility,
+            upload_filename=job.upload_filename or "",
+            upload_bytes=job.upload_bytes or 0,
+            state=job.state,
+        )
+        # 行写成功之后才登记 —— `_set_state` 据此决定要不要写库。
+        from . import resume
+        resume.mark_persisted(job.task_id)
+
     def _enqueue(self, task_id: str, job: Job, source: str,
                  **fields: Any) -> None:
         """把任务放进队列，并记下入队时刻。
@@ -789,6 +818,9 @@ class JobRunner:
         Returns:
             无。
         """
+        # 入队本身不代表任务已经登记进 MySQL —— 登记由
+        # `register_task()` 在真正写库之后完成。测试里直接构造的任务
+        # 不入库，`_set_state` 也就不该带着它们去连 MySQL。
         self._queue.put_nowait(task_id)
         with self._lock:
             self._enqueued_at[task_id] = time.monotonic()
@@ -890,8 +922,10 @@ class JobRunner:
             return False
         allowed = (task_state.STATE_UPLOADING, task_state.STATE_PENDING)
         if job.origin == task_state.ORIGIN_UPLOAD:
-            # 上传来源的任务 —— 失败、中止都能重新挂文件。
+            # 上传来源的任务 —— 失败、暂停、打断都能重新挂文件。
             allowed = allowed + (task_state.STATE_FAILED,
+                                 task_state.STATE_PAUSED,
+                                 task_state.STATE_INTERRUPTED,
                                  task_state.STATE_CANCELLED,
                                  task_state.STATE_UNAVAILABLE)
         if job.state not in allowed:
@@ -1151,6 +1185,9 @@ class JobRunner:
                   f"{type(exc).__name__}: {exc}", flush=True)
             return 0
 
+        # 局部导入 —— `resume` 依赖 `reader`，模块级导入会成环。
+        from . import resume
+
         restored = 0
         with self._lock:
             for record in records:
@@ -1160,17 +1197,21 @@ class JobRunner:
 
                 state = record.get("state") or task_state.STATE_PENDING
                 if state in interrupted:
-                    # 进程重启打断了它 —— 标记为已中止，
+                    # 进程重启打断了它 —— 标记为 `interrupted`，
                     # 用户可以点「继续」从断点接着跑。
+                    #
+                    # **区别于 `paused`** —— 暂停是用户点的，
+                    # 打断是服务自己的问题。两者都能继续，但界面文案
+                    # 和排查线索不同，不能混成一个状态。
                     #
                     # **写回 Redis** —— `record` 是从 Redis 读出来的
                     # 副本，改它不会写回去。不写的话 Redis 里永远停在
-                    # `pending`，而内存里是 `cancelled`，两边不一致：
+                    # `pending`，而内存里是 `interrupted`，两边不一致：
                     # 页面读 Redis 会显示「排队中」，实际早就没人管了。
                     previous_state = state
-                    state = task_state.STATE_CANCELLED
+                    state = task_state.STATE_INTERRUPTED
                     record["state"] = state
-                    record["detail"] = "服务重启，任务已中止，可继续"
+                    record["detail"] = "服务重启，任务已中断，可继续"
                     await task_state.set_state(
                         task_id, state, detail=record["detail"])
                     _log("restore_interrupted", task_id,
@@ -1234,6 +1275,8 @@ class JobRunner:
 
                 self._jobs[task_id] = job
                 self._order.append(task_id)
+                # 块清单以 MySQL 为准，登记之后 resume 才会同步写库。
+                resume.mark_persisted(task_id)
                 restored += 1
 
         if restored:
@@ -1305,31 +1348,32 @@ class JobRunner:
         with self._lock:
             self._jobs[task_id] = job
             self._order.append(task_id)
+        await self.register_task(job)
         self._enqueue(task_id, job, "为已有书籍生成笔记",
                       book_id=book_id, language=note_language)
         return job
 
     async def cancel(self, task_id: str) -> bool:
-        """中止任务。
+        """暂停任务。
 
-        **中止不是失败** —— 已完成的块保留在 Redis 与磁盘上，
+        **暂停不是失败** —— 已完成的块保留在 Redis、MySQL 与磁盘上，
         之后可以恢复，从断点接着跑。
 
-        中止标记写进 Redis，正在跑的 worker 每次处理一块前查一次，
-        看到标记就停下。
+        暂停标记写进 Redis，正在跑的 worker 每次处理一块前查一次，
+        看到标记就停下。MySQL 里的任务状态记为 `paused`。
 
         Args:
             task_id: 任务 id。
 
         Returns:
-            中止成功返回 True；任务不存在或已在终态时返回 False。
+            暂停成功返回 True；任务不存在或已在终态时返回 False。
         """
         job = self.get(task_id)
         if job is None:
             _log("cancel_rejected", task_id, reason="任务不存在")
             return False
-        if job.state not in task_state.CANCELLABLE_STATES:
-            _log("cancel_rejected", task_id, reason="状态不可中止",
+        if job.state not in task_state.PAUSABLE_STATES:
+            _log("cancel_rejected", task_id, reason="状态不可暂停",
                  state=job.state)
             return False
         # ★ 中止请求到达 —— 记下中止那一刻的进度。
@@ -1344,18 +1388,18 @@ class JobRunner:
         await task_state.request_cancel(task_id)
         _log("cancel_mark_written", task_id, title=job.title,
              state=job.state, progress=job.progress)
-        job.state = task_state.STATE_CANCELLED
-        job.detail = "已中止"
-        job.detail_key = "job.detail.cancelled"
+        job.state = task_state.STATE_PAUSED
+        job.detail = "已暂停"
+        job.detail_key = "job.detail.paused"
         job.detail_params = {}
         progress = await task_state.read_progress(task_id)
         if progress is not None:
             job.progress = progress
-        # **两段进度都要留着** —— 中止不是清零。
+        # **两段进度都要留着** —— 暂停不是清零。
         # 阶段一已经拿到的书还在，阶段二已经处理的块也还在，
         # 把它们抹掉会让用户以为白跑了。
-        await task_state.set_state(task_id, task_state.STATE_CANCELLED,
-                                   detail="已中止", progress=job.progress)
+        await self._set_state(job, task_state.STATE_PAUSED, job.progress,
+                              "已暂停", detail_key="job.detail.paused")
         # **翻译键也要写进 Redis** —— 页面刷新后读的是 Redis 里的值，
         # 不写的话前端拿不到键，只能显示中文原文。
         await task_state.update_task(
@@ -1370,10 +1414,10 @@ class JobRunner:
         if job.stage2_progress is not None:
             await task_state.write_stage_progress(
                 job.task_id, task_state.STAGE_NOTE, job.stage2_progress)
-        # **阶段二的说明也要标成「已中止」** —— 卡片上第二段
+        # **阶段二的说明也要标成「已暂停」** —— 卡片上第二段
         # 还写着「正在处理第 N 块」的话，用户会以为还在跑。
-        job.stage2_detail = "已中止"
-        job.stage2_detail_key = "job.detail.cancelled"
+        job.stage2_detail = "已暂停"
+        job.stage2_detail_key = "job.detail.paused"
         job.stage2_detail_params = {}
         await task_state.write_stage_details(
             job.task_id,
@@ -1388,10 +1432,10 @@ class JobRunner:
         return True
 
     async def resume(self, task_id: str) -> bool:
-        """恢复被中止的任务。
+        """继续一个已暂停、被打断或失败的任务。
 
         **从断点接着跑** —— 已完成的块不会重跑，
-        块状态在 Redis 与磁盘上，中止时没丢。
+        块状态在 MySQL、Redis 与磁盘上，暂停时没丢。
 
         Args:
             task_id: 任务 id。
@@ -1402,7 +1446,7 @@ class JobRunner:
         job = self.get(task_id)
         if job is None:
             return False
-        if job.state != task_state.STATE_CANCELLED:
+        if job.state not in task_state.RESUMABLE_FROM:
             return False
         # 先清中止标记 —— 否则 worker 一启动就又停。
         await task_state.clear_cancel(task_id)
@@ -1414,8 +1458,8 @@ class JobRunner:
         job.detail_params = {}
         job.error = ""
         progress = await task_state.read_progress(task_id)
-        await task_state.set_state(task_id, task_state.STATE_PENDING,
-                                   detail="已恢复", progress=progress)
+        await self._set_state(job, task_state.STATE_PENDING, progress,
+                              "已恢复", detail_key="job.detail.resumed")
         await task_state.update_task(job.task_id,
                                      detail_key=job.detail_key,
                                      detail_params="{}")
@@ -1426,8 +1470,10 @@ class JobRunner:
     async def delete(self, task_id: str) -> bool:
         """删除任务。
 
-        **这是不可逆的** —— Redis 里的任务状态、块清单、磁盘上的块笔记
-        全部清掉，之后无法恢复。
+        **对外不可逆，内部只做软删** —— MySQL 里的任务行与块记录
+        置 `is_deleted = 1` 后保留，Redis 的运行时状态清掉，磁盘上的
+        块笔记与下载文件留给定期巡检在确认没有引用后再清理。
+        用户看到的是任务消失，数据仍可追溯。
 
         **删完不推那条任务消息** —— 推了的话前端 `upsert()`
         会把它重新塞回列表，卡片又出现了，还带着删之前的进度。
@@ -1450,6 +1496,10 @@ class JobRunner:
         from . import resume
         from . import upload as upload_module
 
+        # MySQL 先软删：任务行与块记录都保留，磁盘文件由巡检清理。
+        # 只有登记过的真实任务才查库；测试里直接构造的任务没有行。
+        if resume.is_persisted(task_id):
+            await db.soft_delete_reading_task(task_id)
         await task_state.delete_task(task_id)
         # ★ 上传反查索引也要清 ——
         # ★ 不清的话同名任务下次 `init` 会拿到旧的 `upload_id`，
@@ -1577,6 +1627,31 @@ class JobRunner:
         _log("state", job.task_id, state=state,
              progress=job.progress, owner=job.owner_id,
              title=job.title, detail=detail_key or detail)
+        # **先写 MySQL，再更新 Redis 缓存**：MySQL 是持久化事实，
+        # 反过来写的话，进程在两次写之间挂掉，Redis 说完成了、
+        # MySQL 里却还是旧状态，对账时会把它当成未完成重跑。
+        #
+        # 只写已登记的任务 —— 单元测试会直接构造 `JobRunner` 与
+        # `Job` 调这个方法，它们没有 `reading_task` 行，也不该依赖
+        # 数据库。真实任务都经过 `_enqueue` / `register_task` /
+        # `restore_from_redis`，一定有记录。
+        from . import resume
+        if resume.is_persisted(job.task_id):
+            await db.upsert_reading_task(
+                job.task_id,
+                owner_id=job.owner_id,
+                origin=getattr(job, "origin", task_state.ORIGIN_SEARCH),
+                title=job.title,
+                author=job.author,
+                note_language=job.note_language,
+                visibility=job.visibility,
+                book_id=job.book_id,
+                book_version_id=job.version_id,
+                note_id=job.note_id,
+                state=state,
+                progress=job.progress,
+                error=job.error or "",
+            )
         await task_state.set_state(job.task_id, state, detail=detail,
                                    progress=progress, error=job.error)
         await task_state.update_task(
@@ -1587,7 +1662,7 @@ class JobRunner:
         # 进度与说明按阶段分开存。
         #
         # ★ 终态不改写已经走完的阶段 ——
-        # ★ `failed` 与 `cancelled` 在 `STATE_STAGE` 里被归到
+        # ★ `failed` 在 `STATE_STAGE` 里被归到
         # ★ `acquire`，但任务可能是在阶段二（生成笔记）失败的。
         # ★ 无条件写 `stage1_progress = 0` 会把「资源已拿到」的
         # ★ 100% 抹掉，卡片上「获取资源」那一条退回 0%，
@@ -1595,7 +1670,9 @@ class JobRunner:
         # ★ 一本书生成完 206 块后报 `noNotes`，
         # ★ 阶段一进度从 100% 掉到 0%。
         # ★ 失败时保留已完成的阶段，只更新失败那一段的说明。
-        if state in (task_state.STATE_FAILED, task_state.STATE_CANCELLED):
+        if state in (task_state.STATE_FAILED, task_state.STATE_PAUSED,
+                     task_state.STATE_INTERRUPTED,
+                     task_state.STATE_CANCELLED):
             stage = (task_state.STAGE_NOTE
                      if (job.stage2_progress or 0) > 0
                      else task_state.STAGE_ACQUIRE)
@@ -1622,9 +1699,11 @@ class JobRunner:
                 job.stage1_progress = 100
                 await task_state.write_stage_progress(
                     job.task_id, task_state.STAGE_ACQUIRE, 100)
-            # ★ 失败与中止不清零阶段二的进度 ——
+            # ★ 失败、暂停与中断不清零阶段二的进度 ——
             # ★ 已经处理完的块没丢，进度要停在它停下的地方。
             if state not in (task_state.STATE_FAILED,
+                             task_state.STATE_PAUSED,
+                             task_state.STATE_INTERRUPTED,
                              task_state.STATE_CANCELLED):
                 job.stage2_progress = job.progress
             job.stage2_detail = detail or job.stage2_detail
@@ -1638,6 +1717,20 @@ class JobRunner:
                 stage2_detail_params=json.dumps(
                     job.stage2_detail_params, ensure_ascii=False))
 
+        # 阶段进度、阶段与说明一并落库 —— 重启后从 MySQL 恢复时
+        # 卡片上两条进度条要显示重启前的样子。
+        if resume.is_persisted(job.task_id):
+            await db.upsert_reading_task(
+                job.task_id,
+                stage=task_state.STATE_STAGE.get(
+                    state, task_state.STAGE_ACQUIRE),
+                stage1_progress=job.stage1_progress or 0,
+                stage2_progress=job.stage2_progress or 0,
+                detail_key=job.detail_key or "",
+                detail_params=json.dumps(
+                    job.detail_params, ensure_ascii=False)
+                if job.detail_params else "",
+            )
         self._send_job_message(job)
 
     def _book_lock_key(self, job: Job) -> str:
@@ -2296,10 +2389,12 @@ class JobRunner:
             # 没有这条日志就看不出它是在推进还是卡住。
             _log("chunk", job.task_id, finished=finished, total=total,
                  percent=percent, in_flight=in_flight["count"])
-            # **中止之后不要再抢说明文字** —— 用户点「中止」时
-            # `cancel()` 已经写了「已中止」，这里再覆盖回去
+            # **暂停之后不要再抢说明文字** —— 用户点「暂停」时
+            # `cancel()` 已经写了「已暂停」，这里再覆盖回去
             # 会让卡片显示「正在处理第 N 块」，看着像还在跑。
-            if job.state != task_state.STATE_CANCELLED:
+            if job.state not in (task_state.STATE_PAUSED,
+                                 task_state.STATE_INTERRUPTED,
+                                 task_state.STATE_CANCELLED):
                 job.detail = f"正在处理第 {finished}/{total} 块"
                 job.detail_key = "job.detail.chunkProgress"
                 job.detail_params = {"finished": finished, "total": total}
@@ -2311,9 +2406,11 @@ class JobRunner:
             # 进度也写进 Redis —— 页面刷新后要能看到当前进度，
             # 不能只靠 WebSocket 那一路。
             #
-            # **状态不回退** —— 中止之后状态还是 `cancelled`，
+            # **状态不回退** —— 暂停之后状态还是 `paused`，
             # 这里再写回 `noting` 会让「继续」按钮消失。
-            if job.state != task_state.STATE_CANCELLED:
+            if job.state not in (task_state.STATE_PAUSED,
+                                 task_state.STATE_INTERRUPTED,
+                                 task_state.STATE_CANCELLED):
                 # ★ 参数顺序 —— `set_state(task_id, state, detail, progress, error)`。
                 # ★ 早先写成 `set_state(task_id, STATE_NOTING, percent, job.detail)`，
                 # ★ 把百分比当成了 detail、把说明文字当成了 progress。
@@ -2342,22 +2439,24 @@ class JobRunner:
         total = len(chunks)
         progress = int(100 * finished / total) if total else 100
 
-        # 用户中止了 —— 停在这里，不算失败。
-        # 已完成的块留在 Redis 与磁盘上，之后可以恢复。
+        # 用户暂停了 —— 停在这里，不算失败。
+        # 已完成的块留在 MySQL、Redis 与磁盘上，之后可以恢复。
         #
         # **阶段二的进度要保留** —— 已处理的块没丢，
         # 把进度清零会让用户以为白跑了。
         if await task_state.is_cancelled(job.task_id):
-            job.state = task_state.STATE_CANCELLED
-            job.detail = f"已中止（已处理 {finished}/{total} 块）"
-            job.detail_key = "job.detail.cancelledWithChunks"
+            job.state = task_state.STATE_PAUSED
+            job.detail = f"已暂停（已处理 {finished}/{total} 块）"
+            job.detail_key = "job.detail.pausedWithChunks"
             job.detail_params = {"finished": finished, "total": total}
             job.stage2_progress = progress
             job.stage2_detail = job.detail
             job.stage2_detail_key = job.detail_key
             job.stage2_detail_params = job.detail_params
-            await task_state.set_state(job.task_id, task_state.STATE_CANCELLED,
-                                       detail=job.detail, progress=progress)
+            await self._set_state(job, task_state.STATE_PAUSED, progress,
+                                  job.detail,
+                                  detail_key="job.detail.pausedWithChunks",
+                                  detail_params=job.detail_params)
             await task_state.update_task(
                 job.task_id,
                 detail_key=job.detail_key,
@@ -2372,7 +2471,7 @@ class JobRunner:
             self._send_job_message(job)
             _log("cancelled_stop", job.task_id, title=job.title,
                  finished=finished, total=total, progress=progress,
-                 note="中止已生效；剩余块未处理")
+                 note="暂停已生效；剩余块未处理")
             return
 
         await self._set_state(job, task_state.STATE_NOTING, progress,

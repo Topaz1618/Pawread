@@ -91,6 +91,14 @@
       icon: 'pause_circle', group: 'error',
       pill: 'bg-surface-container-high text-on-surface-variant', dot: 'bg-outline',
     },
+    paused: {
+      icon: 'pause_circle', group: 'error',
+      pill: 'bg-surface-container-high text-on-surface-variant', dot: 'bg-outline',
+    },
+    interrupted: {
+      icon: 'cloud_off', group: 'error',
+      pill: 'bg-surface-container-high text-on-surface-variant', dot: 'bg-outline',
+    },
   };
 
   /** 笔记生成阶段的状态 —— 这些状态下第二段进度条才有意义。 */
@@ -590,7 +598,8 @@
     if (job.state === 'available') {
       return t('t5.noteWaitingConfirm');
     }
-    if (job.state === 'cancelled') {
+    if (job.state === 'cancelled' || job.state === 'paused' ||
+        job.state === 'interrupted') {
       return t('t5.noteCancelled');
     }
     if (job.state === 'noting') {
@@ -662,7 +671,7 @@
         btns.push(`<button type="button" data-action="manual-upload" data-id="${id}" data-title="${title}" class="px-3.5 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">${esc(t('t5.actionContinueUpload'))}</button>`);
       }
       btns.push(`<button type="button" data-action="cancel" data-id="${id}" data-title="${title}" class="px-3 py-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low text-[12px] font-semibold transition-all cursor-pointer">${esc(t('t5.actionCancel'))}</button>`);
-    } else if (s === 'cancelled') {
+    } else if (s === 'paused' || s === 'interrupted' || s === 'cancelled') {
       btns.push(`<button type="button" data-action="resume" data-id="${id}" data-title="${title}" class="px-3.5 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">${esc(t('t5.actionResume'))}</button>`);
     } else if (s === 'available') {
       btns.push(`<button type="button" data-action="confirm" data-id="${id}" data-title="${title}" class="px-3.5 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">${esc(t('t5.actionConfirmUse'))}</button>`);

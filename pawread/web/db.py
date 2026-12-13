@@ -40,6 +40,8 @@ from .orm import (
     BookFavorite,
     BookVersion,
     Note,
+    ReadingTask,
+    TaskChunk,
     UsageLog,
     User,
     UserBook,
@@ -1763,3 +1765,162 @@ async def transfer_book_to_public(book_id: int, owner_id: int
         改后的 `user_book` 记录；没有这条关联时返回 None。
     """
     return await soft_delete_user_book(owner_id, book_id)
+
+
+# ------------------------------------------------------ reading_task / chunk
+
+async def upsert_reading_task(task_id: str, **fields: Any) -> Dict[str, Any]:
+    """写入或更新一条任务记录。
+
+    **MySQL 是任务的持久化事实**：先写这里，再更新 Redis 缓存。
+    不存在的字段取默认值，已有字段只覆盖传入的那些。
+
+    Args:
+        task_id: 任务 id。
+        **fields: 要写入的字段，例如 `state`、`progress`、`book_id`。
+
+    Returns:
+        任务记录字典。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask).where(ReadingTask.task_id == task_id)
+            .limit(1))
+        record = row.scalars().first()
+        if record is None:
+            record = ReadingTask(task_id=task_id)
+            session.add(record)
+        for key, value in fields.items():
+            if value is not None and hasattr(record, key):
+                setattr(record, key, value)
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
+async def fetch_reading_task(task_id: str) -> Optional[Dict[str, Any]]:
+    """按 id 查任务。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        任务记录字典；查不到时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask).where(ReadingTask.task_id == task_id)
+            .limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def list_unfinished_reading_tasks() -> List[Dict[str, Any]]:
+    """列出未终结且未删除的任务。
+
+    **启动对账读它**：进程重启后，Redis 里还标着「正在跑」的任务
+    实际上没有 worker 在跑，必须改成 `interrupted` 再重建队列。
+
+    Returns:
+        任务记录列表，按创建时间升序。
+    """
+    terminal = ("noted", "unavailable", "failed")
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask)
+            .where(ReadingTask.is_deleted == 0,
+                   ReadingTask.state.notin_(terminal))
+            .order_by(ReadingTask.created_time, ReadingTask.task_id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def soft_delete_reading_task(task_id: str) -> Optional[Dict[str, Any]]:
+    """软删一个任务。
+
+    **行与块记录都保留**，只置 `is_deleted = 1`。磁盘文件由巡检
+    在确认没有任何引用之后再清理。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        改后的任务记录；任务不存在时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask).where(ReadingTask.task_id == task_id)
+            .limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        record.is_deleted = 1
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
+async def upsert_task_chunk(task_id: str, chunk_index: int,
+                            **fields: Any) -> Dict[str, Any]:
+    """写入或更新一个分块。
+
+    Args:
+        task_id: 任务 id。
+        chunk_index: 块序号。
+        **fields: 要写入的字段，例如 `state`、`note_path`、`note_sha256`。
+
+    Returns:
+        分块记录字典。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(TaskChunk).where(
+                TaskChunk.task_id == task_id,
+                TaskChunk.chunk_index == chunk_index,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            record = TaskChunk(task_id=task_id, chunk_index=chunk_index)
+            session.add(record)
+        for key, value in fields.items():
+            if value is not None and hasattr(record, key):
+                setattr(record, key, value)
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
+async def list_task_chunks(task_id: str) -> List[Dict[str, Any]]:
+    """列出一个任务的全部分块。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        分块记录列表，按块序号升序。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(TaskChunk).where(TaskChunk.task_id == task_id)
+            .order_by(TaskChunk.chunk_index))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def count_finished_task_chunks(task_id: str) -> int:
+    """数出已完成（`done` 或 `skipped`）的块数。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        已完成块数。
+    """
+    async with db_session() as session:
+        result = await session.execute(
+            select(func.count(TaskChunk.id)).where(
+                TaskChunk.task_id == task_id,
+                TaskChunk.state.in_(("done", "skipped")),
+            ))
+        total = result.scalar() or 0
+    return int(total)

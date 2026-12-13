@@ -296,3 +296,80 @@ CREATE TABLE IF NOT EXISTS `book_favorite` (
   UNIQUE KEY `idx_favorite_user_book` (`user_id`, `book_id`),
   KEY `idx_favorite_book` (`book_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- reading_task
+-- ---------------------------------------------------------------------------
+-- 一行 = 一个阅读任务。**这是任务的持久化事实**。
+--
+-- 为什么任务要落 MySQL：Redis 有 TTL，重启或过期之后
+-- 「这个任务跑到第几块、属于谁、关联哪条笔记」就全丢了。
+-- Redis 只保留队列投递、运行时锁、取消标记与高频进度缓存。
+--
+-- `state` 由 `task_state.STATE_*` 定义，`stage` 区分两个阶段：
+--   acquire —— 获取资源（检索、下载、校验）
+--   note    —— 生成笔记
+--
+-- `is_deleted` 是软删：行、块记录和磁盘文件都保留，
+-- 磁盘只在巡检确认无引用之后清理。
+CREATE TABLE IF NOT EXISTS `reading_task` (
+  `task_id` varchar(64) NOT NULL COMMENT '任务 id，与 Redis 的键同名',
+  `owner_id` int NOT NULL DEFAULT 0 COMMENT '发起者 id',
+  `origin` varchar(16) NOT NULL DEFAULT 'search' COMMENT 'search / upload',
+  `title` varchar(255) NOT NULL DEFAULT '' COMMENT '书名',
+  `author` varchar(255) NOT NULL DEFAULT '' COMMENT '作者',
+  `note_language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '笔记输出语言',
+  `visibility` varchar(16) NOT NULL DEFAULT 'private' COMMENT '提交时的可见性',
+  `book_id` int DEFAULT NULL COMMENT '关联的书籍 id',
+  `book_version_id` int DEFAULT NULL COMMENT '关联的版本 id',
+  `note_id` int DEFAULT NULL COMMENT '关联的笔记 id',
+  `state` varchar(32) NOT NULL DEFAULT 'pending' COMMENT '任务状态',
+  `stage` varchar(16) NOT NULL DEFAULT 'acquire' COMMENT 'acquire / note',
+  `progress` int NOT NULL DEFAULT 0 COMMENT '当前阶段进度',
+  `stage1_progress` int NOT NULL DEFAULT 0 COMMENT '阶段一进度',
+  `stage2_progress` int NOT NULL DEFAULT 0 COMMENT '阶段二进度',
+  `detail_key` varchar(128) NOT NULL DEFAULT '' COMMENT '说明的翻译键',
+  `detail_params` varchar(512) NOT NULL DEFAULT '' COMMENT '说明的插值参数 JSON',
+  `error` varchar(1024) NOT NULL DEFAULT '' COMMENT '错误信息',
+  `upload_filename` varchar(255) NOT NULL DEFAULT '' COMMENT '上传的文件名',
+  `upload_bytes` bigint NOT NULL DEFAULT 0 COMMENT '上传的字节数',
+  `attempt_count` int NOT NULL DEFAULT 0 COMMENT '执行次数',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '软删标记',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `finished_time` datetime DEFAULT NULL COMMENT '终结时间',
+  PRIMARY KEY (`task_id`),
+  KEY `idx_reading_task_owner_time` (`owner_id`, `created_time`),
+  KEY `idx_reading_task_state` (`state`),
+  KEY `idx_reading_task_book` (`book_id`),
+  KEY `idx_reading_task_note` (`note_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- task_chunk
+-- ---------------------------------------------------------------------------
+-- 一行 = 一个任务的一块。块的定位信息与产物都在这里，
+-- 断点续传以它为准（Redis 里那份只是缓存）。
+--
+-- **写入顺序是固定的**：先把块笔记落盘并校验，
+-- 再把这一行标成 done。反过来会出现「表里说完成了、磁盘上没有文件」。
+--
+-- `state`：pending / running / done / skipped / failed。
+CREATE TABLE IF NOT EXISTS `task_chunk` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `task_id` varchar(64) NOT NULL COMMENT '所属任务 id',
+  `chunk_index` int NOT NULL COMMENT '块序号',
+  `state` varchar(16) NOT NULL DEFAULT 'pending' COMMENT '块状态',
+  `start_page` int NOT NULL DEFAULT 0 COMMENT '起始页',
+  `end_page` int NOT NULL DEFAULT 0 COMMENT '结束页',
+  `chapter` varchar(255) NOT NULL DEFAULT '' COMMENT '章节名',
+  `note_path` varchar(512) NOT NULL DEFAULT '' COMMENT '块笔记的磁盘路径',
+  `note_bytes` bigint NOT NULL DEFAULT 0 COMMENT '块笔记字节数',
+  `note_sha256` varchar(64) NOT NULL DEFAULT '' COMMENT '块笔记校验和',
+  `error` varchar(1024) NOT NULL DEFAULT '' COMMENT '错误信息',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_task_chunk_unique` (`task_id`, `chunk_index`),
+  KEY `idx_task_chunk_state` (`task_id`, `state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

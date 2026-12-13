@@ -29,6 +29,8 @@
     unavailable:  { icon: 'block',         circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
     failed:       { icon: 'restart_alt',   circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
     cancelled:    { icon: 'pause_circle',  circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
+    paused:       { icon: 'pause_circle',  circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
+    interrupted:  { icon: 'cloud_off',     circle: 'bg-surface-container-highest border-zinc-200', text: 'text-on-surface-variant' },
   };
 
   /** 状态 → 状态胶囊。 */
@@ -45,6 +47,8 @@
     unavailable:  'bg-surface-container-high text-on-surface-variant font-medium',
     failed:       'bg-surface-container-high text-on-surface-variant font-medium',
     cancelled:    'bg-surface-container-high text-on-surface-variant font-medium',
+    paused:       'bg-surface-container-high text-on-surface-variant font-medium',
+    interrupted:  'bg-surface-container-high text-on-surface-variant font-medium',
   };
 
   /** 状态 → 圆点颜色。 */
@@ -61,6 +65,8 @@
     unavailable:  'bg-outline',
     failed:       'bg-outline',
     cancelled:    'bg-outline',
+    paused:       'bg-outline',
+    interrupted:  'bg-outline',
   };
 
   /** 阶段一：获取资源。 */
@@ -149,7 +155,7 @@
    * `available` → 「✓ 使用这本」
    * `unavailable` / `failed` → 「上传书籍」入口
    * 活跃状态 → 「中止」
-   * `cancelled` → 「继续」+「删除」
+   * `paused` / `interrupted` / `failed` → 「继续」+「删除」
    */
   function renderActions(job) {
     const buttons = [];
@@ -195,8 +201,8 @@
         </button>`);
     }
 
-    // 被中止 —— 可以继续，也可以删掉。
-    if (job.state === 'cancelled') {
+    // 暂停、被重启打断或失败 —— 可以继续，也可以删掉。
+    if (['paused', 'interrupted', 'failed', 'cancelled'].indexOf(job.state) >= 0) {
       buttons.push(`
         <button class="${BTN_PRIMARY}" data-action="resume" data-task-id="${esc(job.task_id)}">
           <span class="material-symbols-outlined text-[16px]">play_arrow</span>

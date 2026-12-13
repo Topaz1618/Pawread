@@ -28,7 +28,7 @@ from pawread.extract import TextChunk
 from pawread.reader import ChunkNote, read_chunks_resumable
 from pawread.web import resume, task_state
 from pawread.web.redis_client import close_redis, get_redis
-from pawread.web.task_state import STATE_CANCELLED, STATE_PENDING
+from pawread.web.task_state import STATE_INTERRUPTED, STATE_PAUSED, STATE_PENDING
 
 
 class CancelFlagTest(unittest.IsolatedAsyncioTestCase):
@@ -69,10 +69,11 @@ class CancelFlagTest(unittest.IsolatedAsyncioTestCase):
         await task_state.delete_task(self.task_id)
         self.assertFalse(await task_state.is_cancelled(self.task_id))
 
-    async def test_cancelled_state_is_known(self):
-        """`cancelled` 是合法状态，且属于可中止状态集合。"""
-        self.assertIn(STATE_CANCELLED, task_state.ALL_STATES)
-        self.assertIn(STATE_CANCELLED, task_state.CANCELLABLE_STATES)
+    async def test_paused_state_is_known(self):
+        """`paused` 是合法状态，且可以继续。"""
+        self.assertIn(STATE_PAUSED, task_state.ALL_STATES)
+        self.assertIn(STATE_PAUSED, task_state.RESUMABLE_FROM)
+        self.assertIn(STATE_INTERRUPTED, task_state.RESUMABLE_FROM)
 
 
 class FakeLLMClient:
@@ -364,11 +365,11 @@ class QueueCancelTest(unittest.IsolatedAsyncioTestCase):
         await close_redis()
 
     async def test_cancel_sets_state_and_flag(self):
-        """中止后状态变 `cancelled`，并写中止标记。"""
+        """暂停后状态变 `paused`，并写暂停标记。"""
         self.job.state = "noting"
         ok = await self.queue.cancel(self.task_id)
         self.assertTrue(ok)
-        self.assertEqual(self.job.state, STATE_CANCELLED)
+        self.assertEqual(self.job.state, STATE_PAUSED)
         self.assertTrue(await task_state.is_cancelled(self.task_id))
 
     async def test_cancel_rejects_terminal_state(self):

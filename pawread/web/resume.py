@@ -33,7 +33,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -141,10 +143,14 @@ def note_path(task_id: str, chunk_index: int) -> Path:
 
 
 def save_chunk_note(task_id: str, chunk_index: int, note: ChunkNote) -> str:
-    """把一块的笔记落盘。
+    """把一块的笔记落盘，并确保内容真的写进了磁盘。
 
     **这一步是断点续传的关键** —— 每生成一块立刻写文件，
     不等整本书跑完。进程被杀时已经写好的块不会丢。
+
+    **写文件不等于落盘**：`write_text` 只把内容交给操作系统
+    的页缓存，进程或机器掉电时可能什么都没留下。写完要
+    `flush` + `fsync`，调用方才能把这个块标成 `done`。
 
     Args:
         task_id: 任务 id。
@@ -169,9 +175,41 @@ def save_chunk_note(task_id: str, chunk_index: int, note: ChunkNote) -> str:
         "skip_code": getattr(note, "skip_code", ""),
         "skip_chars": getattr(note, "skip_chars", 0),
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
     return str(path)
+
+
+def chunk_note_digest(path_text: str) -> Dict[str, Any]:
+    """读回一个块笔记文件，算出字节数与 SHA256。
+
+    **标 `done` 之前必须校验**：文件可能写了半截，或者
+    根本不在。返回空字典表示这个文件不可用。
+
+    Args:
+        path_text: 文件路径。
+
+    Returns:
+        含 `note_bytes` 与 `note_sha256` 的字典；文件不可读时为空。
+    """
+    if not path_text:
+        return {}
+    path = Path(path_text)
+    if not path.exists():
+        return {}
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return {}
+    if not data:
+        return {}
+    return {
+        "note_bytes": len(data),
+        "note_sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def load_chunk_note(task_id: str, chunk_index: int) -> Optional[Dict[str, Any]]:
@@ -193,12 +231,77 @@ def load_chunk_note(task_id: str, chunk_index: int) -> Optional[Dict[str, Any]]:
         return None
 
 
+#: 已经登记进 MySQL 的任务 id。
+#:
+#: **为什么不查库判断**：`resume` 会在很多不连数据库的场合被调用
+#: （单元测试、工具脚本），每次探一次库既慢又会在不同事件循环里
+#: 复用连接池而出错。登记发生在任务真正建立或从 MySQL 恢复时，
+#: 由 `jobs.py` 与启动对账调用 `mark_persisted`。
+_PERSISTED_TASKS: set = set()
+
+
+def mark_persisted(task_id: str) -> None:
+    """登记一个在 MySQL 里有记录的任务。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        无。
+    """
+    if task_id:
+        _PERSISTED_TASKS.add(task_id)
+
+
+def is_persisted(task_id: str) -> bool:
+    """这个任务在 MySQL 里有没有持久记录。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        登记过返回 True。
+    """
+    return task_id in _PERSISTED_TASKS
+
+
+def unmark_persisted(task_id: str) -> None:
+    """撤销登记。
+
+    **给不连数据库的测试用**：它们直接构造任务验证内存行为，
+    不该被 `_set_state` 带着去连 MySQL。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        无。
+    """
+    _PERSISTED_TASKS.discard(task_id)
+
+
+async def _persisted_task(task_id: str) -> bool:
+    """这个任务是否需要同步写 `task_chunk`。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        需要返回 True。
+    """
+    return is_persisted(task_id)
+
+
 async def write_chunk_manifest(task_id: str,
                                chunks: List[TextChunk]) -> bool:
-    """把切片信息写进 Redis。
+    """把切片信息写进 Redis（MySQL 有任务记录时同时落库）。
 
     切完立刻调用 —— 这是「进程死后知道进行到哪」的前提。
     清单一旦写入，后续每块的状态都在这份清单上更新。
+
+    **MySQL 是持久化事实，Redis 是缓存**：任务在 `reading_task`
+    里有一行时，块清单同步写进 `task_chunk`；Redis 过期之后
+    仍能从 MySQL 恢复。
 
     Args:
         task_id: 任务 id。
@@ -209,6 +312,20 @@ async def write_chunk_manifest(task_id: str,
     """
     if not chunks:
         return False
+    if await _persisted_task(task_id):
+        from . import db
+        existing_rows = {int(row["chunk_index"]): row
+                         for row in await db.list_task_chunks(task_id)}
+        for chunk in chunks:
+            if int(chunk.index) in existing_rows:
+                continue
+            await db.upsert_task_chunk(
+                task_id, int(chunk.index),
+                state=CHUNK_STATE_PENDING,
+                start_page=chunk.start_page,
+                end_page=chunk.end_page,
+                chapter=chunk.chapter,
+            )
     try:
         client = get_redis()
         key = chunks_key(task_id)
@@ -272,6 +389,17 @@ async def update_chunk_state(task_id: str, chunk_index: int, state: str,
     Returns:
         更新成功返回 True；Redis 不可用或块不在清单里返回 False。
     """
+    # **先写 MySQL**：块笔记已落盘并校验过，这里记下产物。
+    # 只有 done / skipped 会带上 note_path，running / failed 没有产物。
+    if await _persisted_task(task_id):
+        from . import db
+        fields: Dict[str, Any] = {"state": state}
+        if note_path:
+            fields["note_path"] = note_path
+            fields.update(chunk_note_digest(note_path))
+        if error:
+            fields["error"] = error
+        await db.upsert_task_chunk(task_id, int(chunk_index), **fields)
     try:
         client = get_redis()
         key = chunks_key(task_id)
@@ -327,6 +455,10 @@ async def count_finished_chunks(task_id: str) -> int:
     Returns:
         已完成（done 或 skipped）的块数。
     """
+    # MySQL 有记录就以它为准 —— Redis 只是缓存，过期后块状态就没了。
+    if await _persisted_task(task_id):
+        from . import db
+        return await db.count_finished_task_chunks(task_id)
     records = await read_chunk_manifest(task_id)
     return sum(1 for r in records
                if r.get("state") in TERMINAL_CHUNK_STATES)
@@ -343,6 +475,13 @@ async def find_resume_index(task_id: str) -> Optional[int]:
     Returns:
         断点块序号；没有清单时返回 None。
     """
+    # MySQL 有记录时以它为准 —— 它不会过期。
+    if await _persisted_task(task_id):
+        from . import db
+        for row in await db.list_task_chunks(task_id):
+            if row.get("state") not in TERMINAL_CHUNK_STATES:
+                return int(row["chunk_index"])
+        return None
     records = await read_chunk_manifest(task_id)
     for record in records:
         if record.get("state") not in TERMINAL_CHUNK_STATES:

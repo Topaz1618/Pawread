@@ -29,7 +29,7 @@ python3 -m pytest tests/test_upload_recovery.py -v
 
 import unittest
 
-from pawread.web import task_state
+from pawread.web import resume, task_state
 from pawread.web.jobs import JOB_RUNNER
 from pawread.web.redis_client import close_redis, get_redis
 from pawread.web.upload import (clear_upload_state, find_upload_by_task,
@@ -208,6 +208,9 @@ class UploadRecoveryTest(unittest.IsolatedAsyncioTestCase):
         jobs = JOB_RUNNER.submit(["找不到的书"], ["某作者"], owner_id=42)
         job = jobs[0]
         self.assertEqual(job.origin, task_state.ORIGIN_SEARCH)
+        # `submit` 会给任务登记 MySQL 的 reading_task；本用例只测
+        # 上传来源判断，不涉及数据库，取消登记让 `_set_state` 跳过落库。
+        resume.unmark_persisted(job.task_id)
         await JOB_RUNNER.mark_upload_failed(job.task_id, "检索失败")
 
         attached = await JOB_RUNNER.attach_uploaded_file(
