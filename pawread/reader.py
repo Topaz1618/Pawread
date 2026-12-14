@@ -775,6 +775,9 @@ def read_chunks(client: LLMClient,
         prompt_version: 生成笔记的提示词版本。
         judge_version: 判断提示词的版本。
         judge: 是否先判断是否值得记。
+        accept_skip: 是否认模型在生成阶段输出的 SKIP 标记。
+            **视频字幕传 False**：字幕已经过判断，模型偶尔会对口语内容
+            误判 SKIP，认了就会整块没有产出。
         skip_insufficient: 是否跳过内容不足的块。
         chapter_titles: 块序号 → `(标题, 译名)`。来自配置文件的章节表。
         note_language: 笔记输出语言代码。用户选定的目标语言。
@@ -934,9 +937,11 @@ async def read_chunks_resumable(client: LLMClient,
                                 prompt_version: str = "generate_note",
                                 judge_version: str = "judge-v1",
                                 judge: bool = True,
+                                accept_skip: bool = True,
                                 skip_insufficient: bool = True,
                                 chapter_titles: Optional[Dict[int, Tuple[str, str]]] = None,
                                 on_progress: Optional[Callable[[int, int], None]] = None,
+                                on_chunk_delta: Optional[Callable[[int, str], None]] = None,
                                 note_language: str = "zh",
                                 source_language: Optional[str] = None
                                 ) -> List[ChunkNote]:
@@ -974,6 +979,7 @@ async def read_chunks_resumable(client: LLMClient,
         prompt_version: 生成笔记的提示词版本。
         judge_version: 判断提示词的版本。
         judge: 是否先判断是否值得记。
+        accept_skip: 是否认生成阶段的 SKIP 标记。
         skip_insufficient: 是否跳过内容不足的块。
         chapter_titles: 块序号 → `(标题, 译名)`。
         on_progress: 每处理完一块调用一次，参数是 `(已完成块数, 总块数)`。
@@ -1106,7 +1112,12 @@ async def read_chunks_resumable(client: LLMClient,
                                          judge_version, judge,
                                          skip_insufficient, titles,
                                          note_language, source_language,
-                                         task_id=task_id)
+                                         task_id=task_id,
+                                         accept_skip=accept_skip,
+                                         on_delta=(
+                                             (lambda delta, _index=chunk.index:
+                                              on_chunk_delta(_index, delta))
+                                             if on_chunk_delta else None))
 
             # ★ LLM 调用回来了 —— 这一块耗时多少。
             chunk_ms = int((time.monotonic() - chunk_started) * 1000)
@@ -1229,7 +1240,10 @@ async def _read_one_chunk(client: LLMClient,
                            titles: Dict[int, Tuple[str, str]],
                            note_language: str = "zh",
                            source_language: Optional[str] = None,
-                           task_id: str = "") -> ChunkNote:
+                           task_id: str = "",
+                           accept_skip: bool = True,
+                           on_delta: Optional[Callable[[str], None]] = None
+                           ) -> ChunkNote:
     """处理单个文本块。
 
     逻辑与 `read_chunks()` 的循环体一致，单独拆出来是为了让
@@ -1242,6 +1256,7 @@ async def _read_one_chunk(client: LLMClient,
         prompt_version: 生成笔记的提示词版本。
         judge_version: 判断提示词的版本。
         judge: 是否先判断是否值得记。
+        accept_skip: 是否认生成阶段的 SKIP 标记。
         skip_insufficient: 是否跳过内容不足的块。
         titles: 块序号 → `(标题, 译名)`。
         note_language: 笔记输出语言代码。
@@ -1336,9 +1351,15 @@ async def _read_one_chunk(client: LLMClient,
     # 第二步：生成笔记
     prompt = loader.render("reader", prompt_version, **fields)
     try:
-        content, usage = await _complete_async(
-            client, prompt, task_id=task_id,
-            max_tokens=4000, temperature=0.2)
+        if on_delta is not None and hasattr(client, "complete_stream_async"):
+            # 流式：增量边到边回调，最终仍返回完整文本与用量。
+            content, usage = await client.complete_stream_async(
+                prompt, on_delta, task_id=task_id,
+                max_tokens=4000, temperature=0.2)
+        else:
+            content, usage = await _complete_async(
+                client, prompt, task_id=task_id,
+                max_tokens=4000, temperature=0.2)
     except QuotaExhaustedError:
         raise
     except Exception as exc:  # noqa: BLE001 - 单块失败不应中断整本
@@ -1357,7 +1378,7 @@ async def _read_one_chunk(client: LLMClient,
     # 「判断这段是否值得记」，模型会跳过它认为装饰的内容。
     # 不认这个标记的话，这一块会被记成「已完成但正文为空」，
     # 进度条走满了却什么都没产出。
-    if _is_skip(content):
+    if accept_skip and _is_skip(content):
         return ChunkNote(
             chunk_index=chunk.index,
             start_page=chunk.start_page,

@@ -74,8 +74,15 @@ class Task5StateContractTest(unittest.TestCase):
         """
         self.script = read_script()
         backend = TASK_STATE_PY.read_text(encoding="utf-8")
+        # 状态现在定义在 `TaskState` 枚举里（`    PENDING = "pending"`），
+        # 旧的 `STATE_XXX = "xxx"` 别名可能还在。两种写法都认。
         self.backend_states = set(re.findall(
             r'^STATE_[A-Z_]+\s*=\s*"([a-z_]+)"', backend, re.M))
+        enum_body = re.search(
+            r"class TaskState\(.*?\):(.*?)\n    @property", backend, re.S)
+        if enum_body:
+            self.backend_states |= set(re.findall(
+                r'^    [A-Z_]+ = "([a-z_]+)"', enum_body.group(1), re.M))
 
     def test_backend_states_all_handled(self):
         """后端的每个状态前端都有样式。

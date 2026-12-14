@@ -42,8 +42,10 @@ import tornado.websocket
 
 from . import auth, db, pipeline, task_state
 from . import user_llm
+from ..logging_util import log as _log
 from .base import BaseHandler
-from .jobs import MAX_BATCH, JOB_RUNNER
+from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
+                   has_llm_credentials_async)
 from .quota import quota_gate
 from .security import encrypt_api_key, mask_api_key
 from ..llm import LLMClient, LLMError
@@ -1494,6 +1496,283 @@ async def profile_payload(user_id: int) -> Dict[str, Any]:
     }
 
 
+class VideoStreamHandler(BaseHandler):
+    """视频文件播放流（`/api/videos/<video_id>/stream`）。
+
+    **浏览器 `<video>` 依赖 Range 请求** —— 它先发 `Range: bytes=0-`
+    探测是否支持分段，拖动进度条时再要具体区间。不支持 Range
+    时很多浏览器直接不播放，或者只能从头播不能跳。
+
+    权限与页面一致：私有视频只有关联者能看，公共库的视频人人能看。
+
+    **只读 CAS 里的正式文件**，不碰上传临时目录。
+    """
+
+    #: 单次响应最多返回的字节数。默认整段返回。
+    def _parse_range(self, total: int) -> Optional[tuple]:
+        """解析 `Range` 头。
+
+        Args:
+            total: 文件总字节数。
+
+        Returns:
+            `(start, end)` 闭区间；没有 Range 头或不合法时返回 None。
+        """
+        header = self.request.headers.get("Range", "").strip()
+        if not header.startswith("bytes="):
+            return None
+        spec = header[len("bytes="):].split(",")[0].strip()
+        start_text, _, end_text = spec.partition("-")
+        try:
+            if start_text:
+                start = int(start_text)
+                end = int(end_text) if end_text else total - 1
+            else:
+                # `bytes=-500` 表示最后 500 字节。
+                length = int(end_text)
+                start = max(0, total - length)
+                end = total - 1
+        except ValueError:
+            return None
+        if start < 0 or start >= total or end < start:
+            return None
+        return start, min(end, total - 1)
+
+    async def get(self, video_id: str) -> None:
+        """返回视频内容，支持 Range。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            self.write_error("videoIdInvalid", 400)
+            return
+
+        video = await db.fetch_video(numeric_id)
+        if video is None:
+            self.write_error("videoNotFound", 404)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await db.video_is_accessible(numeric_id, owner_id):
+            self.write_error("videoNotFound", 404)
+            return
+
+        path_text = video.get("file_path") or ""
+        file_path = Path(path_text) if path_text else None
+        if file_path is None or not file_path.exists():
+            self.write_error("videoFileMissing", 404)
+            return
+
+        total = file_path.stat().st_size
+        content_type = self._content_type(video.get("file_format") or "",
+                                          file_path.suffix)
+        requested = self._parse_range(total)
+        if requested is None:
+            self.set_header("Accept-Ranges", "bytes")
+            self.set_header("Content-Type", content_type)
+            self.set_header("Content-Length", str(total))
+            with open(file_path, "rb") as handle:
+                while True:
+                    data = handle.read(1024 * 1024)
+                    if not data:
+                        break
+                    self.write(data)
+            self.finish()
+            return
+
+        start, end = requested
+        length = end - start + 1
+        self.set_status(206)
+        self.set_header("Accept-Ranges", "bytes")
+        self.set_header("Content-Type", content_type)
+        self.set_header("Content-Range", f"bytes {start}-{end}/{total}")
+        self.set_header("Content-Length", str(length))
+        with open(file_path, "rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                data = handle.read(min(1024 * 1024, remaining))
+                if not data:
+                    break
+                self.write(data)
+                remaining -= len(data)
+        self.finish()
+
+    @staticmethod
+    def _content_type(file_format: str, suffix: str) -> str:
+        """按容器格式推断 MIME。
+
+        Args:
+            file_format: 数据库里的格式字段。
+            suffix: 文件后缀。
+
+        Returns:
+            MIME 类型。
+        """
+        key = (file_format or suffix.lstrip(".")).lower()
+        return {
+            "mp4": "video/mp4",
+            "m4v": "video/mp4",
+            "mov": "video/quicktime",
+            "webm": "video/webm",
+            "mkv": "video/x-matroska",
+            "avi": "video/x-msvideo",
+        }.get(key, "application/octet-stream")
+
+
+class VideoTranscribeHandler(BaseHandler):
+    """开始提取视频字幕（`POST /api/videos/<video_id>/transcribe`）。
+
+    **只负责建任务，不做转录**：真正的解码与识别由 worker 里的
+    任务完成（`jobs.JobRunner._transcribe`），前端通过
+    `/ws/jobs` 收到进度和逐段字幕。
+
+    **权限与播放一致**：能播放这个视频的人才能为它转录。
+    """
+
+    async def post(self, video_id: str) -> None:
+        """创建转录任务。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            self.write_error("videoIdInvalid", 400)
+            return
+
+        video = await db.fetch_video(numeric_id)
+        if video is None:
+            self.write_error("videoNotFound", 404)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await db.video_is_accessible(numeric_id, owner_id):
+            self.write_error("videoNotFound", 404)
+            return
+
+        # **目标语言缺省为视频自身语言**：请求没带 `note_language`
+        # 时不应该默默按中文生成笔记（视频可能根本不是中文）。
+        # 前端可以在 body 或 `?lang=` 里指定。
+        requested = str(
+            (self.json_body() or {}).get("note_language") or "").strip()
+        if not requested:
+            requested = str(self.get_query_argument("lang", "") or "").strip()
+        note_language = (requested or video.get("language") or "cn")
+        _log("video_transcribe_request", video_id=numeric_id,
+             owner=owner_id, language=note_language,
+             file=video.get("file_path") or "",
+             bytes=video.get("file_bytes") or 0)
+        # **没有模型凭据就别建任务**：任务一跑就失败、进度条走到 100%
+        # 却没有笔记，用户只会看到一次莫名其妙的失败。
+        if not await has_llm_credentials_async(owner_id):
+            _log("video_transcribe_rejected", video_id=numeric_id,
+                 owner=owner_id, reason="noLlmCredentials")
+            self.write_error("videoTranscribeNoKey", 400)
+            return
+        try:
+            job = await JOB_RUNNER.submit_video_transcription(
+                video, owner_id=owner_id, note_language=note_language)
+        except MissingLLMCredentials:
+            # 并发窗口里 Key 刚好没了：同样按「缺凭据」处理。
+            _log("video_transcribe_rejected", video_id=numeric_id,
+                 owner=owner_id, reason="noLlmCredentials")
+            self.write_error("videoTranscribeNoKey", 400)
+            return
+        if job is None:
+            # 同一视频同一语言已有在跑的任务，不重复建。
+            _log("video_transcribe_rejected", video_id=numeric_id,
+                 owner=owner_id, reason="alreadyRunning")
+            self.write_json({"error_code": "videoTranscribeRunning"}, 409)
+            return
+        _log("video_transcribe_accepted", task_id=job.task_id,
+             video_id=numeric_id, owner=owner_id)
+        self.write_json({"task_id": job.task_id, "video_id": numeric_id})
+
+
+class VideoNoteHandler(BaseHandler):
+    """视频笔记 Markdown 原文（`/api/video-notes/<note_id>`）。
+
+    **只返回有权读的笔记**：别人的私密笔记连存在都不能暴露，
+    无权时统一 404。
+    """
+
+    async def get(self, note_id: str) -> None:
+        """返回笔记内容。
+
+        Args:
+            note_id: 视频笔记 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(note_id)
+        except ValueError:
+            self.write_error("noteIdInvalid", 400)
+            return
+
+        note = await db.fetch_video_note(numeric_id)
+        if note is None:
+            self.write_error("noteNotFound", 404)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await _video_note_readable(note, owner_id):
+            self.write_error("noteNotFound", 404)
+            return
+        if note.get("status") != "complete":
+            self.write_error("noteNotReady", 409)
+            return
+
+        path_text = note.get("file_path") or ""
+        file_path = Path(path_text) if path_text else None
+        if file_path is None or not file_path.exists():
+            self.write_error("noteFileMissing", 404)
+            return
+
+        markdown = file_path.read_text(encoding="utf-8")
+        # 导出按钮用：`?download=1` 强制浏览器另存为 .md 文件。
+        if self.get_query_argument("download", "") in ("1", "true"):
+            self.set_header("Content-Disposition",
+                            f'attachment; filename="pawread-note-{numeric_id}.md"')
+        self.set_header("Content-Type", "text/markdown; charset=UTF-8")
+        self.finish(markdown)
+
+
+async def _video_note_readable(note: Dict[str, Any], owner_id: int) -> bool:
+    """判断用户能不能读某条视频笔记。
+
+    规则与书籍笔记一致：自己的笔记能读；公开的笔记能读，
+    前提是所属视频也对这个人可见。
+
+    Args:
+        note: `video_note` 记录。
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        能读返回 True。
+    """
+    if int(note.get("is_deleted") or 0):
+        return False
+    if owner_id and int(note.get("user_id") or 0) == owner_id:
+        return True
+    if note.get("visibility") != "public":
+        return False
+    return await db.video_is_accessible(int(note.get("video_id") or 0),
+                                       owner_id)
+
+
 class JobsSocketHandler(tornado.websocket.WebSocketHandler):
     """任务进度推送。
 
@@ -1553,16 +1832,23 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
             pass
 
     def _send_job(self, job: Dict[str, Any]) -> None:
-        """推送单个任务的变化。
+        """推送单个任务的变化，或一条已成型的事件。
+
+        **两种负载共用一条连接**：进度消息由这里包成
+        `{"type": "job", "job": ...}`；字幕/译文这类事件由
+        `_broadcast_transcript` 等直接给出 `{"type": "transcript", ...}`，
+        已经成型，不能再套一层 `job` 包装，否则前端按 `msg.type`
+        分发时永远匹配不到 `transcript`。
 
         Args:
-            job: 任务字典。
+            job: 任务字典，或带 `type` 的事件负载。
 
         Returns:
             无。
         """
+        payload = (job if job.get("type") not in (None, "job")
+                   else {"type": "job", "job": job})
         try:
-            self.write_message(json.dumps({"type": "job", "job": job},
-                                          ensure_ascii=False))
+            self.write_message(json.dumps(payload, ensure_ascii=False))
         except tornado.websocket.WebSocketClosedError:
             JOB_RUNNER.remove_client_message_callback(self._connection_id)

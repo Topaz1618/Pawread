@@ -61,122 +61,271 @@ from typing import Any, Dict, List, Optional
 from redis.exceptions import RedisError
 
 from .redis_client import (PROGRESS_TTL, TASK_TTL, cancel_key, get_redis,
-                           stage1_progress_key, stage2_progress_key, task_key,
+                           stage1_progress_key, stage2_progress_key,
+                           stage3_progress_key, task_key,
                            task_progress_key)
 
-#: 处理阶段。
-#: - `acquire` —— 获取资源（检索、下载、校验）
-#: - `note`    —— 生成笔记
-STAGE_ACQUIRE = "acquire"
-STAGE_NOTE = "note"
+# ---------------------------------------------------------------------------
+# 状态机：用 enum 定义，不再是一组散落的字符串常量
+# ---------------------------------------------------------------------------
+#
+# **为什么用 enum**：状态、阶段、来源原本是三十来个并列的字符串常量，
+# 谁也说不清「有哪些状态」「某个状态属于哪个阶段」「能不能暂停」。
+# 现在每个集合都是一个 enum，成员自带阶段、默认进度与续跑能力，
+# 新增状态时漏配默认值会在定义处就有缺口，而不是运行时才 0%。
+#
+# **为什么继承 `str`**：状态要直接进 Redis HASH、MySQL 字符串列和
+# JSON 响应。`str` 混入的 enum 成员与普通字符串相等、同哈希，
+# 读写两侧都不需要额外转换。Python 3.9 没有 `enum.StrEnum`，
+# 所以用 `(str, enum.Enum)` 这种写法。
 
-#: 任务来源 —— 用户上传。
-#:
-#: **任务来源必须显式记在 Redis 里** —— 它决定任务走哪条路：
-#: 上传来的文件已经在手上了，检索来的才要去外面找。服务重启后
-#: 内存里的字段全没了，只靠书名去猜「这是不是上传的任务」是
-#: 猜不准的：书名既可能是用户上传的文件名，也可能是检索的关键词。
-#: 猜错的代价是上传的任务掉进检索路径，在库里命中同一本书，
-#: 让用户点「用这一本」——而他上传的文件其实还没传完。
-#:
-#: **它与资源字段 `source` 是两回事** —— `source` 说的是「这个
-#: 文件是从哪拿的」（用户上传 / 本地已有 / 站点名），`origin`
-#: 说的是「这个任务是怎么发起的」（上传 / 检索）。前者会随着
-#: 下载过程被改写，后者从头到尾不变。
-ORIGIN_UPLOAD = "upload"
+import enum
 
-#: 任务来源 —— 按书名检索。
-ORIGIN_SEARCH = "search"
 
-#: 阶段一的状态。
-STATE_PENDING = "pending"
-#: 文件正在上传。**任务先建、上传后传** —— 上传失败就是任务失败，
-#: 用户能在任务列表里看到，而不是上传面板里一条孤零零的错误。
-STATE_UPLOADING = "uploading"
-STATE_SEARCHING = "searching"
-STATE_DOWNLOADING = "downloading"
-STATE_VERIFYING = "verifying"
-STATE_VERIFIED = "verified"
+class _StringEnum(str, enum.Enum):
+    """值为字符串的 enum 基类。
 
-#: 阶段二的状态。
-STATE_NOTING = "noting"
-STATE_NOTED = "noted"
+    **必须显式把 `__str__` 指回 `str` 的实现**：Python 3.11 之前
+    `str(成员)` 返回 `'TaskState.PENDING'` 而不是 `'pending'`。
+    状态要直接写进 Redis HASH、MySQL 和 JSON，一旦被序列化成
+    `'TaskState.PENDING'`，读回来就再也解析不回状态。
+    """
 
-#: 终态。
-STATE_AVAILABLE = "available"
-STATE_UNAVAILABLE = "unavailable"
-STATE_FAILED = "failed"
+    __str__ = str.__str__
 
-#: 用户主动暂停。暂停后可以继续 —— 已完成的块不丢。
-STATE_PAUSED = "paused"
 
-#: 服务重启打断。与 `paused` 一样可以继续，但原因不同：
-#: 不是用户的操作，恢复时也不需要用户再点一次。
-STATE_INTERRUPTED = "interrupted"
+class TaskStage(_StringEnum):
+    """处理阶段。
 
-#: 旧版本把「用户中止」与「重启打断」都写成 `cancelled`。
-#: 只为读回旧数据保留，新代码不再写入。
-STATE_CANCELLED = "cancelled"
+    - `acquire`    —— 获取资源（检索、下载、校验、上传）
+    - `transcribe` —— 提取字幕（视频任务专有：内嵌字幕或 ASR）
+    - `note`       —— 生成笔记
+    """
 
-#: 全部状态。
-ALL_STATES = (
-    STATE_PENDING, STATE_UPLOADING, STATE_SEARCHING, STATE_DOWNLOADING,
-    STATE_VERIFYING,
-    STATE_VERIFIED, STATE_NOTING, STATE_NOTED, STATE_AVAILABLE,
-    STATE_UNAVAILABLE, STATE_FAILED, STATE_PAUSED, STATE_INTERRUPTED,
-)
+    ACQUIRE = "acquire"
+    TRANSCRIBE = "transcribe"
+    NOTE = "note"
+
+
+class TaskOrigin(_StringEnum):
+    """任务来源。
+
+    **任务来源必须显式记在 Redis 里** —— 它决定任务走哪条路：
+    上传来的文件已经在手上了，检索来的才要去外面找。服务重启后
+    内存里的字段全没了，只靠书名去猜「这是不是上传的任务」是
+    猜不准的：书名既可能是用户上传的文件名，也可能是检索的关键词。
+    猜错的代价是上传的任务掉进检索路径，在库里命中同一本书，
+    让用户点「用这一本」——而他上传的文件其实还没传完。
+
+    **它与资源字段 `source` 是两回事** —— `source` 说的是「这个
+    文件是从哪拿的」（用户上传 / 本地已有 / 站点名），`origin`
+    说的是「这个任务是怎么发起的」（上传 / 检索）。前者会随着
+    下载过程被改写，后者从头到尾不变。
+    """
+
+    UPLOAD = "upload"
+    SEARCH = "search"
+
+
+class TaskState(_StringEnum):
+    """任务状态。
+
+    **一个状态值同时决定四件事**（见下方的元数据表）：
+    属于哪个阶段、切换时的默认进度、能否续跑、能否暂停。
+    调用方只拿状态本身，不各自维护 if/else。
+
+    生命周期：
+
+    - 阶段一 `acquire`：`pending → uploading → searching →
+      downloading → verifying → verified`
+    - 阶段二 `transcribe`（视频专有）：`transcribing → transcribed`
+    - 阶段三 `note`：`noting → noted`
+    - 终态：`available` / `unavailable` / `failed`
+    - 可恢复：`paused`（用户暂停）、`interrupted`（重启打断）
+    - 兼容旧数据：`cancelled`（旧版本把中止与打断都写成它）
+    """
+
+    PENDING = "pending"
+    #: 文件正在上传。**任务先建、上传后传** —— 上传失败就是任务失败，
+    #: 用户能在任务列表里看到，而不是上传面板里一条孤零零的错误。
+    UPLOADING = "uploading"
+    SEARCHING = "searching"
+    DOWNLOADING = "downloading"
+    VERIFYING = "verifying"
+    VERIFIED = "verified"
+    #: 正在提取字幕或跑 ASR。
+    TRANSCRIBING = "transcribing"
+    #: 转录完成，可以进入笔记阶段。
+    TRANSCRIBED = "transcribed"
+    NOTING = "noting"
+    NOTED = "noted"
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    FAILED = "failed"
+    #: 用户主动暂停。暂停后可以继续 —— 已完成的块不丢。
+    PAUSED = "paused"
+    #: 服务重启打断。与 `paused` 一样可以继续，但原因不同：
+    #: 不是用户的操作，恢复时也不需要用户再点一次。
+    INTERRUPTED = "interrupted"
+    #: 旧版本把「用户中止」与「重启打断」都写成 `cancelled`。
+    #: 只为读回旧数据保留，新代码不再写入。
+    CANCELLED = "cancelled"
+
+    @property
+    def stage(self) -> TaskStage:
+        """所属阶段。
+
+        Returns:
+            TaskStage 成员。
+        """
+        return _STATE_STAGE[self]
+
+    @property
+    def default_progress(self) -> int:
+        """切换到这个状态时的默认进度。
+
+        Returns:
+            0 到 100。
+        """
+        return _STATE_DEFAULT_PROGRESS[self]
+
+    @property
+    def is_resumable(self) -> bool:
+        """是否尚未终结（还能续跑）。
+
+        Returns:
+            可以续跑返回 True。
+        """
+        return self in _RESUMABLE_STATES
+
+    @property
+    def is_pausable(self) -> bool:
+        """是否可以暂停。
+
+        Returns:
+            可以暂停返回 True。
+        """
+        return self in _PAUSABLE_STATES
+
+    @property
+    def is_resumable_from(self) -> bool:
+        """能否从这个状态点「继续」。
+
+        Returns:
+            可以继续返回 True。
+        """
+        return self in _RESUMABLE_FROM
+
+
+#: 状态 → 阶段。未知阶段（终态、暂停）按 `acquire` 归属，
+#: 具体失败发生在哪一阶段由 `jobs._set_state` 结合已完成阶段修正。
+_STATE_STAGE = {
+    TaskState.PENDING: TaskStage.ACQUIRE,
+    TaskState.UPLOADING: TaskStage.ACQUIRE,
+    TaskState.SEARCHING: TaskStage.ACQUIRE,
+    TaskState.DOWNLOADING: TaskStage.ACQUIRE,
+    TaskState.VERIFYING: TaskStage.ACQUIRE,
+    TaskState.VERIFIED: TaskStage.ACQUIRE,
+    TaskState.AVAILABLE: TaskStage.ACQUIRE,
+    TaskState.PAUSED: TaskStage.ACQUIRE,
+    TaskState.INTERRUPTED: TaskStage.ACQUIRE,
+    TaskState.TRANSCRIBING: TaskStage.TRANSCRIBE,
+    TaskState.TRANSCRIBED: TaskStage.TRANSCRIBE,
+    TaskState.NOTING: TaskStage.NOTE,
+    TaskState.NOTED: TaskStage.NOTE,
+    TaskState.UNAVAILABLE: TaskStage.ACQUIRE,
+    TaskState.FAILED: TaskStage.ACQUIRE,
+}
+
+#: 状态 → 默认进度。切换状态时用它重置进度。
+_STATE_DEFAULT_PROGRESS = {
+    TaskState.PENDING: 0,
+    TaskState.UPLOADING: 0,
+    TaskState.SEARCHING: 10,
+    TaskState.DOWNLOADING: 20,
+    TaskState.VERIFYING: 60,
+    TaskState.VERIFIED: 100,
+    TaskState.TRANSCRIBING: 0,
+    TaskState.TRANSCRIBED: 100,
+    TaskState.NOTING: 0,
+    TaskState.NOTED: 100,
+    TaskState.AVAILABLE: 100,
+    TaskState.UNAVAILABLE: 0,
+    TaskState.FAILED: 0,
+    TaskState.PAUSED: 0,
+    TaskState.INTERRUPTED: 0,
+    TaskState.CANCELLED: 0,
+}
 
 #: 尚未终结的状态。命中这些状态的任务还可以续跑。
-RESUMABLE_STATES = (
-    STATE_PENDING, STATE_UPLOADING, STATE_SEARCHING, STATE_DOWNLOADING,
-    STATE_VERIFYING,
-    STATE_VERIFIED, STATE_NOTING,
-)
+_RESUMABLE_STATES = frozenset({
+    TaskState.PENDING, TaskState.UPLOADING, TaskState.SEARCHING,
+    TaskState.DOWNLOADING, TaskState.VERIFYING,
+    TaskState.VERIFIED, TaskState.TRANSCRIBING, TaskState.NOTING,
+})
 
 #: 可以暂停的状态。
-PAUSABLE_STATES = (
-    STATE_PENDING, STATE_SEARCHING, STATE_DOWNLOADING, STATE_VERIFYING,
-    STATE_VERIFIED, STATE_NOTING,
-)
+_PAUSABLE_STATES = frozenset({
+    TaskState.PENDING, TaskState.SEARCHING, TaskState.DOWNLOADING,
+    TaskState.VERIFYING, TaskState.VERIFIED,
+    TaskState.TRANSCRIBING, TaskState.NOTING,
+})
 
 #: 可以继续的状态 —— 用户暂停的、重启打断的、失败的。
-RESUMABLE_FROM = (
-    STATE_PAUSED, STATE_INTERRUPTED, STATE_FAILED, STATE_CANCELLED,
-)
+_RESUMABLE_FROM = frozenset({
+    TaskState.PAUSED, TaskState.INTERRUPTED,
+    TaskState.FAILED, TaskState.CANCELLED,
+})
 
-#: 各状态的默认进度。状态切换时用它重置进度。
-STATE_DEFAULT_PROGRESS = {
-    STATE_PENDING: 0,
-    STATE_UPLOADING: 0,
-    STATE_SEARCHING: 10,
-    STATE_DOWNLOADING: 20,
-    STATE_VERIFYING: 60,
-    STATE_VERIFIED: 100,
-    STATE_NOTING: 0,
-    STATE_NOTED: 100,
-    STATE_AVAILABLE: 100,
-    STATE_UNAVAILABLE: 0,
-    STATE_FAILED: 0,
-    STATE_PAUSED: 0,
-    STATE_INTERRUPTED: 0,
-}
+# ---------------------------------------------------------------------------
+# 兼容别名：旧的模块级常量名保留，值就是 enum 成员
+# ---------------------------------------------------------------------------
+#
+# 调用点已有上百处 `task_state.STATE_NOTING` 这种写法，全部改名
+# 只会制造一次无信息量的 diff。别名的语义与 enum 成员完全相同，
+# 新代码可以直接用 `TaskState.NOTING`。
+
+STAGE_ACQUIRE = TaskStage.ACQUIRE
+STAGE_TRANSCRIBE = TaskStage.TRANSCRIBE
+STAGE_NOTE = TaskStage.NOTE
+
+ORIGIN_UPLOAD = TaskOrigin.UPLOAD
+ORIGIN_SEARCH = TaskOrigin.SEARCH
+
+STATE_PENDING = TaskState.PENDING
+STATE_UPLOADING = TaskState.UPLOADING
+STATE_SEARCHING = TaskState.SEARCHING
+STATE_DOWNLOADING = TaskState.DOWNLOADING
+STATE_VERIFYING = TaskState.VERIFYING
+STATE_VERIFIED = TaskState.VERIFIED
+STATE_TRANSCRIBING = TaskState.TRANSCRIBING
+STATE_TRANSCRIBED = TaskState.TRANSCRIBED
+STATE_NOTING = TaskState.NOTING
+STATE_NOTED = TaskState.NOTED
+STATE_AVAILABLE = TaskState.AVAILABLE
+STATE_UNAVAILABLE = TaskState.UNAVAILABLE
+STATE_FAILED = TaskState.FAILED
+STATE_PAUSED = TaskState.PAUSED
+STATE_INTERRUPTED = TaskState.INTERRUPTED
+STATE_CANCELLED = TaskState.CANCELLED
+
+#: 全部状态。
+ALL_STATES = tuple(TaskState)
+
+#: 尚未终结的状态。
+RESUMABLE_STATES = tuple(s for s in TaskState if s.is_resumable)
+
+#: 可以暂停的状态。
+PAUSABLE_STATES = tuple(s for s in TaskState if s.is_pausable)
+
+#: 可以继续的状态。
+RESUMABLE_FROM = tuple(s for s in TaskState if s.is_resumable_from)
+
+#: 各状态的默认进度。
+STATE_DEFAULT_PROGRESS = _STATE_DEFAULT_PROGRESS
 
 #: 各状态所属的阶段。
-STATE_STAGE = {
-    STATE_PENDING: STAGE_ACQUIRE,
-    STATE_UPLOADING: STAGE_ACQUIRE,
-    STATE_SEARCHING: STAGE_ACQUIRE,
-    STATE_DOWNLOADING: STAGE_ACQUIRE,
-    STATE_VERIFYING: STAGE_ACQUIRE,
-    STATE_VERIFIED: STAGE_ACQUIRE,
-    STATE_AVAILABLE: STAGE_ACQUIRE,
-    STATE_PAUSED: STAGE_ACQUIRE,
-    STATE_INTERRUPTED: STAGE_ACQUIRE,
-    STATE_NOTING: STAGE_NOTE,
-    STATE_NOTED: STAGE_NOTE,
-    STATE_UNAVAILABLE: STAGE_ACQUIRE,
-    STATE_FAILED: STAGE_ACQUIRE,
-}
+STATE_STAGE = _STATE_STAGE
 
 
 def new_task_id() -> str:
@@ -278,17 +427,27 @@ async def set_state(task_id: str, state: str, detail: str = "",
     Returns:
         更新成功返回 True；Redis 不可用返回 False。
     """
-    if state not in ALL_STATES:
-        return False
-    stage = STATE_STAGE[state]
+    # 调用方可能传字符串（Redis、JSON）也可能传 enum 成员 ——
+    # 统一转成 `TaskState` 再查表，未知状态直接拒绝写入。
+    # **不能直接 `TaskState(str(state))`**：Python 3.9 里
+    # `str(TaskState.PENDING)` 是 `'TaskState.PENDING'` 而不是
+    # `'pending'`，先判断是不是已经是成员。
+    if isinstance(state, TaskState):
+        member = state
+    else:
+        try:
+            member = TaskState(state)
+        except ValueError:
+            return False
+    stage = member.stage
     if progress is None:
-        value = STATE_DEFAULT_PROGRESS[state]
+        value = member.default_progress
     else:
         # Redis 里读回来的值都是字符串 —— 先转成整数再夹范围。
         try:
             value = max(0, min(100, int(progress)))
         except (TypeError, ValueError):
-            value = STATE_DEFAULT_PROGRESS[state]
+            value = member.default_progress
     fields: Dict[str, Any] = {
         "state": state,
         "stage": stage,
@@ -347,28 +506,56 @@ async def read_progress(task_id: str) -> Optional[int]:
         return None
 
 
+#: 阶段 → (Redis 进度键函数, 任务 HASH 里的字段名)。
+#:
+#: **为什么用一张表**：前端每个阶段一条进度条，阶段名与
+#: 键、字段必须一一对应。之前用 if/else 写死两段，
+#: 加第三个阶段（视频的 `transcribe`）时两处都要改，容易漏。
+_STAGE_PROGRESS_FIELDS = {
+    STAGE_ACQUIRE: (stage1_progress_key, "stage1_progress"),
+    STAGE_TRANSCRIBE: (stage3_progress_key, "stage3_progress"),
+    STAGE_NOTE: (stage2_progress_key, "stage2_progress"),
+}
+
+
+def stage_progress_key(task_id: str, stage: str) -> Optional[str]:
+    """取某个阶段的 Redis 进度键。
+
+    Args:
+        task_id: 任务 id。
+        stage: 阶段名，见 `_STAGE_PROGRESS_FIELDS`。
+
+    Returns:
+        Redis 键名；未知阶段返回 None。
+    """
+    entry = _STAGE_PROGRESS_FIELDS.get(stage)
+    return entry[0](task_id) if entry else None
+
+
 async def write_stage_progress(task_id: str, stage: str, progress: int) -> bool:
     """写某一个阶段的进度。
 
-    **两个阶段各有一条进度条** —— 前端要分别显示
-    「获取资源」和「生成笔记」走到哪了。共用一个进度字段的话，
-    阶段二一开始，阶段一就跟着跳到同一个数字。
+    **各阶段各有一条进度条** —— 前端要分别显示
+    「上传视频」「提取字幕」「字幕生成笔记」走到哪了。
+    共用一个进度字段的话，后一阶段一开始，前一阶段就跟着跳到
+    同一个数字。
 
     进度同时写进任务 HASH —— 进程重启后要能从 HASH 恢复，
     单独的键没有这个用途。
 
     Args:
         task_id: 任务 id。
-        stage: 阶段名 —— `acquire` 或 `note`。
+        stage: 阶段名 —— `acquire` / `transcribe` / `note`。
         progress: 进度百分比，0 到 100。
 
     Returns:
-        写入成功返回 True；Redis 不可用返回 False。
+        写入成功返回 True；Redis 不可用或阶段未知返回 False。
     """
-    key = (stage1_progress_key(task_id) if stage == STAGE_ACQUIRE
-           else stage2_progress_key(task_id))
-    field = ("stage1_progress" if stage == STAGE_ACQUIRE
-             else "stage2_progress")
+    entry = _STAGE_PROGRESS_FIELDS.get(stage)
+    if entry is None:
+        return False
+    key_func, field = entry
+    key = key_func(task_id)
     try:
         client = get_redis()
         try:
@@ -389,13 +576,14 @@ async def read_stage_progress(task_id: str, stage: str) -> Optional[int]:
 
     Args:
         task_id: 任务 id。
-        stage: 阶段名 —— `acquire` 或 `note`。
+        stage: 阶段名 —— `acquire` / `transcribe` / `note`。
 
     Returns:
-        进度百分比；没有记录时返回 None。
+        进度百分比；没有记录或阶段未知时返回 None。
     """
-    key = (stage1_progress_key(task_id) if stage == STAGE_ACQUIRE
-           else stage2_progress_key(task_id))
+    key = stage_progress_key(task_id, stage)
+    if key is None:
+        return None
     try:
         raw = await get_redis().get(key)
         return int(raw) if raw is not None else None
@@ -405,15 +593,18 @@ async def read_stage_progress(task_id: str, stage: str) -> Optional[int]:
 
 async def write_stage_details(task_id: str, stage1_detail: str = "",
                               stage2_detail: str = "",
+                              stage3_detail: str = "",
                               stage1_detail_key: str = "",
                               stage2_detail_key: str = "",
+                              stage3_detail_key: str = "",
                               stage1_detail_params: str = "",
-                              stage2_detail_params: str = "") -> bool:
-    """写两个阶段各自的说明文字。
+                              stage2_detail_params: str = "",
+                              stage3_detail_params: str = "") -> bool:
+    """写各阶段自己的说明文字。
 
     **说明文字也要分开** —— 阶段一说的是「下载并校验通过」，
-    阶段二说的是「正在处理第 7/30 块」。共用一个字段的话，
-    卡片上两段文字会一模一样。
+    阶段二说的是「正在处理第 7/30 块」，阶段三（视频字幕）说的是
+    「已识别 12 段」。共用一个字段的话，卡片上几段文字会一模一样。
 
     翻译键与参数一起存 —— 前端按当前界面语言渲染，
     不必在后端写死中文。
@@ -422,27 +613,30 @@ async def write_stage_details(task_id: str, stage1_detail: str = "",
         task_id: 任务 id。
         stage1_detail: 阶段一说明；空字符串表示不改。
         stage2_detail: 阶段二说明；空字符串表示不改。
+        stage3_detail: 字幕阶段说明；空字符串表示不改。
         stage1_detail_key: 阶段一说明的翻译键；空字符串表示不改。
         stage2_detail_key: 阶段二说明的翻译键；空字符串表示不改。
+        stage3_detail_key: 字幕阶段说明的翻译键；空字符串表示不改。
         stage1_detail_params: 阶段一说明的插值参数（JSON 串）。
         stage2_detail_params: 阶段二说明的插值参数（JSON 串）。
+        stage3_detail_params: 字幕阶段说明的插值参数（JSON 串）。
 
     Returns:
         写入成功返回 True；Redis 不可用返回 False。
     """
     fields: Dict[str, Any] = {}
-    if stage1_detail:
-        fields["stage1_detail"] = stage1_detail
-    if stage2_detail:
-        fields["stage2_detail"] = stage2_detail
-    if stage1_detail_key:
-        fields["stage1_detail_key"] = stage1_detail_key
-    if stage2_detail_key:
-        fields["stage2_detail_key"] = stage2_detail_key
-    if stage1_detail_params:
-        fields["stage1_detail_params"] = stage1_detail_params
-    if stage2_detail_params:
-        fields["stage2_detail_params"] = stage2_detail_params
+    for name, value in (
+            ("stage1_detail", stage1_detail),
+            ("stage2_detail", stage2_detail),
+            ("stage3_detail", stage3_detail),
+            ("stage1_detail_key", stage1_detail_key),
+            ("stage2_detail_key", stage2_detail_key),
+            ("stage3_detail_key", stage3_detail_key),
+            ("stage1_detail_params", stage1_detail_params),
+            ("stage2_detail_params", stage2_detail_params),
+            ("stage3_detail_params", stage3_detail_params)):
+        if value:
+            fields[name] = value
     if not fields:
         return True
     return await update_task(task_id, **fields)

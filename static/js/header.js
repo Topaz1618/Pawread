@@ -94,7 +94,24 @@
     if (dropdown && !dropdown.contains(event.target)) setOpen(false);
   });
 
-  renderOptions();
-  syncTrigger();
+  // **必须等 i18n 初始化完再渲染** —— i18n.js 在 DOMContentLoaded
+  // 时才从 localStorage 读出语言，header.js 若在解析阶段就执行，
+  // 读到的还是默认的英语，按钮会一直显示 English（页面其余部分
+  // 却已经被翻译成用户选的语言）。脚本顺序保证 i18n 的监听先注册、
+  // 先执行。
+  function start() {
+    renderOptions();
+    syncTrigger();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+  // 不刷新页面的语言切换也要同步按钮与选中态。
+  window.addEventListener('pawread:langchange', () => {
+    renderOptions();
+    syncTrigger();
+  });
   window.PawreadHeaderBound = true;
 })();

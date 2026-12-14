@@ -198,6 +198,21 @@ def stage2_progress_key(task_id: str) -> str:
     return f"{KEY_PREFIX}:task:{task_id}:stage2_progress"
 
 
+def stage3_progress_key(task_id: str) -> str:
+    """阶段三（字幕生成笔记）进度键。
+
+    **视频任务多一个「提取字幕」阶段**，进度必须单独存。
+    书籍任务不使用这个键。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}:stage3_progress"
+
+
 def cancel_key(task_id: str) -> str:
     """任务中止标记键。
 
@@ -245,6 +260,26 @@ def pending_queue_key() -> str:
         Redis 键名。
     """
     return f"{KEY_PREFIX}:queue:pending"
+
+
+def transcript_buffer_key(task_id: str) -> str:
+    """字幕实时缓存的键。
+
+    **为什么在 Redis 里缓存**：前端播放同步要按段号快速取字幕，
+    每次都读磁盘 JSONL 太慢；磁盘才是权威副本，Redis 只是缓存，
+    过期后可以按 MySQL 里记的文件路径重建。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:task:{task_id}:segments"
+
+
+#: 字幕缓冲的存活时间（秒）。1 天。
+TRANSCRIPT_BUFFER_TTL = 24 * 3600
 
 
 # -------------------------------------------------------------- 任务状态
@@ -407,6 +442,112 @@ async def list_pending_task_ids() -> List[str]:
         return await get_redis().lrange(pending_queue_key(), 0, -1)
     except RedisError:
         return []
+
+
+# ------------------------------------------------------------ 字幕缓冲
+
+async def buffer_transcript_segment(task_id: str,
+                                   segment_json: str) -> bool:
+    """把一条字幕塞进缓冲列表。
+
+    Args:
+        task_id: 任务 id。
+        segment_json: 已序列化的字幕段（`json.dumps` 的结果）。
+
+    Returns:
+        写入成功返回 True；Redis 不可用时返回 False。
+    """
+    try:
+        key = transcript_buffer_key(task_id)
+        await get_redis().rpush(key, segment_json)
+        await get_redis().expire(key, TRANSCRIPT_BUFFER_TTL)
+        return True
+    except RedisError:
+        return False
+
+
+async def drain_transcript_buffer(task_id: str) -> List[str]:
+    """取出并清空缓冲区。
+
+    **用管道一次完成 `LRANGE` + `DEL`**：先读后删之间若有新条目
+    写入，那两个条目会留在下一轮，不会被丢掉。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        字幕段的 JSON 字符串列表；Redis 不可用时返回空列表。
+    """
+    key = transcript_buffer_key(task_id)
+    try:
+        client = get_redis()
+        async with client.pipeline(transaction=True) as pipe:
+            pipe.lrange(key, 0, -1)
+            pipe.delete(key)
+            items, _deleted = await pipe.execute()
+        return list(items or [])
+    except RedisError:
+        return []
+
+
+async def read_transcript_segments(task_id: str) -> List[str]:
+    """读出当前缓存的全部字幕段。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        字幕段的 JSON 字符串列表；Redis 不可用时返回空列表。
+    """
+    try:
+        return list(
+            await get_redis().lrange(transcript_buffer_key(task_id), 0, -1))
+    except RedisError:
+        return []
+
+
+async def rebuild_transcript_cache(task_id: str,
+                                   segment_json_items: List[str]) -> int:
+    """用磁盘上的完整字幕重建 Redis 缓存。
+
+    **先删后写，再设 TTL**：重复重建只会得到同一份内容；
+    整批一次 `RPUSH` 而不是逐条往返。
+
+    Args:
+        task_id: 任务 id。
+        segment_json_items: 已序列化的字幕段。
+
+    Returns:
+        写入的条目数。
+    """
+    if not segment_json_items:
+        return 0
+    key = transcript_buffer_key(task_id)
+    try:
+        client = get_redis()
+        async with client.pipeline(transaction=True) as pipe:
+            pipe.delete(key)
+            pipe.rpush(key, *segment_json_items)
+            pipe.expire(key, TRANSCRIPT_BUFFER_TTL)
+            results = await pipe.execute()
+        return int(results[1] or 0)
+    except RedisError:
+        return 0
+
+
+async def transcript_buffer_length(task_id: str) -> int:
+    """缓冲区里当前有多少条。
+
+    Args:
+        task_id: 任务 id。
+
+    Returns:
+        条目数；Redis 不可用时返回 0。
+    """
+    try:
+        return int(await get_redis().llen(transcript_buffer_key(task_id)))
+    except RedisError:
+        return 0
 
 
 # ------------------------------------------------------------ 上传登记

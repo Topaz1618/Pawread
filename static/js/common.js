@@ -225,8 +225,9 @@ function toastConfirm(msg, confirmText, cancelText, titleText) {
  *
  * @param {function} onSnapshot 全量快照回调
  * @param {function} onJob 单个任务回调
+ * @param {function} [onTranscript] 字幕增量回调（视频页用）
  */
-function subscribeJobs(onSnapshot, onJob) {
+function subscribeJobs(onSnapshot, onJob, onTranscript, onNoteDelta) {
   let ws = null;
   let retry = 1000;
 
@@ -254,6 +255,13 @@ function subscribeJobs(onSnapshot, onJob) {
           progress: job.progress, stage2: job.stage2_progress,
         });
         onJob(job);
+      } else if (msg.type === 'transcript') {
+        // 视频字幕的增量推送：与任务进度复用同一条连接，
+        // 只是消息内容不同。没有订阅者的页面忽略它。
+        if (typeof onTranscript === 'function') onTranscript(msg);
+      } else if (msg.type === 'note_delta') {
+        // 笔记的流式增量：按块序号归位，由页面自己决定怎么渲染。
+        if (typeof onNoteDelta === 'function') onNoteDelta(msg);
       }
     };
 

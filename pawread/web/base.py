@@ -29,13 +29,31 @@ class BaseHandler(tornado.web.RequestHandler):
         self.set_header("Content-Type", "application/json; charset=UTF-8")
         self.finish(json.dumps(data, ensure_ascii=False))
 
-    def write_error(self, code: str, status: int = 400,
+    def write_error(self, code: Any, status: int = 400,
                     **params: Any) -> None:
         """写带错误码的 JSON 响应。
 
         后端只回错误码与参数，前端按当前界面语言翻译 —— 后端写死的
         中文文案曾在英文界面直接显示给用户看。
+
+        **同时兼容 Tornado 自己的错误路径**：路由上没有实现的方法
+        （例如对只支持 GET 的接口发 HEAD）会让 Tornado 调
+        `write_error(405, exc_info=...)`。第一个参数是整数，
+        `exc_info` 里还带着异常类 —— 异常类是 `type` 对象，
+        直接塞进 JSON 会抛 `TypeError: Object of type type is not
+        JSON serializable`，把原始错误盖住。所以这里：
+        整数状态码转成 `httpStatus` 错误码，`exc_info` 一律丢弃。
+
+        Args:
+            code: 我方的错误码字符串；或 Tornado 传入的 HTTP 状态码。
+            status: HTTP 状态码，`code` 是整数时被它覆盖。
+            **params: 错误参数；只保留 JSON 可序列化的。
         """
+        params.pop("exc_info", None)
+        if isinstance(code, int):
+            status = code
+            code = "httpStatus"
+            params.setdefault("status", status)
         payload: Dict[str, Any] = {"error_code": code}
         if params:
             payload["error_params"] = params

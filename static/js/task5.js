@@ -67,6 +67,14 @@
       icon: 'verified', group: 'active',
       pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
     },
+    transcribing: {
+      icon: 'subtitles', group: 'active',
+      pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
+    },
+    transcribed: {
+      icon: 'subtitles', group: 'active',
+      pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
+    },
     noting: {
       icon: 'auto_stories', group: 'active',
       pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
