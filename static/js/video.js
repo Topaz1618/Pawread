@@ -1109,10 +1109,11 @@
   //: 一帧内多次内容变化只处理一次。
 
   /**
-   * 计算笔记容器的可用高度并应用。
+   * 计算笔记容器的高度并应用。
    *
-   * 卡片有最大高度（模板 max-h-[calc(100vh-140px)]），笔记区 flex 占满剩余空间
-   * 并在内部滚动，内容再长也不撑高卡片。
+   * 笔记区在进度卡上面，高度随内容实际高度渐进增长，把进度卡逐步推向底部；
+   * 内容高度达到卡片可用高度后封顶并在笔记区内部滚动（卡片有最大高度，
+   * 不被内容撑高）。任务完成、进度卡隐藏时笔记区占满整张卡片。
    */
   //: 笔记区是否跟随底部（GPT 式输出）：用户在底部时新内容自动贴底，
   //: 用户主动上翻看旧内容时不拽走；滚回底部后恢复跟随。
@@ -1122,8 +1123,7 @@
     growFrame = null;
     const notes = document.getElementById('panelNotes');
     if (!notes) return;
-    // 笔记区在进度卡上面：没内容时高度 0 并隐藏，进度卡看着在最上方；
-    // 有内容后占卡片剩余高度、内部滚动（卡片有最大高度，不被内容撑高）。
+    // 没内容时高度 0 并隐藏，进度卡看着在最上方。
     if (notes.textContent.trim() === '') {
       notes.style.display = 'none';
       notes.style.flex = '0 0 0px';
@@ -1131,8 +1131,28 @@
       return;
     }
     notes.style.display = '';
+    const stageVisible = stageCard
+      && !stageCard.classList.contains('hidden');
+    if (!stageVisible) {
+      // 进度卡已隐藏：笔记区占满整张卡片，内部滚动、贴底跟随输出。
+      notes.style.flex = '1 1 0%';
+      notes.style.maxHeight = '';
+      if (notesStickToBottom) {
+        notes.scrollTop = notes.scrollHeight;
+      }
+      return;
+    }
+    // 1) 先按 flex 占满剩余空间，量出「真正可用」的高度：
+    //    卡片高度减去页签、进度卡、间距、内边距，比手算稳。
     notes.style.flex = '1 1 0%';
-    notes.style.maxHeight = '';
+    notes.style.maxHeight = 'none';
+    const available = notes.clientHeight;
+    // 2) 再放开高度，量内容的自然高度（不受当前裁剪影响）。
+    notes.style.flex = '0 0 auto';
+    const contentHeight = notes.scrollHeight;
+    // 3) 高度 = min(内容高度, 可用高度)：内容少时按实际高度长，
+    //    进度卡随笔记区增高被逐步推到底部；内容多时封顶内部滚动。
+    notes.style.maxHeight = `${Math.min(contentHeight, available)}px`;
     if (notesStickToBottom) {
       notes.scrollTop = notes.scrollHeight;
     }
