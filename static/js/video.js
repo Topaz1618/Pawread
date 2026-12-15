@@ -1114,18 +1114,27 @@
    * 卡片有最大高度（模板 max-h-[calc(100vh-140px)]），笔记区 flex 占满剩余空间
    * 并在内部滚动，内容再长也不撑高卡片。
    */
+  //: 笔记区是否跟随底部（GPT 式输出）：用户在底部时新内容自动贴底，
+  //: 用户主动上翻看旧内容时不拽走；滚回底部后恢复跟随。
+  let notesStickToBottom = true;
+
   function growNotesPanel() {
     growFrame = null;
     const notes = document.getElementById('panelNotes');
     if (!notes) return;
-    // 卡片和笔记区都有最大高度（见模板 max-h），笔记区占满卡片剩余高度内部滚动，
-    // 不再按内容高度撑高（旧逻辑笔记多长卡片多长）。
-    notes.style.maxHeight = '';
+    // 笔记区在进度卡上面：没内容时高度 0 并隐藏，进度卡看着在最上方；
+    // 有内容后占卡片剩余高度、内部滚动（卡片有最大高度，不被内容撑高）。
+    if (notes.textContent.trim() === '') {
+      notes.style.display = 'none';
+      notes.style.flex = '0 0 0px';
+      notes.style.maxHeight = '0px';
+      return;
+    }
+    notes.style.display = '';
     notes.style.flex = '1 1 0%';
-    const stageVisible = stageCard && !stageCard.classList.contains('hidden');
-    if (!stageVisible && notes.textContent.trim() !== '') {
-      // 进度卡隐藏时保持贴底跟随流式输出（用户上翻时不拽走）。
-      if (isScrolledToBottom(notes)) notes.scrollTop = notes.scrollHeight;
+    notes.style.maxHeight = '';
+    if (notesStickToBottom) {
+      notes.scrollTop = notes.scrollHeight;
     }
   }
 
@@ -1151,6 +1160,11 @@
   // 观察自己被观察的元素会形成重排循环。
   if (typeof ResizeObserver !== 'undefined') {
     const notesElement = document.getElementById('panelNotes');
+    if (notesElement) {
+      notesElement.addEventListener('scroll', () => {
+        notesStickToBottom = isScrolledToBottom(notesElement);
+      }, { passive: true });
+    }
     const cardElement = notesElement && notesElement.closest('section');
     if (cardElement) {
       new ResizeObserver(scheduleGrowNotesPanel).observe(cardElement);
@@ -1458,10 +1472,11 @@
       const body = renderMarkdownStreaming(chunks[index]);
       return `<div class="md" data-stream-chunk="${index}">${body}</div>`;
     }).join('');
-    const wasAtBottom = isScrolledToBottom(notes);
+    const wasAtBottom = notesStickToBottom || isScrolledToBottom(notes);
     notes.innerHTML = html;
     notes.dataset.placeholder = '0';
-    // 容器高度跟着流式内容长；内容超过可用高度后自动贴底。
+    notesStickToBottom = wasAtBottom;
+    // 新内容在进度卡上面往上长；跟随底部时自动定位到最新输出（见 growNotesPanel）。
     scheduleGrowNotesPanel();
     if (wasAtBottom) notes.scrollTop = notes.scrollHeight;
   }
