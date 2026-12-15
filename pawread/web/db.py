@@ -1859,6 +1859,39 @@ async def list_unfinished_reading_tasks() -> List[Dict[str, Any]]:
     return [r.to_dict() for r in records]
 
 
+async def find_running_video_task(video_id: int, note_language: str,
+                                  owner_id: int) -> Optional[Dict[str, Any]]:
+    """找一个同视频同语言、仍在跑的任务。
+
+    **去重不能只看内存**：`JobRunner._jobs` 在进程重启后就空了，
+    重启后同一个按钮能再建一串一模一样的任务。MySQL 的
+    `reading_task` 是持久化事实，按它查才可靠。
+
+    Args:
+        video_id: 视频 id。
+        note_language: 笔记语言。
+        owner_id: 发起者 id。
+
+    Returns:
+        未终结的任务记录；没有时返回 None。
+    """
+    # 只有取消/删除释放名额。已完成、暂停、失败、中断都仍然占用，
+    # 否则同一语言会重新建出一个并行任务。
+    terminal = ("cancelled",)
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask)
+            .where(ReadingTask.video_id == video_id,
+                   ReadingTask.owner_id == owner_id,
+                   ReadingTask.note_language == note_language,
+                   ReadingTask.is_deleted == 0,
+                   ReadingTask.state.notin_(terminal))
+            .order_by(ReadingTask.created_time.desc())
+            .limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record is not None else None
+
+
 async def soft_delete_reading_task(task_id: str) -> Optional[Dict[str, Any]]:
     """软删一个任务。
 
@@ -2403,6 +2436,37 @@ async def fetch_video_note(note_id: int) -> Optional[Dict[str, Any]]:
     return record.to_dict() if record else None
 
 
+async def find_completed_video_note(video_id: int, language: str,
+                                    user_id: int
+                                    ) -> Optional[Dict[str, Any]]:
+    """找一个用户已有的、已完成的某语言视频笔记。
+
+    **换语言重做笔记前先查它**：同一用户同一视频同一语言只有一行
+    （唯一键 `(video_id, user_id, language)`），已完成的笔记重跑会
+    复用这一行，不需要再占名额，也不必让用户先删再建。
+
+    Args:
+        video_id: 视频 id。
+        language: 笔记语言。
+        user_id: 笔记所有者 id。
+
+    Returns:
+        笔记记录；没有时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoNote)
+            .where(VideoNote.video_id == video_id,
+                   VideoNote.language == language,
+                   VideoNote.user_id == user_id,
+                   VideoNote.is_deleted == 0,
+                   VideoNote.status == "complete")
+            .order_by(VideoNote.id.desc())
+            .limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record is not None else None
+
+
 async def update_video_note(note_id: int, **fields: Any
                             ) -> Optional[Dict[str, Any]]:
     """更新一条视频笔记。
@@ -2427,6 +2491,48 @@ async def update_video_note(note_id: int, **fields: Any
         await session.refresh(record)
         return record.to_dict()
 
+
+async def reset_video_derived_state(video_id: int) -> Dict[str, int]:
+    """清掉一个视频派生的字幕、笔记和任务（测试辅助）。
+
+    **只删派生物，不删视频本身**：`video` 与 `user_video` 保持不动。
+    重置后这个视频的所有 `reading_task` 都被软删，取消、失败、
+    中断、完成的任务也不再占同视频同语言的创建名额。
+
+    Args:
+        video_id: 视频 id。
+
+    Returns:
+        每张表影响的行数。
+    """
+    from sqlalchemy import delete, update
+
+    counts: Dict[str, int] = {}
+    async with db_session() as session:
+        result = await session.execute(
+            update(ReadingTask)
+            .where(ReadingTask.video_id == video_id,
+                   ReadingTask.is_deleted == 0)
+            .values(is_deleted=1, state="cancelled"))
+        counts["tasks"] = result.rowcount or 0
+        transcript_ids = (await session.execute(
+            select(VideoTranscript.id)
+            .where(VideoTranscript.video_id == video_id))).scalars().all()
+        if transcript_ids:
+            result = await session.execute(
+                delete(VideoSegment)
+                .where(VideoSegment.transcript_id.in_(transcript_ids)))
+            counts["segments"] = result.rowcount or 0
+        else:
+            counts["segments"] = 0
+        result = await session.execute(
+            delete(VideoTranscript)
+            .where(VideoTranscript.video_id == video_id))
+        counts["transcripts"] = result.rowcount or 0
+        result = await session.execute(
+            delete(VideoNote).where(VideoNote.video_id == video_id))
+        counts["notes"] = result.rowcount or 0
+    return counts
 
 async def list_video_notes(video_id: int, include_deleted: bool = False
                            ) -> List[Dict[str, Any]]:

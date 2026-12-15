@@ -578,7 +578,7 @@ def run_pipeline(requests: List[BookRequest],
                     NOTES_DIR.mkdir(parents=True, exist_ok=True)
                     note_path = NOTES_DIR / f"{_slug(req.title)}.md"
                     note_path.write_text(
-                        book_notes.render_markdown(outcome.file),
+                        book_notes.render_markdown(outcome.file, lang=note_language),
                         encoding="utf-8")
                     outcome.note_path = str(note_path)
                     logger.event("read", "ok", n=req.n, title=req.title,

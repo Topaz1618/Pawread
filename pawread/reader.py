@@ -112,32 +112,67 @@ def is_chinese_heavy(text: str) -> bool:
 def is_target_language(text: str, language_code: str) -> bool:
     """判断一段文本是否用了指定的目标语言。
 
-    **按目标语言自己的文字区间算** —— 拉丁字母系语言共用一套
-    文字区间，无法区分，只能判断「有没有拉丁字母」。
+    **按脚本（文字系统）判定主体，不是只数目标字母** —— 只数
+    「有没有拉丁字母」会放行中文正文：中文笔记夹带 maintainer、
+    equalizer 等英文术语就能凑满下限。故先按脚本族计数：目标
+    脚本须达到最小数，且不被另一脚本按 `detect_language` 的
+    优先规则压过（有汉字即判中文、假名出现即判日文）。拉丁语种
+    之间共用拉丁脚本，无法细分，只排除被汉字等主体脚本压过。
 
     Args:
         text: 待检查文本。
-        language_code: 目标语言代码。
+        language_code: 目标语言代码（`cn` 等别名按中文算）。
 
     Returns:
-        目标文字的数量达标时返回 True。
+        目标语言达标时返回 True。
     """
     body = text or ""
-    if language_code == "zh":
-        return len(CHINESE.findall(body)) >= MIN_TARGET_CHARS
-
-    ranges = language.SCRIPT_RANGES.get(language_code)
-    if not ranges:
-        # 不认识的语言代码 —— 不做判断，交给调用方按「通过」处理。
+    code = str(language_code or "").lower()
+    if code in ("cn", "zh-cn", "zh-hans", "zh_hans"):
+        code = "zh"
+    if code not in language.SCRIPT_RANGES:
         return True
-
-    count = 0
+    counts = {"han": 0, "kana": 0, "hangul": 0, "cyrillic": 0,
+              "arabic": 0, "devanagari": 0, "thai": 0, "latin": 0}
     for char in body:
         if not char.isalpha():
             continue
-        if any(language.in_range(char, item) for item in ranges):
-            count += 1
-    return count >= MIN_TARGET_CHARS
+        if language.in_range(char, language.HAN):
+            counts["han"] += 1
+        elif language.in_range(char, language.KANA):
+            counts["kana"] += 1
+        elif language.in_range(char, language.HANGUL):
+            counts["hangul"] += 1
+        elif language.in_range(char, language.CYRILLIC):
+            counts["cyrillic"] += 1
+        elif language.in_range(char, language.ARABIC):
+            counts["arabic"] += 1
+        elif language.in_range(char, language.DEVANAGARI):
+            counts["devanagari"] += 1
+        elif language.in_range(char, language.THAI):
+            counts["thai"] += 1
+        elif language.in_range(char, language.LATIN):
+            counts["latin"] += 1
+    if code == "zh":
+        return counts["han"] >= MIN_TARGET_CHARS and counts["kana"] == 0
+    if code == "ja":
+        return counts["kana"] >= MIN_TARGET_CHARS
+    if code == "ko":
+        return counts["hangul"] >= MIN_TARGET_CHARS
+    if code == "ru":
+        return counts["cyrillic"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    if code == "ar":
+        return counts["arabic"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    if code == "hi":
+        return counts["devanagari"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    if code == "th":
+        return counts["thai"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    # 拉丁字母语种（en/es/de/fr/...）：须有足够拉丁字母，
+    # 且没有被汉字主体压过（中文正文夹英文术语时汉字远超下限）。
+    return (counts["latin"] >= MIN_TARGET_CHARS
+            and counts["han"] < MIN_TARGET_CHARS
+            and counts["kana"] == 0
+            and counts["hangul"] < MIN_TARGET_CHARS)
 
 
 @dataclass
@@ -249,13 +284,15 @@ class BookNotes:
             Markdown 文本。
         """
         written = [c for c in self.chunks if not c.skipped and c.note]
+        labels = language.note_frame_labels(lang)
 
         # 按章名分组。同一章被切成多块时（长章节会二次切分），
         # 目录里应该只占一行，正文也应该合成一节 ——
         # 否则会出现三行同名「ONE. The Basics」，锚点也重复。
         groups: List[Tuple[str, List[ChunkNote]]] = []
         for chunk in written:
-            name = (chunk.chapter or "").strip() or f"片段 {chunk.chunk_index + 1}"
+            name = (chunk.chapter or "").strip() or language.segment_label(
+                lang, chunk.chunk_index + 1)
             if groups and groups[-1][0] == name:
                 groups[-1][1].append(chunk)
             else:
@@ -263,18 +300,19 @@ class BookNotes:
 
         lines = [f"# {self.title}", ""]
         if source:
-            lines.append(f"> 来源：`{source}`")
+            lines.append(f"> {labels['source']}: `{source}`")
         stats = self.stats or {}
         lines.append(
-            f"> 有效章节 {len(groups)}/{len(self.chunks)}　"
-            f"跳过 {stats.get('skipped', 0)} 块　"
-            f"token 合计 {stats.get('total_tokens', 0)}")
+            "> " + labels["stats"].format(
+                effective=len(groups), total=len(self.chunks),
+                skipped=stats.get('skipped', 0),
+                tokens=stats.get('total_tokens', 0)))
         lines.append("")
 
         if groups:
-            lines.append("## 目录")
+            lines.append(f"## {labels['contents']}")
             lines.append("")
-            lines.append("| # | 章节 | 要点预览 |")
+            lines.append(f"| # | {labels['chapter']} | {labels['highlights_preview']} |")
             lines.append("|---|---|---|")
             for i, (name, group) in enumerate(groups, 1):
                 anchor = _anchor(name)
@@ -283,7 +321,7 @@ class BookNotes:
             lines.append("")
 
         if self.merged:
-            lines.append("## 全书整合")
+            lines.append(f"## {labels['merged_notes']}")
             lines.append("")
             lines.append(demote_headings(self.merged))
             lines.append("")

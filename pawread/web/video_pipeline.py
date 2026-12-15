@@ -27,6 +27,88 @@ from . import db, transcript_store
 from .orm import PUBLIC_OWNER_ID
 
 
+def _normalize_language(value: Any) -> str:
+    """把旧语言别名统一到项目语言代码 —— `cn` 归一化成 `zh`。"""
+    code = str(value or "").strip().lower()
+    return "zh" if code in {"cn", "zh-cn", "zh-hans"} else code
+
+
+async def _merge_running_tasks(video_id: int, owner_id: int,
+                               entries: List[Dict[str, Any]]
+                               ) -> List[Dict[str, Any]]:
+    """把当前用户还在跑的任务并进下拉框条目。
+
+    与 pawnotes 的 `list_note_versions` 一致：**同视频同用户同语言
+    只保留一条**。进行中的任务优先，已经完成的笔记作为后备。
+    别人的任务不显示；视频级字幕仍然共享，不受这里过滤影响。
+
+    Args:
+        video_id: 视频 id。
+        owner_id: 当前用户 id；`0` 表示未登录。
+        entries: 已有笔记条目。
+
+    Returns:
+        按语言去重后的条目列表，进行中的任务排在最前。
+    """
+    from . import task_state
+
+    # 只有删除/取消释放名额；完成、暂停、失败、中断仍算这一语言的
+    # 已存在任务，显示层也要把它们当作一条可切换记录。
+    terminal = {"cancelled"}
+    running: List[Dict[str, Any]] = []
+    try:
+        tasks = await task_state.list_all_tasks()
+    except Exception:  # noqa: BLE001 - Redis 不可用时只显示已有笔记
+        tasks = []
+    for task in tasks:
+        try:
+            if int(task.get("video_id") or 0) != video_id:
+                continue
+        except (TypeError, ValueError):
+            continue
+        if task.get("is_deleted") or (task.get("state") or "") in terminal:
+            continue
+        task_owner = int(task.get("owner_id") or 0)
+        # 只列当前用户自己的任务，和笔记列表的可见性保持一致。
+        if not owner_id or task_owner != owner_id:
+            continue
+        note_id = task.get("note_id") or task.get("video_note_id") or ""
+        running.append({
+            "id": int(note_id) if str(note_id).isdigit() else 0,
+            "language": _normalize_language(task.get("note_language")),
+            "status": "running",
+            "visibility": "private",
+            "owner_id": task_owner,
+            "is_mine": True,
+            "contributor_id": 0,
+            "created_time": str(task.get("created_time") or ""),
+            "completed_time": "",
+            "task_id": task.get("id") or "",
+            "detail_key": task.get("detail_key") or "",
+            "state": task.get("state") or "",
+            "progress": int(task.get("overall_progress") or task.get("progress") or 0),
+        })
+
+    running.sort(key=lambda item: item.get("created_time") or "", reverse=True)
+    running_by_language: Dict[str, Dict[str, Any]] = {}
+    for entry in running:
+        running_by_language.setdefault(entry["language"], entry)
+    note_by_language: Dict[str, Dict[str, Any]] = {}
+    for entry in entries:
+        language = _normalize_language(entry.get("language"))
+        entry["language"] = language
+        # 已经放进 entries 的都是可读笔记：自己的任何状态，
+        # 或别人已完成的公开笔记。同一语言下自己的记录优先。
+        owner = int(entry.get("owner_id") or 0)
+        if owner != owner_id and entry.get("visibility") != "public":
+            continue
+        note_by_language.setdefault(language, entry)
+
+    result = list(running_by_language.values())
+    result.extend(entry for language, entry in note_by_language.items()
+                  if language not in running_by_language)
+    return result
+
 async def video_is_accessible(video: Dict[str, Any], owner_id: int) -> bool:
     """判断当前用户能不能看这个视频。
 
@@ -75,34 +157,56 @@ async def resolve_accessible_video(reference: str, owner_id: int
 
     transcripts = await db.list_video_transcripts(int(video["id"]))
     notes = await db.list_video_notes(int(video["id"]))
-    completed = sorted(
-        (n for n in notes if n.get("status") == "complete"),
-        key=lambda n: n.get("id", 0),
-    )
-    chosen = completed[-1] if completed else None
+    # 下拉框要列全部笔记（含其他语言、别人公开的），每项带
+    # 展示需要的字段：语言、状态、所有者、可见性、时间。
+    note_entries = []
+    #: 笔记 id -> 文件路径。note_entries 只带展示字段，路径单独留一份。
+    note_paths: Dict[Any, str] = {}
+    for note in sorted(notes, key=lambda n: n.get("id", 0), reverse=True):
+        owner = note.get("user_id") or 0
+        # 别人只有「已完成且公开」的笔记能作为版本显示；
+        # 别人的进行中/失败笔记和任务都不能伪装成可选笔记版本。
+        is_mine_note = bool(owner_id) and owner == owner_id
+        is_public_note = (note.get("visibility") == "public"
+                          and note.get("status") == "complete")
+        is_public_library = owner == PUBLIC_OWNER_ID \
+            and note.get("status") == "complete"
+        if not (is_mine_note or is_public_note or is_public_library):
+            continue
+        note_paths[note.get("id")] = note.get("file_path") or ""
+        note_entries.append({
+            "id": note.get("id"),
+            "language": _normalize_language(note.get("language")),
+            "status": note.get("status") or "",
+            "visibility": note.get("visibility") or "private",
+            "owner_id": owner,
+            "is_mine": is_mine_note,
+            "contributor_id": note.get("contributor_id") or 0,
+            "created_time": note.get("created_time") or "",
+            "completed_time": note.get("completed_time") or "",
+        })
+
+    # **进行中的任务也要列出来**：它可能还没有 video_note 行
+    # （或只有一条 partial），但用户点了「提取字幕」后最想看的就是
+    # 它的进度。与 list_note_versions 的做法一致：按语言去重，
+    # 进行中的排在最前面。
+    note_entries = await _merge_running_tasks(
+        int(video["id"]), owner_id, note_entries)
+
+    # 默认打开哪一份：优先当前用户自己已完成的，其次任何可读的已完成，
+    # 都没有时取列表第一项（进行中的也能看到流式进度）。
+    # **按语言不区分用户会打开别人的笔记**：自己生成的那份才是
+    # 用户最可能想看的。
+    mine_complete = [entry for entry in note_entries
+                     if entry["is_mine"] and entry["status"] == "complete"]
+    any_complete = [entry for entry in note_entries
+                    if entry["status"] == "complete"]
+    chosen = (mine_complete or any_complete or note_entries or [None])[0]
 
     # 字幕片段：优先取已完成的那条转录，否则取最新一条。
     # **没有指定哪一版时取段数最多的那条**：旧任务可能留下只有几段的
     # 半截转录，按 id 取最新会让页面显示一版残缺字幕。
-    transcripts_complete = sorted(
-        (t for t in transcripts if t.get("status") == "complete"),
-        key=lambda t: t.get("id", 0),
-    )
-    transcript_for_segments = (transcripts_complete[-1] if transcripts_complete
-                               else (transcripts[-1] if transcripts else None))
-    segments: List[Dict[str, Any]] = []
-    if transcript_for_segments is not None:
-        segments = await transcript_store.segments_for_transcript(
-            transcript_for_segments)
-        candidates = transcripts_complete or transcripts
-        for other in candidates:
-            if int(other["id"]) == int(transcript_for_segments["id"]):
-                continue
-            other_segments = await transcript_store.segments_for_transcript(
-                other)
-            if len(other_segments) > len(segments):
-                transcript_for_segments, segments = other, other_segments
-        segments = _with_translations(segments, transcript_for_segments)
+    segments = await transcript_segments(int(video["id"]))
 
     return {
         "reference": str(video["id"]),
@@ -120,11 +224,13 @@ async def resolve_accessible_video(reference: str, owner_id: int
         "user_visibility": (my_link or {}).get("visibility") or "private",
         "transcripts": transcripts,
         "segments": segments,
-        "notes": notes,
-        "has_note": chosen is not None,
+        "notes": note_entries,
+        # **has_note 只表示有已完成的笔记**：进行中的任务还要看进度卡，
+        # 前端据此决定是否一开始就隐藏它。
+        "has_note": bool(chosen and chosen.get("status") == "complete"),
         "note_id": (chosen or {}).get("id"),
         "note_language": (chosen or {}).get("language") or "",
-        "note_path": (chosen or {}).get("file_path") or "",
+        "note_path": note_paths.get((chosen or {}).get("id"), ""),
     }
 
 
@@ -199,3 +305,33 @@ def _with_translations(segments: List[Dict[str, Any]],
             int(item.get("segment_index") or 0), "")
         merged.append(item)
     return merged
+
+
+async def transcript_segments(video_id: int) -> List[Dict[str, Any]]:
+    """取出一个视频当前最完整的字幕段（含译文）。
+
+    **字幕是视频级的内容，与任务和用户无关**：所有语言任务共用同一条
+    转录。优先取已完成的转录，仍有多条时取段数最多的那条 ——
+    旧任务可能留下只有几段的半截转录，按 id 取最新反而会显示残缺字幕。
+
+    Args:
+        video_id: 视频 id。
+
+    Returns:
+        字幕段列表，按段序号升序；没有转录时为空。
+    """
+    transcripts = await db.list_video_transcripts(video_id)
+    if not transcripts:
+        return []
+    complete = sorted(
+        (t for t in transcripts if t.get("status") == "complete"),
+        key=lambda t: t.get("id", 0))
+    chosen = complete[-1] if complete else transcripts[-1]
+    segments = await transcript_store.segments_for_transcript(chosen)
+    for other in complete or transcripts:
+        if int(other["id"]) == int(chosen["id"]):
+            continue
+        other_segments = await transcript_store.segments_for_transcript(other)
+        if len(other_segments) > len(segments):
+            chosen, segments = other, other_segments
+    return _with_translations(segments, chosen)

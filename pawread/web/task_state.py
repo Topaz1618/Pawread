@@ -892,11 +892,11 @@ async def find_task_by_book_id(book_id: int,
     return found
 
 
-async def delete_task(task_id: str) -> None:
+async def delete_task(task_id: str, keep_cancel: bool = False) -> None:
     """删掉任务的全部 Redis 键。
 
-    **每个阶段的进度键都要删** —— 阶段一与阶段二各有自己的键，
-    只删任务 HASH 与总进度键的话，卡片上那两条进度条还在，
+    **每个阶段的进度键都要删** —— 阶段一、阶段二、阶段三各有自己的键，
+    只删任务 HASH 与总进度键的话，卡片上那几条进度条还在，
     用户会看到「任务删了，进度条却还挂在上面」。
 
     **上传登记的反查键也要删** —— 它把 `task_id` 指向 `upload_id`，
@@ -904,19 +904,25 @@ async def delete_task(task_id: str) -> None:
 
     Args:
         task_id: 任务 id。
+        keep_cancel: 保留中止标记。重置任务时用：正在跑的 worker
+            每次处理一块前读这个标记，删掉它 worker 会继续跑，
+            并把刚删掉的进度键重新写回来。
 
     Returns:
         无。
     """
     try:
         client = get_redis()
-        await client.delete(
+        keys = [
             task_key(task_id),
             task_progress_key(task_id),
             stage1_progress_key(task_id),
             stage2_progress_key(task_id),
-            cancel_key(task_id),
-        )
+            stage3_progress_key(task_id),
+        ]
+        if not keep_cancel:
+            keys.append(cancel_key(task_id))
+        await client.delete(*keys)
     except RedisError:
         pass
 

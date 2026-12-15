@@ -134,6 +134,9 @@ def make_app() -> tornado.web.Application:
         (r"/api/download/note/([^/]+)", api.NoteDownloadHandler),
         (r"/api/videos/([^/]+)/stream", api.VideoStreamHandler),
         (r"/api/videos/([^/]+)/transcribe", api.VideoTranscribeHandler),
+        (r"/api/videos/([^/]+)/transcript", api.VideoTranscriptHandler),
+        # 临时测试接口：清空视频的字幕与笔记，见 resetVideoStateBtn。
+        (r"/api/videos/([^/]+)/reset-state", api.VideoStateResetHandler),
         (r"/api/video-notes/([^/]+)", api.VideoNoteHandler),
         (r"/api/profile", api.ProfileApiHandler),
         (r"/api/profile/test-key", api.TestKeyApiHandler),

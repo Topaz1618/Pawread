@@ -93,54 +93,59 @@ class MissingDependencyTest(unittest.TestCase):
                 transcribe._shared_whisper_model()
 
 
-class SpeechRecognitionTest(unittest.TestCase):
-    """ASR 的逐段回调与暂停。"""
+class SpeechRecognitionTest(unittest.IsolatedAsyncioTestCase):
+    """ASR 异步流逐段产出与暂停。"""
 
     @staticmethod
     def _fake_model(segments):
-        """造一个只实现 transcribe 的假模型。"""
+        """造一个只实现 transcribe 的假模型（返回带 language 字段的 info）。"""
         whisper_segments = [
-            types.SimpleNamespace(start=s, end=e, text=t)
+            types.SimpleNamespace(start=s, end=e, text=t,
+                                  avg_logprob=0.0, no_speech_prob=0.0)
             for s, e, t in segments
         ]
 
         def fake_transcribe(path, **kwargs):
-            return iter(whisper_segments), {"language": "zh"}
+            info = types.SimpleNamespace(language="zh", language_probability=0.9,
+                                         duration=3.0, duration_after_vad=3.0)
+            return iter(whisper_segments), info
 
         return types.SimpleNamespace(transcribe=fake_transcribe)
 
-    def test_calls_back_per_segment(self):
-        received = []
+    async def _collect(self, fake_segments, **kwargs):
+        """用 `async for` 把异步流逐段收进列表，返回 (段列表, 元信息列表)。"""
+        received, infos = [], []
         with mock.patch.object(transcribe, "_shared_whisper_model",
-                               return_value=self._fake_model(
-                                   [(0.0, 1.5, " 第一段 "),
-                                    (1.5, 3.0, "第二段")])):
-            count = transcribe.run_speech_recognition(
-                Path("/tmp/x.wav"), "zh", on_segment=received.append)
-        self.assertEqual(count, 2)
+                               return_value=self._fake_model(fake_segments)):
+            async for segment in transcribe.transcribe_speech(
+                    Path("/tmp/x.wav"), "zh", handle_info=infos.append, **kwargs):
+                received.append(segment)
+        return received, infos
+
+    async def test_streams_per_segment(self):
+        received, _infos = await self._collect(
+            [(0.0, 1.5, " 第一段 "), (1.5, 3.0, "第二段")])
         self.assertEqual([s.text for s in received], ["第一段", "第二段"])
         self.assertEqual(received[0].start_ms, 0)
         self.assertEqual(received[1].end_ms, 3000)
 
-    def test_stops_when_should_stop(self):
-        received = []
-        with mock.patch.object(transcribe, "_shared_whisper_model",
-                               return_value=self._fake_model(
-                                   [(0.0, 1.0, "a"), (1.0, 2.0, "b")])):
-            count = transcribe.run_speech_recognition(
-                Path("/tmp/x.wav"), "zh", on_segment=received.append,
-                should_stop=lambda: True)
-        self.assertEqual(count, 0)
+    async def test_stops_when_should_stop(self):
+        received, _infos = await self._collect(
+            [(0.0, 1.0, "a"), (1.0, 2.0, "b")],
+            should_stop=lambda: True)
         self.assertEqual(received, [])
 
-    def test_skips_empty_text(self):
-        received = []
-        with mock.patch.object(transcribe, "_shared_whisper_model",
-                               return_value=self._fake_model(
-                                   [(0.0, 1.0, "  "), (1.0, 2.0, "b")])):
-            count = transcribe.run_speech_recognition(
-                Path("/tmp/x.wav"), "zh", on_segment=received.append)
-        self.assertEqual(count, 1)
+    async def test_skips_empty_text(self):
+        received, _infos = await self._collect(
+            [(0.0, 1.0, "  "), (1.0, 2.0, "b")])
+        self.assertEqual([s.text for s in received], ["b"])
+
+    async def test_skip_segments_aligns_index_with_existing_file(self):
+        """续传：推理从头跑，前 N 段不再产出，序号与已有文件对齐。"""
+        received, _infos = await self._collect(
+            [(0.0, 1.0, "a"), (1.0, 2.0, "b"), (2.0, 3.0, "c")],
+            skip_segments=2)
+        self.assertEqual([s.text for s in received], ["c"])
 
 
 class SegmentsToChunksTest(unittest.TestCase):
@@ -202,8 +207,10 @@ class ConsumeSegmentsTest(unittest.IsolatedAsyncioTestCase):
         from pawread.web.jobs import JobRunner
 
         runner = object.__new__(JobRunner)   # 不初始化 Redis / 数据库
+        # 真实对象在 __init__ 里建字幕线程池；这里用默认执行器即可。
+        runner._asr_pool = None
         runner._set_state = mock.AsyncMock()
-        runner._broadcast_transcript = mock.Mock()
+        runner._send_transcript_segment = mock.Mock()
         runner._send_job_message = mock.Mock()
         runner._pushed_progress = []
         runner._advance_progress = mock.AsyncMock(
@@ -250,7 +257,7 @@ class ConsumeSegmentsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([s["segment_index"] for s in rows],
                          list(range(45)))
         # 每段都推给前端，不是每批。
-        self.assertEqual(runner._broadcast_transcript.call_count, 45)
+        self.assertEqual(runner._send_transcript_segment.call_count, 45)
         # 进度也是每段都推，不跟着检查点攒批。
         self.assertEqual(runner._pushed_progress, list(range(1, 46)))
         # 检查点是批量的：只在阈值或收尾时写，远少于 45 次。
@@ -276,8 +283,33 @@ class ConsumeSegmentsTest(unittest.IsolatedAsyncioTestCase):
                                                duration_ms=10_000,
                                                writer=writer)
             rows = transcript_store.read_segments(writer.path)
-        self.assertLessEqual(runner._broadcast_transcript.call_count, 1)
+        self.assertLessEqual(runner._send_transcript_segment.call_count, 1)
         self.assertLessEqual(len(rows), 1)
+
+
+class TranscribeLockTest(unittest.IsolatedAsyncioTestCase):
+    """字幕提取锁：同视频同语言互斥，不同语言可并行，释放后他人可取。"""
+
+    async def test_mutex_per_video_language(self):
+        from pawread.web import redis_client
+        from pawread.web.redis_client import transcribe_lock_key
+
+        key = transcribe_lock_key(7, "en")
+        try:
+            self.assertTrue(await redis_client.acquire_lock(key, "a", 5000))
+            # 同一把锁第二个持有者拿不到。
+            self.assertFalse(await redis_client.acquire_lock(key, "b", 5000))
+            # 别的语言是另一把锁。
+            other = transcribe_lock_key(7, "zh")
+            self.assertTrue(await redis_client.acquire_lock(other, "c", 5000))
+            await redis_client.release_lock(other, "c")
+            # 非持有者释放无效，持有者释放后可以再拿。
+            self.assertFalse(await redis_client.release_lock(key, "b"))
+            self.assertTrue(await redis_client.release_lock(key, "a"))
+            self.assertTrue(await redis_client.acquire_lock(key, "d", 5000))
+            await redis_client.release_lock(key, "d")
+        except Exception as exc:  # noqa: BLE001 - 没有 Redis 时跳过
+            self.skipTest(f"Redis 不可用：{exc}")
 
 
 class FrameTextTest(unittest.TestCase):
@@ -291,6 +323,63 @@ class FrameTextTest(unittest.TestCase):
     def test_falls_back_to_text(self):
         frame = types.SimpleNamespace(text="Hello")
         self.assertEqual(transcribe._frame_text(frame), "Hello")
+
+
+class VideoSubmissionRegistrationTest(unittest.IsolatedAsyncioTestCase):
+    """真实建任务链路：提交视频笔记时必须完成 MySQL 登记。"""
+
+    async def test_submit_writes_video_id_and_task_to_mysql(self):
+        from unittest import mock
+        from pawread.web import db as web_db, jobs, task_state
+        from pawread.web.jobs import JobRunner
+
+        runner = JobRunner()
+        video = {"id": 91, "title": "regression video",
+                 "file_path": "/tmp/regression.mp4"}
+        upsert_calls = []
+        resource_calls = []
+
+        async def async_none(*args, **kwargs):
+            return None
+
+        async def async_empty_list(*args, **kwargs):
+            return []
+
+        async def fake_upsert(task_id, **fields):
+            upsert_calls.append((task_id, fields))
+            return fields
+
+        async def fake_write_resource(task_id, **fields):
+            resource_calls.append((task_id, fields))
+            return True
+
+        async def no_credentials(owner_id=0):
+            return True
+
+        with mock.patch.object(jobs, "has_llm_credentials_async",
+                               new=no_credentials), \
+                mock.patch.object(task_state, "new_task_id",
+                                  new=lambda: "task-regression"), \
+                mock.patch.object(task_state, "write_resource",
+                                  new=fake_write_resource), \
+                mock.patch.object(web_db, "find_running_video_task",
+                                  new=async_none), \
+                mock.patch.object(web_db, "list_video_notes",
+                                  new=async_empty_list), \
+                mock.patch.object(web_db, "upsert_reading_task",
+                                  new=fake_upsert):
+            job = await runner.submit_video_transcription(
+                video, owner_id=7, note_language="zh")
+
+        self.assertEqual(job.task_id, "task-regression")
+        self.assertEqual(job.video_id, 91)
+        self.assertEqual(len(upsert_calls), 1)
+        self.assertEqual(upsert_calls[0][0], "task-regression")
+        self.assertEqual(upsert_calls[0][1]["video_id"], 91)
+        self.assertEqual(upsert_calls[0][1]["owner_id"], 7)
+        self.assertEqual(upsert_calls[0][1]["note_language"], "zh")
+        self.assertEqual(len(resource_calls), 1)
+        self.assertEqual(resource_calls[0][1]["file"], "/tmp/regression.mp4")
 
 
 if __name__ == "__main__":

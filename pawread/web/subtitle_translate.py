@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -119,7 +120,8 @@ def parse_translation_response(raw: str) -> Dict[int, str]:
 
 async def translate_segments(client: Any, transcript_path: Path,
                              target_language: str,
-                             on_segment: Optional[Any] = None) -> int:
+                             send_translation: Optional[Any] = None,
+                             should_stop: Optional[Any] = None) -> int:
     """给一个转录的全部片段补译文。
 
     **分批请求，逐批追加到译文文件**：某批失败不影响已写入的批次，
@@ -129,8 +131,10 @@ async def translate_segments(client: Any, transcript_path: Path,
         client: `LLMClient` 实例。
         transcript_path: 字幕 JSONL 路径。
         target_language: 目标语言代码。
-        on_segment: 可选回调 `(segment_index, translation)`，
-            每写入一条译文后调用，用来实时推给前端。
+        send_translation: 可选函数 `(segment_index, translation)`，
+            每写入一条译文后调用一次，把这一条译文推给任务所有者的浏览器连接。
+        should_stop: 可选回调，返回 True 时在下一批之前停下。
+            已写入的译文保留在文件里，重跑时只补没翻的。
 
     Returns:
         写入译文的片段数。
@@ -142,12 +146,20 @@ async def translate_segments(client: Any, transcript_path: Path,
                if not existing.get(int(s.get("segment_index") or 0))]
     written = 0
     for offset in range(0, len(pending), BATCH_SIZE):
+        if should_stop is not None and should_stop():
+            break
         batch = pending[offset:offset + BATCH_SIZE]
         items = [{"index": int(s["segment_index"]), "text": s["text"]}
                  for s in batch]
         prompt = build_translation_prompt(items, target_language)
         raw, _usage = await client.complete_async(prompt, max_tokens=4096,
                                                   temperature=0.2)
+        # **模型调用失败时可能拿不到文本**：`complete_async` 在降级
+        # 路径上返回的正文可能是 `None`，直接切片会抛
+        # `TypeError: 'NoneType' object is not subscriptable`，
+        # 把整批译文连已经翻好的部分一起丢掉。
+        if not isinstance(raw, str):
+            continue
         translations = parse_translation_response(raw)
         for segment in batch:
             index = int(segment["segment_index"])
@@ -158,8 +170,11 @@ async def translate_segments(client: Any, transcript_path: Path,
                 transcript_path, target_language, index, translation)
             written += 1
             # 已落盘再推送：前端拿到的译文一定和文件里一致。
-            if on_segment is not None:
-                await on_segment(index, translation)
+            # 该函数可能是同步函数，只有返回 awaitable 才 await。
+            if send_translation is not None:
+                pending = send_translation(index, translation)
+                if inspect.isawaitable(pending):
+                    await pending
     return written
 
 

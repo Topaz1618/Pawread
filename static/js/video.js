@@ -16,6 +16,61 @@
   const data = window.PAWREAD_VIDEO || {};
   const info = data.video;
 
+  // 页面启动顺序说明：下面这些函数会在脚本末尾同步调用，
+  // 因此所有顶层可变状态必须集中在最前面声明。之前只提前了
+  // `activeCard` / `segmentRenderTimer`，脚本又在 Stage 初始化时
+  // 先撞上 `growFrame` 的暂时性死区，导致 renderNote/loadNote/button
+  // 绑定全部没跑到，右侧继续显示模板假数据。
+  const cards = [];
+  let followLatest = true;
+  let expectedScrollTop = null;
+  let locateUntil = 0;
+  let activeCard = null;
+  let segmentRenderTimer = null;
+  const segmentQueue = [];
+  let segmentTimer = null;
+  const stageCard = document.getElementById('stageCard');
+  let stage2Value = 0;
+  let stage3Value = 0;
+  let lastJobState = '';
+  let currentNoteMarkdown = '';
+  let growFrame = null;
+  // 流式增量按任务分开存：{task_id: {chunk_index: text}}。
+  // 切换任务只是换当前面板看哪一份，切走那份继续在后台累积，
+  // 切回时原样重画，不丢失、也不串话（内容按 task_id 归位）。
+  const noteChunksByTask = {};
+  let noteFrame = null;
+  function chunksForTask(taskId) {
+    return taskId ? (noteChunksByTask[taskId] || null) : null;
+  }
+  function clearNoteChunks(taskId) {
+    if (taskId) {
+      delete noteChunksByTask[taskId];
+    } else {
+      Object.keys(noteChunksByTask).forEach((key) => delete noteChunksByTask[key]);
+    }
+    if (noteFrame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(noteFrame);
+    }
+    noteFrame = null;
+  }
+  function hasCurrentNoteChunks() {
+    const chunks = chunksForTask(watchedTaskId);
+    return Boolean(chunks && Object.keys(chunks).length > 0);
+  }
+  function currentNoteChunksText() {
+    const chunks = chunksForTask(watchedTaskId);
+    if (!chunks) return '';
+    return Object.keys(chunks).map(Number).sort((a, b) => a - b)
+      .map((index) => chunks[index]).join('\n');
+  }
+  let watchedTaskId = '';
+  // 每个任务的最新 WebSocket 状态都留一份，切换下拉项时才能立刻
+  // 渲染那一项自己的进度，而不是继续显示上一次选中的任务。
+  const taskStates = {};
+  let currentNoteId = Number(info && info.note_id) || 0;
+  let currentTaskId = '';
+
   /* ---------------------------------------------------------- 顶栏账号区 */
 
   /**
@@ -105,14 +160,52 @@
     return text && text !== key ? text : (fallback || '');
   }
 
+  /**
+   * 提示「新建语言笔记任务」的提交结果。
+   *
+   * 成功才提示创建；冲突由错误分支按统一错误码提示。
+   * @param {object} payload `/transcribe` 的成功响应体。
+   */
+  function notifySubmitResult(payload) {
+    if (typeof toast === 'function') toast(tr('video.taskCreated'));
+  }
+
   /* ---------------------------------------------------------- 元数据胶囊 */
 
   // 设计稿里是演示值，这里换成真实的格式、大小、时长。
   const metaDate = document.getElementById('metaDate');
-  if (metaDate) {
-    const created = info.created_time ? new Date(info.created_time) : new Date();
+
+  /**
+   * 解析后端时间。
+   *
+   * **MySQL 返回的是 `2026-12-13 10:20:30`（空格分隔）**，
+   * Safari 对它的解析结果是 `Invalid Date`，必须先换成 ISO 的 `T`。
+   * @param {string} value 后端时间字符串。
+   * @returns {Date|null} 解析结果；无效时返回 null。
+   */
+  function parseServerTime(value) {
+    if (!value) return null;
+    const text = String(value).trim().replace(' ', 'T');
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  /**
+   * 渲染任务创建时间。
+   *
+   * 优先用当前笔记的创建时间（用户关心的是「这份笔记什么时候做的」），
+   * 没有笔记时退回视频的上传时间。
+   * @param {object} [note] 视频笔记记录。
+   */
+  function renderMetaDate(note) {
+    if (!metaDate) return;
+    const created = parseServerTime(note && note.created_time)
+      || parseServerTime(info.created_time)
+      || new Date();
     metaDate.textContent = created.toLocaleDateString();
   }
+
+  renderMetaDate(null);
   const metaMedia = document.getElementById('metaMedia');
   if (metaMedia) {
     const bytes = Number(info.file_bytes) || 0;
@@ -277,7 +370,6 @@
   const segments = Array.isArray(data.segments) ? data.segments : [];
 
   //: 每张字幕卡片对应的起止时间，用于高亮。
-  const cards = [];
 
   //: 字幕卡的普通态 / 当前播放态。两套 class 来自设计稿，
   //: 只在这两个常量里维护，避免高亮逻辑散落多处。
@@ -298,14 +390,12 @@
   //:
   //: **用户往上翻时必须停下**：正在回看旧字幕时被新字幕拽走，
   //: 是这类面板最烦人的行为。只有滚回底部才恢复跟随。
-  let followLatest = true;
   //: 上一次程序滚动到的位置。
   //:
   //: **必须区分「程序滚」与「用户滚」**：跟随字幕时的滚动本身也会
   //: 触发 `scroll` 事件，之前把它当作用户滚动，于是一次滚动就把
   //: `followLatest` 关掉，后续再也不跟了。这里记下目标位置，
   //: 事件回来时若位置与目标一致，就是自己滚的，不改变跟随状态。
-  let expectedScrollTop = null;
 
   /**
    * 判断滚动区是否已经到底部附近。
@@ -467,7 +557,9 @@
   //: **必须在 `renderSegments` 之前声明**：后者会把 `activeCard` 清零，
   //: 声明在后面的 `let` 在首次渲染时还在暂时性死区里，会抛
   //: `ReferenceError: Cannot access 'activeCard' before initialization`。
-  let activeCard = null;
+  //: 逐条渲染已落盘字幕的定时器句柄。`renderSegments` 会先清掉旧定时器。
+  //: 这两项必须在首次 `renderSegments` 调用前声明，否则 TDZ 报错会让
+  //: 整个 video.js 初始化中断，右侧笔记面板和按钮绑定都跑不到。
 
   /**
    * 清空字幕区并渲染给定的字幕。
@@ -475,12 +567,30 @@
    */
   function renderSegments(items) {
     if (!list) return;
+    if (segmentRenderTimer !== null) {
+      clearInterval(segmentRenderTimer);
+      segmentRenderTimer = null;
+    }
     list.innerHTML = '';
     cards.length = 0;
     activeCard = null;
-    items.forEach(appendSegment);
-    // 渲染完停在最新一句（第二行），而不是从头开始。
-    if (cards.length) followCard(cards[cards.length - 1].el);
+    // **已有字幕也逐个渲染**：用户明确要求「一条一条渲染，
+    // 不是整块」。`items` 来自页面快照或重连补拉，如果一次
+    // forEach 全部 append，用户看到的是整屏同时出现。
+    const queue = Array.isArray(items) ? items.slice() : [];
+    const renderOne = () => {
+      const segment = queue.shift();
+      if (!segment) {
+        clearInterval(segmentRenderTimer);
+        segmentRenderTimer = null;
+        return;
+      }
+      appendSegment(segment);
+    };
+    if (queue.length) {
+      renderOne();
+      segmentRenderTimer = setInterval(renderOne, 90);
+    }
   }
 
   //: 是否重放样例字幕，可由 URL `?demo=sample` 打开。
@@ -500,21 +610,36 @@
     if (trigger) {
       trigger.addEventListener('click', () => renderSegments(SAMPLE_SEGMENTS));
     }
-  } else if (directRender && list) {
-    // **直接渲染模式只看已有数据**：有就渲染，没有就保持空态，
-    // 不建任务、不随 WebSocket 增量追加 —— 否则它就退化成
-    // 生成模式，没法单独验证组件。
-    list.querySelectorAll('[data-demo-card]').forEach((card) => card.remove());
-    if (segments.length > 0) renderSegments(segments);
   } else if (list && segments.length > 0) {
-    // **生成模式不预渲染旧字幕**：这个页面的默认用途是验证
-    // 「提取字幕」整条链路，先摆一版旧数据会让人分不清哪些是
-    // 本次生成的。要单独看已有字幕请用 `?demo=1`。
+    // **已有字幕就渲染**：打开一个有字幕的视频时，左栏不该是空的
+    // 挂着「点击提取字幕」的提示。增量消息按段序号去重追加，
+    // 不会与这里的初始渲染重复。
     list.querySelectorAll('[data-demo-card]').forEach((card) => card.remove());
+    renderSegments(segments);
   } else if (list) {
     // **没有真实字幕时不冒充有**：删掉演示字幕卡，
     // 只保留空态提示，避免假的句子和「当前播放」标签误导用户。
     list.querySelectorAll('[data-demo-card]').forEach((card) => card.remove());
+  }
+
+  //: 实时字幕队列：WS 到达的每条字幕按顺序显示，页面切后台时不会堆在一起。
+
+  /**
+   * 把一条字幕放进逐条渲染队列。
+   * @param {object} segment 字幕段。
+   */
+  function enqueueSegment(segment) {
+    segmentQueue.push(segment);
+    if (segmentTimer !== null) return;
+    segmentTimer = setInterval(() => {
+      const next = segmentQueue.shift();
+      if (!next) {
+        clearInterval(segmentTimer);
+        segmentTimer = null;
+        return;
+      }
+      appendSegment(next);
+    }, 90);
   }
 
   /**
@@ -569,7 +694,6 @@
      另外拖动进度条期间 `timeupdate` 会连续触发，程序滚动与
      `scroll` 事件的回声之间需要一个「定位窗口」：窗口内一律以
      最新一次定位目标为准，不把程序滚动误判成用户上翻。 */
-  let locateUntil = 0;
 
   /**
    * 把当前播放的那句定位到可视区第二行（上一条露出 PEEK 像素）。
@@ -598,7 +722,93 @@
   const stage3PctEl = document.getElementById('stage3Pct');
   const stage3Bar = document.getElementById('stage3Bar');
   const stage3Detail = document.getElementById('stage3Detail');
-  const trigger = document.getElementById('startTranscribeBtn');
+  const trigger = document.getElementById('startChineseNoteBtn');
+  // 临时暂停/恢复按钮：跟随当前 watchedTaskId 的任务状态切换文案。
+  const pauseResumeBtn = document.getElementById('pauseResumeVideoBtn');
+  const pauseResumeBtnIcon = document.getElementById('pauseResumeVideoBtnIcon');
+  const pauseResumeBtnLabel = document.getElementById('pauseResumeVideoBtnLabel');
+  const PAUSABLE_STATES = ['pending', 'searching', 'downloading', 'verifying',
+    'verified', 'transcribing', 'noting'];
+  const RESUMABLE_STATES = ['paused', 'interrupted', 'failed', 'cancelled'];
+
+  /**
+   * 按当前任务状态刷新暂停/恢复按钮。
+   * 可暂停阶段显示「暂停」，已暂停/失败显示「恢复」，其余禁用。
+   * @param {object} job 当前跟随的任务状态（无任务时为 null）。
+   */
+  function syncPauseResumeButton(job) {
+    if (!pauseResumeBtn) return;
+    const state = (job && job.task_id === watchedTaskId) ? (job.state || '') : '';
+    if (PAUSABLE_STATES.includes(state)) {
+      pauseResumeBtn.disabled = false;
+      pauseResumeBtn.dataset.action = 'pause';
+      if (pauseResumeBtnLabel) pauseResumeBtnLabel.textContent = tr('video.pauseTask');
+      if (pauseResumeBtnIcon) pauseResumeBtnIcon.textContent = 'pause';
+    } else if (RESUMABLE_STATES.includes(state)) {
+      pauseResumeBtn.disabled = false;
+      pauseResumeBtn.dataset.action = 'resume';
+      if (pauseResumeBtnLabel) pauseResumeBtnLabel.textContent = tr('video.resumeTask');
+      if (pauseResumeBtnIcon) pauseResumeBtnIcon.textContent = 'play_arrow';
+    } else {
+      pauseResumeBtn.disabled = true;
+      pauseResumeBtn.dataset.action = '';
+      if (pauseResumeBtnLabel) pauseResumeBtnLabel.textContent = tr('video.pauseTask');
+      if (pauseResumeBtnIcon) pauseResumeBtnIcon.textContent = 'pause';
+    }
+  }
+
+  //: 进度卡本体与最新进度值。
+  //: 最近一次任务状态，决定进度卡能否隐藏。
+
+  /**
+   * 三层都完成且任务成功时隐藏进度卡。
+   *
+   * **失败时不隐藏**：失败终态里 Stage 3 也会被写成 100%，
+   * 只看百分比会把失败原因一起藏掉。
+   */
+  function updateStageCardVisibility() {
+    if (!stageCard) return;
+    const done = stage2Value >= 100 && stage3Value >= 100
+      && lastJobState === 'noted';
+    const wasHidden = stageCard.classList.contains('hidden');
+    stageCard.classList.toggle('hidden', done);
+    // 进度卡出现/消失都改变了笔记的可用高度。
+    if (wasHidden !== done) scheduleGrowNotesPanel();
+  }
+
+  // 打开一个已有笔记的视频时三层其实都完成了：直接隐藏进度卡。
+  // **必须在 syncProgress 之前设**：首次同步就会按它决定可见性，
+  // 否则要等下一次进度消息才收起。
+  if (info.has_note) {
+    lastJobState = 'noted';
+    stage2Value = 100;
+    stage3Value = 100;
+    if (stage2PctEl) stage2PctEl.textContent = '100%';
+    if (stage2Bar) stage2Bar.style.width = '100%';
+    if (stage3PctEl) stage3PctEl.textContent = '100%';
+    if (stage3Bar) stage3Bar.style.width = '100%';
+    // 直接改的是进度值，没走 setStage，可见性要手动同步。
+    updateStageCardVisibility();
+  }
+
+  /**
+   * 渲染任务进度与笔记语言胶囊。
+   * @param {object} [job] 任务字典。
+   */
+  function renderMetaTask(job) {
+    const metaTask = document.getElementById('metaTask');
+    if (!metaTask) return;
+    const language = (job && job.note_language) || info.note_language || 'cn';
+    const languageLabel = language === 'en' ? 'English'
+      : language === 'cn' ? '中文' : language;
+    const state = job ? (job.state || '') : '';
+    const progress = job ? Math.round(job.progress || 0) : 0;
+    // 状态码来自后端，直接显示会在英文界面露出 `transcribing` 这样的原文。
+    const stateLabel = state ? tr(`state.${state}`) : '';
+    metaTask.textContent = state
+      ? `${stateLabel} · ${progress}% · ${languageLabel}`
+      : `${languageLabel}`;
+  }
 
   /**
    * 设置 Stage 2（提取字幕）的进度。
@@ -607,10 +817,12 @@
    */
   function setStage2(percent, detail, detailKey, detailParams) {
     const value = Math.max(0, Math.min(100, Math.round(percent || 0)));
+    stage2Value = value;
     if (stage2PctEl) stage2PctEl.textContent = `${value}%`;
     if (stage2Bar) stage2Bar.style.width = `${value}%`;
     const text = detailText(detailKey, detailParams, detail);
     if (stage2Detail && text) stage2Detail.textContent = text;
+    updateStageCardVisibility();
   }
 
   /**
@@ -620,29 +832,64 @@
    */
   function setStage3(percent, detail, detailKey, detailParams) {
     const value = Math.max(0, Math.min(100, Math.round(percent || 0)));
+    stage3Value = value;
     if (stage3PctEl) stage3PctEl.textContent = `${value}%`;
     if (stage3Bar) stage3Bar.style.width = `${value}%`;
     const text = detailText(detailKey, detailParams, detail);
     if (stage3Detail && text) stage3Detail.textContent = text;
+    updateStageCardVisibility();
   }
 
-  //: 本次页面关注的任务 id。触发后只跟随这一个任务的消息。
-  let watchedTaskId = null;
-  //: 已渲染的段数，实时消息是增量的，用来去重。
-  //: **生成模式从 0 起**：旧字幕不预渲染，本次任务从头追加。
-  let renderedSegments = directRender ? segments.length : 0;
+  //: 当前跟随的任务 id。新建任务后跟随新任务；切换下拉条目后跟随该条目。
+  //: 空串表示没有选中任务，此时进度卡保持空态，不被其他任务覆盖。
+  //: 已渲染的字幕段序号集合。实时消息是增量的，用它去重；
+  //: 初始已渲染的字幕也算进去，否则重连后的重发会重复追加。
+  const renderedIndexes = new Set(
+    segments.map((segment) => Number(segment.segment_index))
+      .filter((index) => Number.isFinite(index) && index >= 0));
+  //: 已记录的任务状态，只在变化时打日志，避免每条推送都刷屏。
+  const lastLogged = { state: '', stage2: -1, stage3: -1 };
+  //: 已提示过终态的任务 -> 状态。同一条任务只提示一次。
+  const notifiedStates = {};
 
   /**
-   * 处理单条任务进度。
+   * 任务进入终态时提示一次。
+   *
+   * **只有状态真的变了才提示**：WS 重连会重发快照，
+   * 每条都弹会让用户以为任务反复结束。
    * @param {object} job 任务字典。
    */
-  //: 已记录的进度值，只在变化时打日志，避免每条推送都刷屏。
-  const lastLogged = { state: '', stage2: -1, stage3: -1 };
+  function notifyTerminalState(job) {
+    const terminal = ['noted', 'failed', 'cancelled'];
+    if (!terminal.includes(job.state)) return;
+    if (notifiedStates[job.task_id] === job.state) return;
+    notifiedStates[job.task_id] = job.state;
+    if (typeof toast !== 'function') return;
+    if (job.state === 'noted') {
+      toast(tr('video.done'));
+    } else if (job.state === 'cancelled') {
+      toast(tr('reader.versionCancelled'));
+    } else {
+      const detail = detailText(job.detail_key, job.detail_params,
+        job.detail || '');
+      toast(detail || tr('reader.versionFailed'), true);
+    }
+  }
 
-  function onJob(job) {
-    if (!job || (watchedTaskId && job.task_id !== watchedTaskId)) return;
-    if (!watchedTaskId && job.video_id !== info.mysql_id) return;
-    if (!watchedTaskId) watchedTaskId = job.task_id;
+  function storeJobState(job) {
+    if (!job || !job.task_id) return;
+    taskStates[job.task_id] = Object.assign({}, taskStates[job.task_id], job);
+  }
+
+  function renderTaskProgress(job) {
+    lastJobState = (job && job.state) || '';
+    renderMetaTask(job);
+    syncPauseResumeButton(job);
+    if (!job) {
+      setStage2(0, '');
+      setStage3(0, '');
+      return;
+    }
     if (job.state !== lastLogged.state || job.stage3_progress !== lastLogged.stage3
       || job.stage2_progress !== lastLogged.stage2) {
       pawreadLog('job_update', {
@@ -665,10 +912,6 @@
     }
     if (job.state === 'failed' && trigger) {
       trigger.disabled = false;
-      // **失败说明写到它所属的阶段，进度不动**：笔记阶段的进度在
-      // `stage2_progress`，字幕阶段的在 `stage3_progress`。
-      // 之前无条件写到 Stage 2 并把进度归零，笔记失败时会盖掉
-      // 已经 100% 的字幕进度，看着像字幕也没跑完。
       const detailArgs = [job.detail || '', job.detail_key, job.detail_params];
       if ((job.stage2_progress || 0) > 0) {
         setStage3(Number(stage3PctEl
@@ -682,52 +925,117 @@
       setStage2(100, tr('video.done'));
       setStage3(100, tr('video.done'));
       if (trigger) trigger.disabled = false;
-      // 流式内容作废：最终 Markdown 以服务端文件为准。
-      Object.keys(noteChunks).forEach((key) => delete noteChunks[key]);
-      // 笔记刚生成完：立刻拉一次，不用刷新页面。
+    }
+  }
+
+  function onJob(job) {
+    if (!job) return;
+    const sameVideo = Number(job.video_id) === Number(info.mysql_id);
+    if (sameVideo) {
+      // 所有任务的状态都保留，下拉框选中哪一项就渲染哪一项，
+      // 其他任务的 WebSocket 消息只更新列表，不覆盖进度卡。
+      storeJobState(job);
+      syncRunningLangOption(job);
+      notifyTerminalState(job);
+    }
+    if (!watchedTaskId || job.task_id !== watchedTaskId) return;
+    if (job.state === 'noted') {
+      // 完成回填：任务此时才有正式笔记行。把 note_id 同步到
+      // info/currentNoteId，否则 loadNote 找不到笔记、页面空白。
+      const jobNoteId = Number(job.note_id || job.video_note_id) || 0;
+      if (jobNoteId) {
+        info.note_id = jobNoteId;
+        currentNoteId = jobNoteId;
+        (info.notes || []).forEach((entry) => {
+          if (entry.task_id === job.task_id) entry.id = jobNoteId;
+        });
+      }
+      renderTaskProgress(taskStates[watchedTaskId]);
+      clearNoteChunks(job.task_id);
       loadNote();
+      return;
+    }
+    renderTaskProgress(taskStates[watchedTaskId]);
+  }
+
+  //: 全部字幕（初始 + 增量），复制字幕按钮的数据来源。
+  const transcriptSegments = Array.isArray(segments) ? segments.slice() : [];
+
+  /**
+   * 从后端拉一次全量字幕并补渲染。
+   *
+   * **不能只依赖 WS 增量**：页面打开时已经落盘的字幕不会再推一遍，
+   * 错过初始快照就什么都没有。这里按段序号去重，只补没渲染过的。
+   * @returns {Promise<void>}
+   */
+  async function loadTranscript() {
+    if (directRender) return;   // 直接渲染模式已经有初始字幕
+    try {
+      const response = await fetch(
+        `/api/videos/${info.mysql_id}/transcript`);
+      pawreadLog('transcript_fetch', { status: response.status });
+      if (!response.ok) return;
+      const payload = await response.json().catch(() => ({}));
+      // **补拉的字幕也逐条入队**，与页面初始化和实时增量同一节奏。
+      (payload.segments || []).forEach((segment) => {
+        const index = Number(segment.segment_index ?? -1);
+        if (index >= 0 && renderedIndexes.has(index)) return;
+        enqueueSegment(segment);
+        if (index >= 0) renderedIndexes.add(index);
+        transcriptSegments.push(segment);
+      });
+    } catch (error) {
+      pawreadLog('transcript_fetch_error', { message: String(error) });
     }
   }
 
   /**
    * 处理增量字幕。
-   * @param {object} message `{task_id, video_id, segments}`。
+   *
+   * 后端约定：一条 WS 消息只带一条字幕或一个译文，不使用数组。
+   * 这里按 `segment` / `translation` 单字段处理，不再遍历批量字段。
+   * @param {object} message `{task_id, video_id, segment?, translation?}`。
    */
   function onTranscript(message) {
     if (!message || directRender) return;   // 直接渲染模式不追加增量
-    if (watchedTaskId && message.task_id !== watchedTaskId) return;
-    if (!watchedTaskId && message.video_id !== info.mysql_id) return;
-    if (!watchedTaskId) watchedTaskId = message.task_id;
-    pawreadLog('transcript', {
-      task: message.task_id,
-      segments: (message.segments || []).length,
-    });
-    const incoming = Array.isArray(message.segments) ? message.segments : [];
-    incoming.forEach((segment, offset) => {
-      // 断线重连后服务端可能重发，按序号去重。
-      if (segment.segment_index != null
-        && segment.segment_index < renderedSegments) return;
-      appendSegment(segment);
-      renderedSegments += 1;
-    });
-    // 译文是后补的：找到对应卡片追加第二行，不新建卡片。
-    (message.translations || []).forEach((item) => {
-      if (!list) return;
+    // **字幕是视频级的内容，不按任务过滤**：同一视频的所有语言任务
+    // 共用同一条转录，切到别的任务时字幕区保持不动、继续追加。
+    if (message.video_id != null && Number(message.video_id) !== Number(info.mysql_id)) return;
+    // 单条字幕：去重后进入逐条渲染队列，数组只是本地队列，不是 WS 批量。
+    const segment = message.segment;
+    if (segment) {
+      pawreadLog('transcript', {
+        task: message.task_id,
+        segment: segment.segment_index,
+      });
+      const index = Number(segment.segment_index ?? -1);
+      if (index >= 0 && !renderedIndexes.has(index)) {
+        enqueueSegment(segment);
+        renderedIndexes.add(index);
+        transcriptSegments.push(segment);
+      }
+    }
+    // 单条译文：找到对应卡片追加第二行，不新建卡片。
+    const item = message.translation;
+    if (item && list && item.translated_text) {
       const card = list.querySelector(
         `[data-segment-index="${item.segment_index}"]`);
-      if (!card || !item.translated_text) return;
-      let translation = card.querySelector('[data-translation]');
-      if (!translation) {
-        translation = document.createElement('p');
-        translation.dataset.translation = '1';
-        translation.className = 'text-[13px] leading-relaxed text-outline';
-        card.append(translation);
+      if (card) {
+        let translation = card.querySelector('[data-translation]');
+        if (!translation) {
+          translation = document.createElement('p');
+          translation.dataset.translation = '1';
+          translation.className = 'text-[13px] leading-relaxed text-outline';
+          card.append(translation);
+        }
+        translation.textContent = item.translated_text;
       }
-      translation.textContent = item.translated_text;
-    });
+    }
   }
 
   /* ---------------------------------------------------------- 笔记面板 */
+
+  //: 当前笔记的 Markdown 原文，复制按钮的数据来源。
 
   /**
    * 把 Markdown 渲染成 HTML。
@@ -754,6 +1062,8 @@
    * @param {string} markdown 笔记 Markdown；空串表示没有笔记。
    */
   function renderNote(markdown) {
+    // 复制按钮读这里：渲染之后原文仍然是一份完整的 Markdown。
+    currentNoteMarkdown = markdown || '';
     const empty = `<p class="text-[13.5px] text-ink-muted px-1">${
       tr('reader.noNote')}</p>`;
     const notes = document.getElementById('panelNotes');
@@ -768,6 +1078,94 @@
         ? `<div class="md">${renderMarkdown(markdown)}</div>` : empty;
       tldr.dataset.placeholder = '0';
     }
+    scheduleGrowNotesPanel();
+  }
+
+  /* ------------------------------------------------------ 笔记区高度动画 */
+
+  //: 一帧内多次内容变化只处理一次。
+
+  /**
+   * 计算笔记容器的可用高度并应用。
+   *
+   * **规则**（与用户描述一致）：
+   * - 没内容：高度 0，空间全留给进度卡；
+   * - 有内容：高度 = min(内容高度, 卡片高度 - 进度卡高度)，
+   *   即内容 + 进度卡超过卡片时开始内部滚动；
+   * - 任务成功后进度卡隐藏，容器占满整张卡片。
+   *
+   * **先放开高度限制再读 scrollHeight**：读的是内容自然高度，
+   * 不受当前裁剪影响，动画才有正确的目标值。
+   */
+  function growNotesPanel() {
+    growFrame = null;
+    const notes = document.getElementById('panelNotes');
+    const card = notes && notes.closest('section');
+    if (!notes || !card) return;
+    // 切到 TLDR 页签时笔记区是隐藏的，量出来都是 0，恢复时再算。
+    if (notes.classList.contains('hidden')) {
+      notes.style.maxHeight = '';
+      notes.style.flex = '';
+      return;
+    }
+    const stageVisible = stageCard
+      && !stageCard.classList.contains('hidden');
+    const hasContent = notes.textContent.trim() !== '';
+    const previousMax = notes.style.maxHeight;
+    const previousFlex = notes.style.flex;
+
+    // 1) 先按 flex 布局占满剩余空间，量出「真正可用」的高度：
+    //    卡片高度减去页签、进度卡、间距、内边距，比手算稳。
+    notes.style.maxHeight = 'none';
+    notes.style.flex = '1 1 0%';
+    const available = notes.clientHeight;
+
+    // 2) 再放开拉伸，量内容的自然高度。
+    notes.style.flex = '0 0 auto';
+    const contentHeight = hasContent ? notes.scrollHeight : 0;
+    notes.style.maxHeight = previousMax;
+    notes.style.flex = previousFlex;
+
+    // 3) 任务完成后占满整张卡片，其余时候跟随内容长高。
+    const finished = !stageVisible;
+    notes.style.flex = finished ? '1 1 0%' : '0 0 auto';
+    notes.style.maxHeight = finished
+      ? 'none' : `${Math.min(contentHeight, available)}px`;
+
+    // 内容 + 进度卡放不下时贴底，跟着流式内容走；
+    // 用户往上翻看旧内容时不拽走（isScrolledToBottom 自己判断）。
+    if (!finished && contentHeight > available
+      && isScrolledToBottom(notes)) {
+      notes.scrollTop = notes.scrollHeight;
+    }
+  }
+
+  /**
+   * 下一帧再量一次。
+   *
+   * **流式输出每帧都在变**：直接调会持续强制重排，
+   * 合并到一帧一次才不卡。
+   */
+  function scheduleGrowNotesPanel() {
+    if (growFrame !== null) return;
+    growFrame = requestAnimationFrame(growNotesPanel);
+  }
+
+  // 页签切换等页面内脚本也能触发重算（见 templates/video.html）。
+  window.pawreadNotesRelayout = scheduleGrowNotesPanel;
+
+  // 窗口大小变化时可用高度也变。
+  window.addEventListener('resize', scheduleGrowNotesPanel);
+
+  // 卡片本身的高度变化（左栏变高、窗口变化）要重算。
+  // **只观察卡片，不观察笔记容器**：回调里会改容器高度，
+  // 观察自己被观察的元素会形成重排循环。
+  if (typeof ResizeObserver !== 'undefined') {
+    const notesElement = document.getElementById('panelNotes');
+    const cardElement = notesElement && notesElement.closest('section');
+    if (cardElement) {
+      new ResizeObserver(scheduleGrowNotesPanel).observe(cardElement);
+    }
   }
 
   /**
@@ -778,26 +1176,151 @@
    * @returns {Promise<void>}
    */
   async function loadNote() {
-    if (!info || !info.note_id) {
-      renderNote('');
+    const requestedNoteId = Number(info.note_id) || 0;
+    if (!info || !requestedNoteId) {
+      // **没有可读笔记时不要用空态盖掉正在流式输出的内容**：
+      // 任务条目可能还没有笔记行，但流式增量已经在面板里了。
+      if (!hasCurrentNoteChunks()) {
+        currentNoteMarkdown = '';
+        renderNote('');
+      }
       return;
     }
+    // 元数据胶囊跟着当前笔记走：创建时间是这份笔记的，不是视频的。
+    renderMetaDate((info.notes || []).find(
+      (note) => Number(note.id) === requestedNoteId) || null);
     try {
-      const response = await fetch(`/api/video-notes/${info.note_id}`);
-      pawreadLog('note_fetch', { note: info.note_id, status: response.status });
-      renderNote(response.ok ? await response.text() : '');
+      const response = await fetch(`/api/video-notes/${requestedNoteId}`);
+      pawreadLog('note_fetch', { note: requestedNoteId, status: response.status });
+      if (requestedNoteId !== Number(info.note_id) || requestedNoteId !== currentNoteId) {
+        // 请求过程中用户又切了条目：这次响应已经过期，不能覆盖新条目。
+        return;
+      }
+      if (response.status === 409) {
+        // 进行中的任务：先显示当前条目已经收到的流式内容；
+        // 没有流式内容时保留之前的笔记，避免切换时白屏。
+        if (hasCurrentNoteChunks()) {
+          currentNoteMarkdown = '';
+          renderNote('');
+          paintNoteStream();
+        }
+        return;
+      }
+      if (response.status === 404) {
+        // **笔记已不存在**（被重置或删除）：把 id 归零，
+        // 否则每次刷新都继续请求同一个死 id，日志里刷满 404。
+        pawreadLog('note_gone', { note: requestedNoteId });
+        info.note_id = 0;
+        currentNoteId = 0;
+        return;
+      }
+      if (!response.ok) {
+        // 请求失败时保留上一份渲染结果，避免白屏。
+        return;
+      }
+      const markdown = await response.text();
+      if (requestedNoteId !== Number(info.note_id) || requestedNoteId !== currentNoteId) return;
+      currentNoteMarkdown = markdown;
+      renderNote(markdown);
     } catch (error) {
       pawreadLog('note_fetch_error', { message: String(error) });
       renderNote('');
     }
   }
 
-  //: 导出按钮：下载 Markdown 原文（服务端加 attachment 头）。
+  /**
+   * 复制文本到剪贴板。
+   *
+   * **非安全上下文（http、旧浏览器）没有 `navigator.clipboard`**，
+   * 这时退回隐藏 textarea + execCommand，而不是静默失败。
+   * @param {string} text 要复制的文本。
+   * @returns {Promise<boolean>} 是否成功。
+   */
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (error) {
+        pawreadLog('clipboard_error', { message: String(error) });
+      }
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch (error) {
+      pawreadLog('clipboard_fallback_error', { message: String(error) });
+    }
+    document.body.removeChild(area);
+    return copied;
+  }
+
+  /**
+   * 按钮点击后短暂换成对勾图标，给出明确反馈。
+   * @param {HTMLElement} button 按钮。
+   * @param {boolean} ok 是否成功。
+   */
+  function flashButton(button, ok) {
+    const icon = button.querySelector('.material-symbols-outlined');
+    if (!icon) return;
+    const original = icon.textContent;
+    icon.textContent = ok ? 'check' : 'error';
+    setTimeout(() => { icon.textContent = original; }, 1500);
+  }
+
+  //: 复制笔记按钮：复制当前笔记的 Markdown 原文。
   const exportBtn = document.getElementById('exportNoteBtn');
   if (exportBtn) {
-    exportBtn.addEventListener('click', () => {
-      if (!info || !info.note_id) return;
-      location.href = `/api/video-notes/${info.note_id}?download=1`;
+    exportBtn.addEventListener('click', async () => {
+      // 流式期间还没有服务端文件，用已经收到的块拼出原文。
+      const streamed = currentNoteChunksText();
+      let text = currentNoteMarkdown || streamed;
+      // **切过笔记后内存里可能是空的**：按当前选中的笔记再取一次，
+      // 而不是直接报「没有笔记」。
+      if (!text.trim() && info.note_id) {
+        const response = await fetch(`/api/video-notes/${info.note_id}`);
+        if (response.ok) text = await response.text();
+      }
+      if (!text.trim()) {
+        if (typeof toast === 'function') toast(tr('reader.noNote'), true);
+        return;
+      }
+      const ok = await copyText(text);
+      flashButton(exportBtn, ok);
+      if (typeof toast === 'function') {
+        toast(ok ? tr('video.copied') : tr('video.copyFailed'), !ok);
+      }
+    });
+  }
+
+  //: 复制字幕按钮：把全部字幕按「时间戳 文本」逐行复制。
+  const copySubtitlesBtn = document.getElementById('copySubtitlesBtn');
+  if (copySubtitlesBtn) {
+    copySubtitlesBtn.addEventListener('click', async () => {
+      if (transcriptSegments.length === 0) {
+        if (typeof toast === 'function') toast(tr('video.noSubtitles'), true);
+        return;
+      }
+      const text = transcriptSegments.map((segment) => {
+        const start = formatTime(segment.start_ms || 0);
+        const end = formatTime(segment.end_ms || 0);
+        // 实时消息里的译文字段可能叫 translated_text 或 translation。
+        const translation = segment.translated_text || segment.translation;
+        const translated = translation ? `\n  ${translation}` : '';
+        return `[${start} → ${end}] ${segment.text || ''}${translated}`;
+      }).join('\n');
+      const ok = await copyText(text);
+      flashButton(copySubtitlesBtn, ok);
+      if (typeof toast === 'function') {
+        toast(ok ? tr('video.copied') : tr('video.copyFailed'), !ok);
+      }
     });
   }
 
@@ -934,21 +1457,23 @@
      **按块序号分别累积**：块是并发跑的，增量会交错到达。
      每一帧最多重渲染一次（requestAnimationFrame），否则每个
      token 都重排整段 DOM，长笔记会卡。 */
-  const noteChunks = {};
-  let noteFrame = null;
 
   function paintNoteStream() {
     noteFrame = null;
+    const chunks = chunksForTask(watchedTaskId);
+    if (!chunks || !Object.keys(chunks).length) return;
     const notes = document.getElementById('panelNotes');
     if (!notes) return;
-    const ordered = Object.keys(noteChunks).map(Number).sort((a, b) => a - b);
+    const ordered = Object.keys(chunks).map(Number).sort((a, b) => a - b);
     const html = ordered.map((index) => {
-      const body = renderMarkdownStreaming(noteChunks[index]);
+      const body = renderMarkdownStreaming(chunks[index]);
       return `<div class="md" data-stream-chunk="${index}">${body}</div>`;
     }).join('');
     const wasAtBottom = isScrolledToBottom(notes);
     notes.innerHTML = html;
     notes.dataset.placeholder = '0';
+    // 容器高度跟着流式内容长；内容超过可用高度后自动贴底。
+    scheduleGrowNotesPanel();
     if (wasAtBottom) notes.scrollTop = notes.scrollHeight;
   }
 
@@ -961,10 +1486,14 @@
    * @param {object} message `{task_id, video_id, chunk_index, text}`。
    */
   function onNoteDelta(message) {
-    if (!message || !message.text) return;
-    if (watchedTaskId && message.task_id !== watchedTaskId) return;
+    if (!message || !message.text || !message.task_id) return;
+    // **所有任务的增量都按 task_id 存下**：切走的任务在后台继续
+    // 生成，增量不能丢；只是面板只画当前 watchedTaskId 那一份。
     const index = Number(message.chunk_index || 0);
-    noteChunks[index] = (noteChunks[index] || '') + message.text;
+    const chunks = noteChunksByTask[message.task_id]
+      || (noteChunksByTask[message.task_id] = {});
+    chunks[index] = (chunks[index] || '') + message.text;
+    if (message.task_id !== watchedTaskId) return;
     if (noteFrame === null) noteFrame = requestAnimationFrame(paintNoteStream);
   }
 
@@ -974,29 +1503,36 @@
     // 丢掉的话重连后进度条会一直停在断线前的位置。
     subscribeJobs((jobs) => {
       const mine = (jobs || []).filter((job) => job.video_id === info.mysql_id);
-      if (mine.length === 0) return;
-      // 同一视频可能有多个语言版本的任务，取最新的一条。
-      mine.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-      onJob(mine[0]);
+      // 全量快照里包含所有语言的任务：每条都要存下来，否则点击
+      // 下拉项时没有那一项的进度可以渲染。
+      mine.forEach((job) => {
+        storeJobState(job);
+        syncRunningLangOption(job);
+      });
+      const selected = mine.find((job) => job.task_id === watchedTaskId)
+        || mine[0];
+      if (selected) onJob(selected);
     }, onJob, onTranscript, onNoteDelta);
   }
 
   // 生成模式的按钮：真实触发 ASR 任务。样例模式下由样例重放接管。
   if (trigger && !useSample) {
     trigger.addEventListener('click', async () => {
+      // 这个按钮固定生成中文笔记；字幕提取只是任务内部的共享阶段。
+      const noteLanguage = 'zh';
       trigger.disabled = true;
-      pawreadLog('transcribe_click', { video: info.mysql_id,
-        language: info.note_language || 'cn' });
+      pawreadLog('chinese_note_click', { video: info.mysql_id,
+        language: noteLanguage });
       setStage2(0, tr('video.waiting'));
       setStage3(0, tr('video.waiting'));
       try {
         const response = await fetch(`/api/videos/${info.mysql_id}/transcribe`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ note_language: info.note_language || 'cn' }),
+          body: JSON.stringify({ note_language: noteLanguage }),
         });
         const payload = await response.json().catch(() => ({}));
-        pawreadLog('transcribe_response', {
+        pawreadLog('chinese_note_response', {
           status: response.status, task: payload.task_id || '',
           error: payload.error_code || '', video: info.mysql_id,
         });
@@ -1011,12 +1547,429 @@
           trigger.disabled = false;
           return;
         }
-        watchedTaskId = payload.task_id || null;
-        if (typeof toast === 'function') toast(tr('video.working'));
+        watchedTaskId = payload.task_id || watchedTaskId;
+        if (payload.task_id) currentTaskId = payload.task_id;
+        // 后端对同一用户同一视频同一语言只保留一个未终结任务：
+        // 返回的可能是已有任务，先把它同步进下拉框再提示。
+        if (payload.task_id) syncRunningLangOption({
+          task_id: payload.task_id,
+          video_id: info.mysql_id,
+          note_language: noteLanguage,
+          state: payload.state || 'pending',
+          progress: 0,
+          owner_id: (info.user && info.user.id) || 0,
+          is_mine: true,
+        });
+        notifySubmitResult(payload);
       } catch (error) {
-        pawreadLog('transcribe_error', { message: String(error) });
+        pawreadLog('chinese_note_error', { message: String(error) });
         if (typeof toast === 'function') toast(String(error), true);
         trigger.disabled = false;
+      }
+    });
+  }
+
+  // 固定生成英文笔记。
+  // **字幕会被后端复用**：同一视频的字幕只提取一次，换语言只重做
+  // 翻译与笔记阶段，不会重跑 ASR。
+  const englishBtn = document.getElementById('startEnglishNoteBtn');
+  if (englishBtn) {
+    englishBtn.addEventListener('click', async () => {
+      englishBtn.disabled = true;
+      pawreadLog('english_note_click', { video: info.mysql_id,
+        language: 'en' });
+      try {
+        const response = await fetch(`/api/videos/${info.mysql_id}/transcribe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note_language: 'en' }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        pawreadLog('english_note_response', {
+          status: response.status, task: payload.task_id || '',
+          error: payload.error_code || '', video: info.mysql_id,
+        });
+        if (!response.ok) {
+          const text = (window.PawreadI18n && window.PawreadI18n.errorText)
+            ? window.PawreadI18n.errorText(payload, response.status)
+            : (payload.error_code || `HTTP ${response.status}`);
+          if (typeof toast === 'function') toast(text, true);
+          return;
+        }
+        watchedTaskId = payload.task_id || watchedTaskId;
+        if (payload.task_id) {
+          currentTaskId = payload.task_id;
+          syncRunningLangOption({
+            task_id: payload.task_id,
+            video_id: info.mysql_id,
+            note_language: payload.note_language || 'en',
+            state: payload.state || 'pending',
+            progress: 0,
+            owner_id: (info.user && info.user.id) || 0,
+            is_mine: true,
+          });
+        }
+        notifySubmitResult(payload);
+      } finally {
+        englishBtn.disabled = false;
+      }
+    });
+  }
+
+  renderMetaTask(null);
+
+  // 切换界面语言后，下拉框里的文案（状态、计数）要按新语言重画。
+  window.addEventListener('pawread:langchange', () => {
+    renderLangOptions();
+    syncPauseResumeButton(taskStates[watchedTaskId]);
+  });
+
+  /* ------------------------------------------------ 语言与任务版本下拉框 */
+
+  //: 语言代码 -> 下拉框里显示的短名。
+  const LANGUAGE_LABELS = {
+    cn: '简体中文', zh: '简体中文', en: 'English', ja: '日本語',
+    ko: '한국어', de: 'Deutsch', es: 'Español', fr: 'Français',
+  };
+  const langItems = document.getElementById('langTaskItems');
+  const langShort = document.getElementById('langTriggerShort');
+  const langStatus = document.getElementById('langTriggerStatus');
+  const langRing = document.getElementById('langTriggerRing');
+  const langRingArc = document.getElementById('langTriggerRingArc');
+  const langDoneIcon = document.getElementById('langTriggerDoneIcon');
+  //: 当前选中的条目 key（笔记 id 或任务 id；空串表示没有可切换的条目）。
+
+  /**
+   * 条目的唯一键：有自己的笔记用 `note:<id>`，纯任务用 `task:<id>`。
+   * @param {object} note 下拉框条目。
+   * @returns {string} 键。
+   */
+  function entryKey(note) {
+    if (note.task_id) return `task:${note.task_id}`;
+    return note.id ? `note:${note.id}` : '';
+  }
+
+  /**
+   * 把一条笔记/任务渲染成下拉框里的一个条目。
+   *
+   * **进行中的任务也可以点**：切过去只换右栏的笔记内容与头部，
+   * 左栏字幕是视频级的共享内容，不随条目切换。
+   * @param {object} note 笔记条目（PAWREAD_VIDEO.notes 的一项）。
+   * @returns {HTMLElement} 条目按钮。
+   */
+  function buildLangOption(note) {
+    const done = note.status === 'complete';
+    const running = note.status === 'running';
+    const key = entryKey(note);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.langOption = key;
+    button.dataset.noteId = String(note.id || 0);
+    if (note.task_id) button.dataset.taskId = note.task_id;
+    const selected = key === entryKey({ id: currentNoteId, task_id: currentTaskId })
+      || (Number(note.id) === currentNoteId && !note.task_id);
+    const percent = Math.max(0, Math.min(100, Number(note.progress) || 0));
+    const languageLabel = LANGUAGE_LABELS[note.language] || note.language;
+    const isPublic = note.visibility === 'public';
+    const owner = note.is_mine ? tr('reader.versionMine')
+      : (note.owner_id ? `#${note.owner_id}` : 'Pawread');
+    const time = note.completed_time || note.created_time || '';
+    const timeText = time ? String(time).slice(0, 16) : '';
+
+    button.className = 'w-full flex flex-col gap-2 px-3 py-2.5 rounded-xl '
+      + 'text-left transition-colors cursor-pointer '
+      + (selected ? 'bg-[#fdf2f8]/85' : 'hover:bg-[#faf5ff]/80');
+    const statusHtml = running
+      ? `<span class="text-[11.5px] font-semibold text-mauve-accent tabular-nums shrink-0">${tr('reader.versionRunning', { percent })}</span>`
+      : `<span class="inline-flex items-center gap-1 text-[11.5px] font-medium text-on-surface tabular-nums shrink-0">
+          <span class="material-symbols-outlined text-[14px] ${done ? 'text-emerald-600' : 'text-mauve-accent'}">${done ? 'check_circle' : 'progress_activity'}</span>
+          <span>${done ? tr('reader.versionDone') : tr('video.working')}</span>
+        </span>`;
+    const progressHtml = running
+      ? `<div class="h-1 w-full rounded-full bg-mauve-accent/15 overflow-hidden">
+          <div class="h-full rounded-full bg-gradient-to-r from-[#d946ef] to-mauve-accent" style="width:${percent}%"></div>
+        </div>`
+      : '';
+    button.innerHTML = `
+      <div class="flex items-center justify-between gap-2 w-full">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="px-2 py-0.5 rounded-md bg-white text-[11px] font-semibold text-on-surface shadow-[0_1px_2px_rgba(0,0,0,0.05)] shrink-0">${languageLabel}</span>
+          <span class="inline-flex items-center gap-0.5 text-[11.5px] text-ink-muted shrink-0">
+            <span class="material-symbols-outlined text-[13px]">${isPublic ? 'public' : 'lock'}</span>
+            <span>${isPublic ? tr('reader.versionPublic') : tr('reader.versionPrivate')}</span>
+          </span>
+          <span class="text-ink-muted text-[11px]">·</span>
+          <span class="text-[12px] font-semibold text-on-surface shrink-0 truncate">${owner}</span>
+        </div>
+        ${statusHtml}
+      </div>
+      ${progressHtml}
+      <div class="flex items-center justify-between text-[11px] text-ink-muted w-full">
+        <span>${note.is_mine ? tr('reader.versionMyTask') : tr('reader.versionCommunity')} · ${languageLabel}</span>
+        <span class="tabular-nums">${timeText}</span>
+      </div>`;
+    return button;
+  }
+
+  /**
+   * 用 WS 的任务事件同步下拉框条目。
+   *
+   * **按任务 id 就地更新**：任务在后台推进、新任务刚创建时页面不会
+   */
+  function normalizeLang(value) {
+    const code = String(value || '').trim().toLowerCase();
+    return ['cn', 'zh-cn', 'zh-hans'].includes(code) ? 'zh' : code;
+  }
+
+  /**
+   * 用 WS / 提交响应同步下拉框。
+   *
+   * 与后端 `resolve_accessible_video` 同一条规则：只保留当前用户
+   * 自己的任务，同视频同语言只有一个条目，进行中的覆盖已完成的。
+   * 别人的任务不进入下拉框；字幕仍是视频级共享内容。
+   */
+  function syncRunningLangOption(job) {
+    if (!Array.isArray(info.notes)) return;
+    const currentOwner = Number((info.user && info.user.id) || 0);
+    const jobOwner = Number(job.owner_id) || 0;
+    // 未登录时后端 owner 是 0；已登录时只接受自己的任务。
+    if (currentOwner ? jobOwner !== currentOwner : jobOwner !== 0) return;
+    const entries = info.notes;
+    const language = normalizeLang(job.note_language || job.language);
+    if (!language) return;
+    const existing = entries.findIndex((note) => normalizeLang(note.language)
+      === language && (note.task_id || note.id));
+    // 下拉框显示综合进度（overall_progress），跨阶段连续、不回退；
+    // 旧快照没有该字段时按后端权重从阶段进度折算。
+    let progress = job.overall_progress;
+    if (progress == null) {
+      const stage3Value = job.stage3_progress;
+      const stage2Value = job.stage2_progress || 0;
+      if (job.state === 'noted') progress = 100;
+      else if (stage3Value != null && (stage3Value >= 100 || stage2Value > 0)) {
+        progress = Math.min(99, 60 + Math.floor(39 * stage2Value / 100));
+      } else if (stage3Value != null) {
+        progress = Math.min(59, 5 + Math.floor(55 * stage3Value / 100));
+      } else progress = job.progress;
+    }
+    progress = Number(progress) || 0;
+    // 与创建规则相反：只有取消/删除才让条目从下拉框消失。
+    const terminal = ['cancelled', 'unavailable']
+      .includes(job.state || '');
+    const entry = existing >= 0 ? entries[existing] : {
+      id: Number(job.note_id || job.video_note_id) || 0,
+      language,
+      visibility: 'private',
+      owner_id: currentOwner,
+      is_mine: true,
+      contributor_id: currentOwner,
+      created_time: '',
+      completed_time: '',
+    };
+    entry.language = language;
+    const jobNoteId = Number(job.note_id || job.video_note_id) || 0;
+    if (jobNoteId) entry.id = jobNoteId;
+    entry.task_id = job.task_id || entry.task_id || '';
+    entry.state = job.state || entry.state || '';
+    entry.detail_key = job.detail_key || entry.detail_key || '';
+    entry.is_mine = true;
+    entry.status = terminal
+      ? (job.state === 'noted' ? 'complete' : job.state)
+      : 'running';
+    entry.progress = terminal ? 100 : progress;
+    if (existing < 0) entries.unshift(entry);
+    renderLangOptions();
+  }
+
+  /**
+   * 重绘下拉条目并同步触发器上的语言/状态。
+   */
+  function renderLangOptions() {
+    const notes = Array.isArray(info.notes) ? info.notes : [];
+    const countLabel = document.getElementById('langTaskCount');
+    if (countLabel) {
+      countLabel.textContent = tr('reader.versionsAvailable',
+        { count: notes.length });
+    }
+    if (langItems) {
+      langItems.innerHTML = '';
+      if (notes.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'px-3 py-4 text-[12px] text-ink-muted';
+        empty.textContent = tr('reader.versionNoVersions');
+        langItems.appendChild(empty);
+      } else {
+        notes.forEach((note) => langItems.appendChild(buildLangOption(note)));
+      }
+    }
+    const current = notes.find((note) => note.task_id
+      && note.task_id === currentTaskId)
+      || notes.find((note) => Number(note.id) === currentNoteId)
+      || notes[0] || null;
+    if (langShort) {
+      langShort.textContent = current
+        ? (LANGUAGE_LABELS[current.language] || current.language)
+        : tr('video.noNotes');
+    }
+    if (langStatus) {
+      const done = current && current.status === 'complete';
+      const running = current && current.status === 'running';
+      langStatus.textContent = current
+        ? (done ? `${tr('video.done')} 100%`
+          : (running ? tr('video.working') : current.status))
+        : '';
+    }
+    if (langRing) langRing.classList.toggle('hidden', !!(current && current.status === 'complete'));
+    if (langDoneIcon) langDoneIcon.classList.toggle('hidden', !(current && current.status === 'complete'));
+    if (langRingArc) langRingArc.setAttribute('stroke-dashoffset',
+      current && current.status === 'complete' ? '0' : '12.06');
+    if (typeof window.pawreadBindLangOptions === 'function') {
+      window.pawreadBindLangOptions();
+    }
+  }
+
+  /**
+   * 切换到某一版笔记/任务。
+   *
+   * **只换右栏**：笔记 Markdown、Notes 头部（语言与状态）。
+   * 左栏字幕属于视频的转录，切换任务时保持不动。
+   * @param {number} noteId 笔记 id（0 表示纯任务）。
+   * @param {HTMLElement} optionButton 被点的条目。
+   * @param {string} taskId 任务 id（纯任务条目才有）。
+   */
+  window.pawreadSelectNote = function (noteId, optionButton, taskId) {
+    currentNoteId = Number(noteId) || 0;
+    currentTaskId = taskId || '';
+    const note = (info.notes || []).find((entry) => {
+      if (taskId && entry.task_id === taskId) return true;
+      if (taskId) return false;
+      // 没有 task_id 的纯笔记条目按 note id 精确匹配。
+      return !entry.task_id && Number(entry.id) === currentNoteId;
+    });
+    // **切到任务条目时以任务的笔记为准**：没有笔记时清空 note_id，
+    // 否则会接着去拉上一个条目的笔记，甚至是一个已删除的 id。
+    info.note_id = note && note.id ? Number(note.id) : 0;
+    if (note) info.note_language = note.language;
+    // **进度卡只跟随选中的任务**：纯笔记条目没有 task_id 时也要
+    // 停止跟随旧任务，不能让别的任务的 WS 消息覆盖当前条目。
+    watchedTaskId = taskId || (note && note.task_id) || '';
+    // 切换只换面板数据源：旧任务的流式内容保留在 noteChunksByTask，
+    // 切回时重画；目标任务若有已收增量先画出来，loadNote 的 409
+    // 分支会保持同一份内容，不白屏、不串话。
+    if (noteFrame !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(noteFrame);
+    }
+    noteFrame = null;
+    currentNoteMarkdown = '';
+    if (hasCurrentNoteChunks()) {
+      if (noteFrame === null) noteFrame = requestAnimationFrame(paintNoteStream);
+    }
+    // 选中任务后立即展示该任务自己的进度，不等下一条 WebSocket 消息。
+    renderTaskProgress(taskStates[watchedTaskId]);
+    // 与 pawnotes 一致：先请求目标条目，拿到内容后才渲染，
+    // 不在请求前把右栏清空。加载失败时保留上一份笔记，避免白屏。
+    if (optionButton) optionButton.blur();
+    renderLangOptions();
+    loadNote();
+  };
+
+  renderLangOptions();
+
+  /* ---------------------------------------------- 临时：暂停/恢复按钮 */
+
+  if (pauseResumeBtn) {
+    pauseResumeBtn.addEventListener('click', async () => {
+      const taskId = watchedTaskId;
+      const action = pauseResumeBtn.dataset.action || '';
+      if (!taskId || pauseResumeBtn.disabled) return;
+      if (action !== 'pause' && action !== 'resume') return;
+      pauseResumeBtn.disabled = true;
+      pawreadLog('video_task_pause_resume_click', {
+        task: taskId, action, video: info.mysql_id,
+      });
+      // 后端没有 /pause 接口：暂停走 /cancel（写 Redis 取消标记 + 取消在途 LLM），
+      // 恢复走 /resume。拼错路径会直接 404，任务不会停。
+      const endpoint = action === 'pause' ? 'cancel' : 'resume';
+      try {
+        const response = await fetch(`/api/jobs/${encodeURIComponent(taskId)}/${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        const payload = await response.json().catch(() => ({}));
+        pawreadLog('video_task_pause_resume_response', {
+          status: response.status, task: payload.task_id || taskId,
+          error: payload.error_code || '', action,
+        });
+        if (!response.ok) {
+          const text = (window.PawreadI18n && window.PawreadI18n.errorText)
+            ? window.PawreadI18n.errorText(payload, response.status)
+            : (payload.error_code || `HTTP ${response.status}`);
+          if (typeof toast === 'function') toast(text, true);
+          syncPauseResumeButton(taskStates[taskId]);
+          return;
+        }
+        if (typeof toast === 'function') {
+          toast(tr(action === 'pause' ? 'video.taskPaused' : 'video.taskResumed'));
+        }
+        // 状态最终以 WS 广播为准；这里先按动作乐观切换，避免按钮文案停在旧动作。
+        const current = taskStates[taskId] || {};
+        syncPauseResumeButton({
+          ...current,
+          task_id: taskId,
+          state: action === 'pause' ? 'paused' : 'pending',
+        });
+      } catch (error) {
+        pawreadLog('video_task_pause_resume_error', { message: String(error) });
+        if (typeof toast === 'function') toast(String(error), true);
+        syncPauseResumeButton(taskStates[taskId]);
+      }
+    });
+  }
+
+  /* ---------------------------------------------- 临时：还原任务状态按钮 */
+
+  const resetBtn = document.getElementById('resetVideoStateBtn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', async () => {
+      if (resetBtn.disabled) return;
+      resetBtn.disabled = true;
+      pawreadLog('video_state_reset_click', { video: info.mysql_id });
+      try {
+        const response = await fetch(
+          `/api/videos/${info.mysql_id}/reset-state`, { method: 'POST' });
+        const payload = await response.json().catch(() => ({}));
+        pawreadLog('video_state_reset_response', {
+          status: response.status, video: info.mysql_id,
+          error: payload.error_code || '',
+        });
+        if (!response.ok) {
+          if (typeof toast === 'function') {
+            toast(payload.error_code || `HTTP ${response.status}`, true);
+          }
+          return;
+        }
+        if (typeof toast === 'function') toast(tr('video.resetDone'));
+        // 服务端已经删掉任务和笔记；先清掉本页缓存，避免 reload 前
+        // 旧的 WebSocket 状态又把「running」画回来。
+        watchedTaskId = '';
+        currentTaskId = '';
+        syncPauseResumeButton(null);
+        currentNoteId = 0;
+        info.notes = [];
+        info.note_id = 0;
+        clearNoteChunks();
+        Object.keys(taskStates).forEach((key) => delete taskStates[key]);
+        lastJobState = '';
+        stage2Value = 0;
+        stage3Value = 0;
+        if (typeof renderLangOptions === 'function') renderLangOptions();
+        if (typeof renderNote === 'function') renderNote('');
+        setStage2(0, tr('video.waiting'));
+        setStage3(0, tr('video.waiting'));
+        setTimeout(() => location.reload(), 600);
+      } finally {
+        resetBtn.disabled = false;
       }
     });
   }
@@ -1024,4 +1977,6 @@
   // 所有依赖（cards、activeCard 等）都已初始化，这里再做首次同步。
   syncProgress();
   loadNote();
+  // 已有字幕全量补渲染一次，之后靠 WS 增量追加。
+  loadTranscript();
 })();

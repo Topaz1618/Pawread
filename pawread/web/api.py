@@ -32,6 +32,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import time
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -40,11 +42,12 @@ from typing import Any, Dict, List, Optional
 import tornado.web
 import tornado.websocket
 
-from . import auth, db, pipeline, task_state
+from . import auth, db, pipeline, task_state, video_pipeline
 from . import user_llm
 from ..logging_util import log as _log
 from .base import BaseHandler
 from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
+                   VideoNoteAlreadyExists, VideoTaskAlreadyExists,
                    has_llm_credentials_async)
 from .quota import quota_gate
 from .security import encrypt_api_key, mask_api_key
@@ -1645,39 +1648,66 @@ class VideoTranscribeHandler(BaseHandler):
         Returns:
             无。
         """
+        request_id = uuid.uuid4().hex[:12]
+        started_at = time.monotonic()
+        raw_body = self.request.body.decode("utf-8", errors="replace")
+        _log(f"video_{request_id}_transcribe_button_received",
+             api_event="transcribe", request_id=request_id,
+             raw_video_id=video_id, body=raw_body,
+             query=self.request.query)
         try:
             numeric_id = int(video_id)
         except ValueError:
+            _log("video_api_rejected", api_event="transcribe",
+                 request_id=request_id, reason="videoIdInvalid",
+                 raw_video_id=video_id, status=400,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
             self.write_error("videoIdInvalid", 400)
             return
 
         video = await db.fetch_video(numeric_id)
         if video is None:
+            _log("video_api_rejected", api_event="transcribe",
+                 request_id=request_id, reason="videoNotFound",
+                 video_id=numeric_id, status=404,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
             self.write_error("videoNotFound", 404)
             return
         user = await auth.current_user(self)
         owner_id = int((user or {}).get("id") or 0)
         if not await db.video_is_accessible(numeric_id, owner_id):
+            _log("video_api_rejected", api_event="transcribe",
+                 request_id=request_id, reason="accessDenied",
+                 video_id=numeric_id, owner=owner_id, status=404,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
             self.write_error("videoNotFound", 404)
             return
 
         # **目标语言缺省为视频自身语言**：请求没带 `note_language`
         # 时不应该默默按中文生成笔记（视频可能根本不是中文）。
         # 前端可以在 body 或 `?lang=` 里指定。
-        requested = str(
-            (self.json_body() or {}).get("note_language") or "").strip()
+        body = self.json_body()
+        requested = str(body.get("note_language") or "").strip()
         if not requested:
             requested = str(self.get_query_argument("lang", "") or "").strip()
-        note_language = (requested or video.get("language") or "cn")
-        _log("video_transcribe_request", video_id=numeric_id,
-             owner=owner_id, language=note_language,
+        note_language = (requested or video.get("language") or "zh")
+        # 视频接口统一使用项目语言代码：中文写 `zh`，`cn` 是旧别名。
+        if note_language == "cn":
+            note_language = "zh"
+        _log("video_transcribe_request", request_id=request_id,
+             video_id=numeric_id, owner=owner_id, language=note_language,
+             raw_body=raw_body, has_language_key="note_language" in body,
              file=video.get("file_path") or "",
              bytes=video.get("file_bytes") or 0)
+        _log("video_transcribe_processing", request_id=request_id,
+             video_id=numeric_id, owner=owner_id, language=note_language)
         # **没有模型凭据就别建任务**：任务一跑就失败、进度条走到 100%
         # 却没有笔记，用户只会看到一次莫名其妙的失败。
         if not await has_llm_credentials_async(owner_id):
-            _log("video_transcribe_rejected", video_id=numeric_id,
-                 owner=owner_id, reason="noLlmCredentials")
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=400, error_code="videoTranscribeNoKey",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
             self.write_error("videoTranscribeNoKey", 400)
             return
         try:
@@ -1685,19 +1715,79 @@ class VideoTranscribeHandler(BaseHandler):
                 video, owner_id=owner_id, note_language=note_language)
         except MissingLLMCredentials:
             # 并发窗口里 Key 刚好没了：同样按「缺凭据」处理。
-            _log("video_transcribe_rejected", video_id=numeric_id,
-                 owner=owner_id, reason="noLlmCredentials")
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=400, error_code="videoTranscribeNoKey",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
             self.write_error("videoTranscribeNoKey", 400)
             return
-        if job is None:
-            # 同一视频同一语言已有在跑的任务，不重复建。
-            _log("video_transcribe_rejected", video_id=numeric_id,
-                 owner=owner_id, reason="alreadyRunning")
-            self.write_json({"error_code": "videoTranscribeRunning"}, 409)
+        except VideoTaskAlreadyExists:
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=409, error_code="videoTranscribeRunning",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error("videoTranscribeRunning", 409)
             return
-        _log("video_transcribe_accepted", task_id=job.task_id,
-             video_id=numeric_id, owner=owner_id)
-        self.write_json({"task_id": job.task_id, "video_id": numeric_id})
+        except VideoNoteAlreadyExists:
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=409, error_code="noteLanguageExists",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error("noteLanguageExists", 409)
+            return
+        if job is None:
+            # 保留旧行为：没有任务可返回时报冲突。
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=409, error_code="videoTranscribeRunning",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error("videoTranscribeRunning", 409)
+            return
+        task_id = getattr(job, "task_id", "") or ""
+        _log("video_transcribe_accepted", request_id=request_id,
+             task_id=task_id, video_id=numeric_id, owner=owner_id,
+             language=note_language)
+        _log("video_api_response", api_event="transcribe",
+             request_id=request_id, video_id=numeric_id, owner=owner_id,
+             status=200, task_id=task_id, language=note_language,
+             request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+        self.write_json({"task_id": job.task_id, "video_id": numeric_id,
+                         "state": getattr(job, "state", "") or "",
+                         "note_language": (getattr(job, "note_language", "")
+                                           or note_language)})
+
+
+class VideoTranscriptHandler(BaseHandler):
+    """视频字幕全量读取（`GET /api/videos/<video_id>/transcript`）。
+
+    **字幕是视频级的内容，不按任务区分**：同一视频的所有语言任务
+    共用同一条转录。页面加载时读一次全量，之后靠 WebSocket 增量追加；
+    断线重连或切换任务时也可以再读一次而不影响已渲染的内容。
+
+    **权限与播放一致**：能播放这个视频的人才能读它的字幕。
+    """
+
+    async def get(self, video_id: str) -> None:
+        """返回字幕段与译文。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            self.write_error("videoIdInvalid", 400)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await db.video_is_accessible(numeric_id, owner_id):
+            self.write_error("videoNotFound", 404)
+            return
+        segments = await video_pipeline.transcript_segments(numeric_id)
+        self.write_json({"video_id": numeric_id, "segments": segments})
 
 
 class VideoNoteHandler(BaseHandler):
@@ -1765,12 +1855,119 @@ async def _video_note_readable(note: Dict[str, Any], owner_id: int) -> bool:
     """
     if int(note.get("is_deleted") or 0):
         return False
-    if owner_id and int(note.get("user_id") or 0) == owner_id:
+    note_owner = int(note.get("user_id") or 0)
+    # 公共库的笔记（所有者 0）对所有人可读，与 pipeline.note_is_readable 一致。
+    if note_owner == pipeline.PUBLIC_OWNER_ID:
+        return True
+    if owner_id and note_owner == owner_id:
         return True
     if note.get("visibility") != "public":
         return False
     return await db.video_is_accessible(int(note.get("video_id") or 0),
                                        owner_id)
+
+
+class VideoStateResetHandler(BaseHandler):
+    """重置视频的派生状态（`POST /api/videos/<video_id>/reset-state`）。
+
+    **临时测试接口**：清掉字幕、字幕片段和笔记，用来反复验证
+    提取链路。视频本身与访问关系不动，磁盘上的字幕/笔记文件
+    一并删除，避免下次又复用旧内容。
+    """
+
+    async def post(self, video_id: str) -> None:
+        """删除派生数据。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        request_id = uuid.uuid4().hex[:12]
+        started_at = time.monotonic()
+        raw_body = self.request.body.decode("utf-8", errors="replace")
+        _log(f"video_{request_id}_reset_button_received",
+             api_event="reset", request_id=request_id,
+             raw_video_id=video_id, body=raw_body,
+             query=self.request.query)
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            _log("video_api_response", api_event="reset",
+                 request_id=request_id, status=400,
+                 error_code="videoIdInvalid", raw_video_id=video_id,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error("videoIdInvalid", 400)
+            return
+        video = await db.fetch_video(numeric_id)
+        if video is None:
+            _log("video_api_response", api_event="reset",
+                 request_id=request_id, status=404,
+                 error_code="videoNotFound", video_id=numeric_id,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error("videoNotFound", 404)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        # **只允许视频的所有者重置**：能看公开视频不等于能删它的数据。
+        # 未登录时 owner_id 是 0，与公共库所有者（user_id=0）对应，
+        # 本地无登录的开发环境靠这条规则才能用。
+        links = await db.list_video_user_videos(numeric_id)
+        is_owner = any(
+            int(link.get("user_id") or 0) == owner_id for link in links)
+        if not is_owner:
+            _log("video_api_response", api_event="reset",
+                 request_id=request_id, status=404,
+                 error_code="videoNotFound", video_id=numeric_id,
+                 owner=owner_id,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error("videoNotFound", 404)
+            return
+        _log("video_state_reset_processing", request_id=request_id,
+             video_id=numeric_id, user_id=owner_id)
+
+        # 磁盘文件先删：库里的路径一旦删掉就找不回文件名了。
+        deleted_files = 0
+        for transcript in await db.list_video_transcripts(numeric_id):
+            path_text = transcript.get("file_path") or ""
+            if path_text and Path(path_text).exists():
+                Path(path_text).unlink()
+                deleted_files += 1
+        for note in await db.list_video_notes(numeric_id, include_deleted=True):
+            path_text = note.get("file_path") or ""
+            if path_text and Path(path_text).exists():
+                Path(path_text).unlink()
+                deleted_files += 1
+
+        # 库里没登记路径的文件也要清：目录按视频 id 划分，
+        # 只删这个视频自己的两个目录，不碰其他视频。
+        from . import resume
+        data_root = resume.NOTES_STATE_DIR.parent
+        transcript_dir = data_root / "video_transcripts" / str(numeric_id)
+        if transcript_dir.is_dir():
+            shutil.rmtree(transcript_dir)
+        notes_root = data_root / "video_notes"
+        if notes_root.is_dir():
+            for owner_dir in notes_root.iterdir():
+                video_dir = owner_dir / str(numeric_id)
+                if video_dir.is_dir():
+                    shutil.rmtree(video_dir)
+
+        counts = await db.reset_video_derived_state(numeric_id)
+        # **任务记录也要清**：只清 MySQL 的话，内存 `_jobs` 里还留着旧任务，
+        # 下次点「提取字幕」会命中它，Redis 的任务 HASH 也让下拉框继续
+        # 显示一条永远不会动的条目。这里按该视频精确删除，不波及别的视频。
+        cleaned_tasks = await JOB_RUNNER.purge_video_tasks(numeric_id)
+        result = {"ok": True, "files": deleted_files,
+                  "purged_tasks": cleaned_tasks, **counts}
+        _log("video_state_reset", request_id=request_id,
+             video_id=numeric_id, user_id=owner_id,
+             files=deleted_files, purged_tasks=cleaned_tasks, **counts)
+        _log("video_api_response", api_event="reset", request_id=request_id,
+             video_id=numeric_id, owner=owner_id, status=200, result=result,
+             request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+        self.write_json(result)
 
 
 class JobsSocketHandler(tornado.websocket.WebSocketHandler):
@@ -1836,7 +2033,7 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
 
         **两种负载共用一条连接**：进度消息由这里包成
         `{"type": "job", "job": ...}`；字幕/译文这类事件由
-        `_broadcast_transcript` 等直接给出 `{"type": "transcript", ...}`，
+        `_send_transcript_segment` 等直接给出 `{"type": "transcript", ...}`，
         已经成型，不能再套一层 `job` 包装，否则前端按 `msg.type`
         分发时永远匹配不到 `transcript`。
 

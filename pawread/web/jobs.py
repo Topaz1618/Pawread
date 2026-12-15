@@ -43,6 +43,7 @@ import os
 import shutil
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -187,6 +188,21 @@ def llm_tier() -> str:
 #: 而不是建一个注定失败的任务。
 class MissingLLMCredentials(Exception):
     """平台和用户都没有配置模型 API Key。"""
+
+
+class VideoTaskAlreadyExists(Exception):
+    """当前用户同视频同语言已有未终结任务。
+
+    接口层返回明确的冲突错误码；不返回旧任务 id、不自动继续、
+    不自动切换下拉框。
+    """
+
+
+class VideoNoteAlreadyExists(Exception):
+    """同视频同语言已有可读笔记。
+
+    别人的公开笔记与自己的笔记都算：重复生成只会覆盖同一份笔记。
+    """
 
 
 async def has_llm_credentials_async(owner_id: int = 0) -> bool:
@@ -336,14 +352,15 @@ class Job:
     """
 
     def __init__(self, task_id: str, title: str, owner_id: int = 0,
-                 author: str = "", note_language: str = "cn",
+                 author: str = "", note_language: str = "zh",
                  visibility: str = "private",
                  origin: str = task_state.ORIGIN_SEARCH) -> None:
         self.task_id = task_id
         self.owner_id = owner_id
         self.title = title
+        self.note_language = ("zh" if str(note_language).lower() == "cn"
+                              else note_language)
         self.author = author
-        self.note_language = note_language
         self.visibility = visibility
         # ★ 任务来源 —— 决定走上传路径还是检索路径。
         # ★ 它必须跟着任务活过重启（存在 Redis 的任务 HASH 里），
@@ -388,6 +405,15 @@ class Job:
         #: 书籍任务两者都是 `None`。
         self.video_id: Optional[int] = None
         self.video_note_id: Optional[int] = None
+        #: 字幕源语言（视频音轨/字幕流语言），不是笔记目标语言。
+        #: 字幕进度按「视频 + 该语言」共享，检查点与镜像都用它定位同一行、
+        #: 同一个 Redis 进度键；笔记语言不同也读同一份。
+        self.transcript_language: str = ""
+        #: 建任务时命中的已有任务：`""` 表示新建，
+        #: `"running"` 表示同语言已有任务在跑，
+        #: `"resumable"` 表示同语言有暂停/中断的任务等待用户手动继续。
+        #: 接口把它带回前端，让用户知道点按钮之后到底发生了什么。
+        self.submit_reused = ""
         self.book_id: Optional[int] = None
         self.version_id: Optional[int] = None
         self.note_id: Optional[int] = None
@@ -398,6 +424,43 @@ class Job:
         self.upload_filename = ""
         self.upload_bytes = 0
         self.created_at = time.time()
+
+    def get_overall_progress(self) -> int:
+        """计算跨阶段连续的综合进度（0–100）。
+
+        下拉框与任务列表显示这个值，不直接显示某一段的阶段进度：
+        阶段条各自从 0 走到 100，但阶段切换时综合进度不归零。
+
+        视频任务权重：上传（stage1）0–5、提取字幕（stage3）5–60、
+        生成笔记（stage2）60–99，完成为 100（阶段边界连续）。书籍任务：
+        获取资源（stage1）0–40、生成笔记（stage2）40–99。
+        字幕未完成时 stage3 决定进度；stage3 已到 100 后按笔记进度走。
+
+        Returns:
+            综合进度百分比。
+        """
+        if self.state == task_state.STATE_NOTED:
+            return 100
+        stage2 = self.stage2_progress or 0
+        if getattr(self, "video_id", None):
+            stage3 = self.stage3_progress
+            noting = (self.state == task_state.STATE_NOTING
+                      or stage2 > 0
+                      or (stage3 or 0) >= 100)
+            if noting and stage3 is not None:
+                return min(99, 60 + int(39 * stage2 / 100))
+            if stage3 is not None:
+                return min(59, 5 + int(55 * stage3 / 100))
+            return min(5, int((self.stage1_progress or 0) * 5 / 100))
+        # 书籍任务：stage1 获取资源，stage2 生成笔记。
+        if self.state == task_state.STATE_NOTING or stage2 > 0 \
+                or (self.stage2_progress is not None
+                    and (self.stage1_progress or 0) >= 100):
+            return min(99, 40 + int(59 * stage2 / 100))
+        base = self.stage1_progress
+        if base is None:
+            base = self.progress or 0
+        return min(40, int(base * 40 / 100))
 
     def to_dict(self, resource: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """转为可 JSON 序列化的字典。
@@ -424,6 +487,9 @@ class Job:
             "detail_params": self.detail_params,
             "error": self.error,
             "progress": self.progress,
+            # 下拉框显示的综合进度：由各阶段进度按权重组合，
+            # 跨阶段连续、单调不回退（见 get_overall_progress）。
+            "overall_progress": self.get_overall_progress(),
             # ★ 阶段进度可能是 `None` ——
             # ★ 「字段缺失」与「进度是 0」是两回事。
             # ★ 前端靠这个区分：字段缺失 + 状态已完成阶段一 → 显示 100%。
@@ -821,7 +887,7 @@ class JobRunner:
     def submit(self, titles: List[str],
                authors: Optional[List[str]] = None,
                owner_id: int = 0,
-               note_language: str = "cn",
+               note_language: str = "zh",
                visibility: str = "private",
                skipped: Optional[List[Dict[str, Any]]] = None) -> List[Job]:
         """提交一批书名。
@@ -890,6 +956,8 @@ class JobRunner:
             visibility=job.visibility,
             upload_filename=job.upload_filename or "",
             upload_bytes=job.upload_bytes or 0,
+            video_id=getattr(job, "video_id", 0) or 0,
+            video_note_id=getattr(job, "video_note_id", 0) or 0,
             state=job.state,
         )
         # 行写成功之后才登记 —— `_set_state` 据此决定要不要写库。
@@ -1406,6 +1474,11 @@ class JobRunner:
                     str(job.book_id) if job.book_id else "")
                 job.version_id = _optional_int(record.get("book_version_id"))
                 job.note_id = _optional_int(record.get("note_id"))
+                # **视频任务的身份要读回来**：重启后 `_jobs` 是空的，
+                # 不恢复 `video_id` 的话同视频同语言的去重查不到它，
+                # 用户能再建一个一模一样的任务；下拉框也认不出它属于哪个视频。
+                job.video_id = _optional_int(record.get("video_id"))
+                job.video_note_id = _optional_int(record.get("video_note_id"))
                 job.upload_filename = record.get("upload_filename") or ""
                 job.upload_bytes = int(record.get("upload_bytes") or 0)
                 try:
@@ -1451,6 +1524,31 @@ class JobRunner:
             # ★ 变成「用这一本」而不是直接处理上传的文件。
             origin=record.get("origin") or task_state.ORIGIN_SEARCH,
         )
+
+    def _hydrate_from_record(self, job: Job,
+                             record: Dict[str, Any]) -> None:
+        """把任务记录里的视频相关字段补到 `Job` 上。
+
+        `_job_from_record` 只负责通用字段；视频任务还需要 `video_id`、
+        `video_note_id`、`note_id` 和进度，缺任何一个前端都找不到
+        它属于哪个视频、该显示多少进度。
+
+        Args:
+            job: 由记录转换出的任务。
+            record: 任务记录（MySQL 行或 Redis HASH）。
+
+        Returns:
+            无。
+        """
+        job.video_id = _optional_int(record.get("video_id"))
+        job.video_note_id = _optional_int(record.get("video_note_id"))
+        job.note_id = _optional_int(record.get("note_id"))
+        job.state = record.get("state") or job.state
+        job.progress = int(record.get("progress") or 0)
+        job.stage1_progress = _read_optional_int(record.get("stage1_progress"))
+        job.stage2_progress = _read_optional_int(record.get("stage2_progress"))
+        job.stage3_progress = _read_optional_int(record.get("stage3_progress"))
+        job.transcript_language = record.get("transcript_language") or ""
 
     async def _reconcile_chunks(self, task_id: str) -> Dict[str, int]:
         """核对一个任务的块记录与磁盘文件是否一致。
@@ -1562,38 +1660,83 @@ class JobRunner:
     async def submit_video_transcription(self, video: Dict[str, Any],
                                          owner_id: int = 0,
                                          note_language: str = "cn"
-                                         ) -> Optional[Job]:
-        """为一个已有视频创建「提取字幕 → 生成笔记」任务。
+                                         ) -> Job:
+        """为已有视频创建一个语言笔记任务。
 
-        **与书籍的 submit_note_for_book 对称**：文件已经在 CAS 里，
-        不检索、不下载，直接进入转录阶段。
+        **这是「新建语言笔记」按钮，不是「开始提取字幕」按钮**：
+        字幕提取是任务内部的共享阶段，不能拿字幕状态当建任务依据。
 
-        **同一视频同一语言只留一个在跑的任务**：重复点按钮不该在
-        队列里堆一串一模一样的任务。
+        建任务前置检查按顺序：
+        1. LLM 凭据；
+        2. 当前用户同视频同语言未终结任务 → 冲突；
+        3. 同视频同语言可读笔记（自己的 / 公开的）→ 冲突；
+        4. 别人的任务不参与去重（只有别人公开的笔记会拦）；
+        5. 加锁后复查再创建，避免并发重复。
 
         Args:
             video: `video` 表记录（含 `id`、`file_path`、`language`）。
             owner_id: 发起者 id。
-            note_language: 笔记输出语言，也是内嵌字幕的语言偏好。
+            note_language: 笔记输出语言。
 
         Returns:
-            新任务；已有同视频同语言的可续任务时返回 None。
+            新建的任务。
+
+        Raises:
+            MissingLLMCredentials: 没有可用模型凭据。
+            VideoTaskAlreadyExists: 当前用户同语言已有未终结任务。
+            VideoNoteAlreadyExists: 同语言已有可读笔记。
         """
         video_id = int(video["id"])
+        _log("video_submit_received", video_id=video_id, owner=owner_id,
+             note_language=note_language, file=video.get("file_path") or "")
         # **缺 Key 就别建任务**：任务一跑就失败、进度条走到 100% 却
         # 没有笔记，用户只会看到一次莫名其妙的失败。在这里提前拦下，
         # 由接口层返回明确的错误。
         if not await has_llm_credentials_async(owner_id):
-            _log("video_transcribe_rejected", video_id=video_id,
-                 owner=owner_id, reason="noLlmCredentials")
+            _log("video_credential_check", video_id=video_id,
+                 owner=owner_id, available=False)
             raise MissingLLMCredentials()
-        for existing in self._jobs.values():
+        _log("video_credential_check", video_id=video_id,
+             owner=owner_id, available=True)
+        # **同一用户同一视频同一语言只留一个未终结任务**：
+        # 只按 owner 过滤，别人的任务不拦我；别人的公开笔记另按笔记规则拦。
+        # 除了明确删除/取消，所有状态都占着这个语言名额：
+        # pending、transcribing、noting、paused、interrupted、noted 等。
+        terminal = (task_state.STATE_CANCELLED,)
+        for existing in list(self._jobs.values()):
             if (existing.video_id == video_id
                     and existing.owner_id == owner_id
                     and existing.note_language == note_language
-                    and existing.state in task_state.RESUMABLE_STATES):
-                return None
+                    and existing.state not in terminal):
+                _log("video_task_duplicate", video_id=video_id,
+                     owner=owner_id, language=note_language,
+                     task_id=existing.task_id, state=existing.state,
+                     source="memory")
+                raise VideoTaskAlreadyExists()
+        # **内存里没有不代表没有**：进程重启后 `_jobs` 是空的，
+        # MySQL 里的任务还在。这里也只查当前用户的任务。
+        recorded = await db.find_running_video_task(video_id, note_language,
+                                                    owner_id)
+        if recorded is not None:
+            _log("video_task_duplicate", video_id=video_id,
+                 owner=owner_id, language=note_language,
+                 task_id=recorded.get("task_id"), source="mysql")
+            raise VideoTaskAlreadyExists()
+        # **已有可读笔记就不能再建**：同一用户同一视频同一语言只有一行
+        # video_note；别人的公开笔记也已经满足「这个语言已有笔记」。
+        for note in await db.list_video_notes(video_id):
+            if str(note.get("language") or "") != note_language:
+                continue
+            note_owner = int(note.get("user_id") or 0)
+            if note_owner == owner_id or note.get("visibility") == "public":
+                _log("video_note_duplicate", video_id=video_id,
+                     owner=owner_id, language=note_language,
+                     note_id=note.get("id"), note_owner=note_owner,
+                     visibility=note.get("visibility") or "")
+                raise VideoNoteAlreadyExists()
         task_id = task_state.new_task_id()
+        _log("video_submit_checks_passed", video_id=video_id,
+             owner=owner_id, note_language=note_language, task_id=task_id)
         # 资源信息先写 Redis 再入队 —— 与书籍路径同样的顺序要求：
         # worker 处理时从 Redis 读文件路径，先入队后写会读到空路径。
         await task_state.write_resource(task_id,
@@ -1603,12 +1746,110 @@ class JobRunner:
                   origin=task_state.ORIGIN_UPLOAD)
         job.video_id = video_id
         with self._lock:
+            # **锁内复查**：两个并发请求都通过前面的检查后，
+            # 只有第一个能把任务写进 `_jobs`；第二个在这里直接冲突。
+            for existing in self._jobs.values():
+                if (existing.video_id == video_id
+                        and existing.owner_id == owner_id
+                        and existing.note_language == note_language
+                        and existing.state not in terminal):
+                    _log("video_task_duplicate", video_id=video_id,
+                         owner=owner_id, language=note_language,
+                         task_id=existing.task_id, state=existing.state,
+                         source="lock")
+                    raise VideoTaskAlreadyExists()
             self._jobs[task_id] = job
             self._order.append(task_id)
         await self.register_task(job)
         self._enqueue(task_id, job, "视频字幕提取",
                       video_id=video_id, language=note_language)
+        _log("video_submit_enqueued", video_id=video_id, owner=owner_id,
+             note_language=note_language, task_id=task_id,
+             state=getattr(job, "state", "") or "")
         return job
+
+    async def purge_video_tasks(self, video_id: int) -> int:
+        """清掉一个视频在内存与 Redis 里的全部任务记录。
+
+        **只清这一个视频**：按 `video_id` 过滤内存 `_jobs` 与 Redis 的任务
+        HASH，逐个删除它的任务键与进度键。别的视频的任务不动。
+
+        **保留中止标记**：正在跑的 worker 每处理一块前读这个标记。
+        标记一起删掉的话 worker 会继续跑，并把刚删掉的进度键重新写回来
+        （日志里 reset 之后还出现 `segments_checkpoint` 就是这个原因）。
+        标记留到 TTL 过期。
+
+        **删完自检**：再列一次该视频的任务，数量必须为 0 才返回。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            清掉的任务数量。
+        """
+        purged_ids: List[str] = []
+        _log("video_purge_received", video_id=video_id)
+        targets = [job for job in list(self._jobs.values())
+                   if int(job.video_id or 0) == video_id]
+        for job in targets:
+            _log("video_task_purge", task_id=job.task_id, video_id=video_id,
+                 state=job.state, progress=job.progress)
+            try:
+                await task_state.request_cancel(job.task_id)
+            except Exception as exc:      # noqa: BLE001 - Redis 不可用不阻断重置
+                _log("video_task_purge_cancel_failed", task_id=job.task_id,
+                     error=f"{type(exc).__name__}: {exc}")
+            job.state = task_state.STATE_CANCELLED
+            job._purged = True
+            job.detail = "已重置"
+            job.detail_key = ""
+            job.detail_params = {}
+            with self._lock:
+                self._jobs.pop(job.task_id, None)
+                if job.task_id in self._order:
+                    self._order.remove(job.task_id)
+                self._enqueued_at.pop(job.task_id, None)
+            try:
+                await task_state.delete_task(job.task_id, keep_cancel=True)
+            except Exception as exc:      # noqa: BLE001 - 同上
+                _log("video_task_purge_delete_failed", task_id=job.task_id,
+                     error=f"{type(exc).__name__}: {exc}")
+            purged_ids.append(job.task_id)
+        # **Redis 里还有恢复出来的旧任务**（进程重启后 `_jobs` 可能不含
+        # 它们），同样按 video_id 精确删掉。这里只收任务 id，不把
+        # 任务字典混进 targets，否则下一轮取 `task_id` 会抛异常、
+        # 整个循环中断，剩下的任务一个都删不掉。
+        try:
+            for task in await task_state.list_all_tasks():
+                try:
+                    task_video_id = int(task.get("video_id") or 0)
+                except (TypeError, ValueError):
+                    continue
+                task_id = str(task.get("id") or "")
+                if task_video_id != video_id or not task_id:
+                    continue
+                if task_id in purged_ids:
+                    continue
+                await task_state.request_cancel(task_id)
+                await task_state.delete_task(task_id, keep_cancel=True)
+                purged_ids.append(task_id)
+        except Exception as exc:          # noqa: BLE001 - Redis 不可用不阻断重置
+            _log("video_task_purge_list_failed", video_id=video_id,
+                 error=f"{type(exc).__name__}: {exc}")
+        # **自检**：删完之后该视频在 Redis 里不应该还有任务。
+        remaining = 0
+        try:
+            for task in await task_state.list_all_tasks():
+                try:
+                    if int(task.get("video_id") or 0) == video_id:
+                        remaining += 1
+                except (TypeError, ValueError):
+                    continue
+        except Exception:                 # noqa: BLE001 - 不可用就没法自检
+            remaining = -1
+        _log("video_task_purge_done", video_id=video_id,
+             purged=len(purged_ids), remaining=remaining)
+        return len(purged_ids)
 
     async def cancel(self, task_id: str) -> bool:
         """暂停任务。
@@ -1866,6 +2107,15 @@ class JobRunner:
             detail_key: 状态说明的翻译键。
             detail_params: 翻译键的插值参数。
         """
+        # **已重置的任务不再写回**：reset 会从 `_jobs` 移除任务并删掉
+        # 它的 Redis 键与 MySQL 行，被中止的 worker 若在收尾时继续
+        # `_set_state`，会把刚清掉的任务记录和进度重新写出来。
+        # 测试里会直接构造没有登记到队列的 Job；只在任务原先登记过、
+        # 现在被 reset 移除时才跳过，`_set_state` 自身仍可推进裸 Job。
+        if getattr(job, "_purged", False):
+            _log("state_skipped", job.task_id, state=state,
+                 reason="taskPurged")
+            return
         job.state = state
         if detail:
             job.detail = detail
@@ -1905,12 +2155,17 @@ class JobRunner:
                 book_id=job.book_id,
                 book_version_id=job.version_id,
                 note_id=job.note_id,
+                video_id=getattr(job, "video_id", 0) or 0,
+                video_note_id=getattr(job, "video_note_id", 0) or 0,
                 state=state,
-                progress=job.progress,
+                progress=job.get_overall_progress(),
                 error=job.error or "",
             )
+        # Redis/下拉框读的 progress 是综合进度：阶段进度只写各自阶段键。
+        # 这样进笔记阶段 stage2=0 时，下拉不再从字幕进度掉回 0%。
         await task_state.set_state(job.task_id, state, detail=detail,
-                                   progress=progress, error=job.error)
+                                   progress=job.get_overall_progress(),
+                                   error=job.error)
         await task_state.update_task(
             job.task_id,
             detail_key=job.detail_key,
@@ -2016,6 +2271,12 @@ class JobRunner:
                 stage2_detail_params=json.dumps(
                     job.stage2_detail_params, ensure_ascii=False))
 
+        # 阶段字段已更新后，再把综合进度回写 Redis 与任务 HASH，
+        # 保证 _set_state 入口先写的旧综合进度被最新值覆盖。
+        job.progress = job.get_overall_progress()
+        await task_state.set_state(job.task_id, state, detail=detail,
+                                   progress=job.get_overall_progress(),
+                                   error=job.error)
         # 阶段进度、阶段与说明一并落库 —— 重启后从 MySQL 恢复时
         # 卡片上两条进度条要显示重启前的样子。
         if resume.is_persisted(job.task_id):
@@ -2023,8 +2284,10 @@ class JobRunner:
                 job.task_id,
                 stage=task_state.STATE_STAGE.get(
                     state, task_state.STAGE_ACQUIRE),
+                progress=job.get_overall_progress(),
                 stage1_progress=job.stage1_progress or 0,
                 stage2_progress=job.stage2_progress or 0,
+                stage3_progress=job.stage3_progress or 0,
                 detail_key=job.detail_key or "",
                 detail_params=json.dumps(
                     job.detail_params, ensure_ascii=False)
@@ -2249,6 +2512,13 @@ class JobRunner:
                                   "正在生成笔记",
                                   detail_key="job.detail.noting")
             await self._read(job)
+        except db.NoteQuotaError:
+            # 笔记名额被占：同一视频同一语言的公开笔记名额已经用掉。
+            # 复用字幕不会绕过这条规则，必须给用户明确的说明。
+            await self._set_state(
+                job, task_state.STATE_FAILED, 0,
+                "该视频此语言的笔记名额已被占用",
+                detail_key="job.detail.noteQuota")
         except QuotaExhaustedError:
             # 免费额度用尽不是故障，是产品提示 —— 引导用户配自己的 Key。
             await self._set_state(
@@ -2636,6 +2906,9 @@ class JobRunner:
         from . import transcribe
 
         self._segment_checkpoint_at = time.monotonic()
+        # 锁的续期信息：拿到锁后填，提取结束清空。先置空，
+        # 复用路径与提前失败时 `_renew_transcribe_lock` 是空操作。
+        self._current_transcribe_lock = None
         resource = await task_state.read_resource(job.task_id)
         file_path = Path(resource.get("file", ""))
         if not file_path or not file_path.exists():
@@ -2678,21 +2951,199 @@ class JobRunner:
         stream = transcribe.choose_subtitle_stream(
             streams, [media.get("language") or "", job.note_language or ""])
 
-        # 一条转录记录承载本次结果，段落逐条追加。
         # **记录的是字幕/音轨的语言，不是笔记语言**：转录文本本身
         # 是什么语言由视频说了算；`note_language` 只是笔记与译文的
         # 目标语言，拿它当转录语言会让中文字幕挂上 en 的标签。
         source_language = ((stream or {}).get("language")
                            or media.get("language") or "und")
+        job.transcript_language = source_language
+
+        # **同一视频同一语言只允许一个提取者**：两把任务同时写同一个
+        # JSONL 会交错损坏，断点截断还会删掉对方的段。锁按
+        # 「视频 + 源语言」而不是按用户 —— 字幕是内容层，全局共享。
+        lock_key = redis_client.transcribe_lock_key(job.video_id,
+                                                    source_language)
+        lock_token = f"{job.task_id}:{uuid.uuid4().hex}"
+        lock_ttl_ms = 10 * 60 * 1000
+        waited = False
+        while not await redis_client.acquire_lock(lock_key, lock_token,
+                                                 lock_ttl_ms):
+            # **先看对方是不是已经提取完**：完整字幕可以被并发只读复用，
+            # 不必继续等锁走一遍翻译与笔记。
+            if await self._reuse_transcript_if_complete(job, source_language):
+                return
+            if not waited:
+                waited = True
+                _log("transcribe_lock_wait", job.task_id,
+                     video_id=job.video_id, language=source_language,
+                     lock_key=lock_key)
+                await self._set_state(job, task_state.STATE_TRANSCRIBING, 0,
+                                      "等待同一视频的字幕提取",
+                                      detail_key="job.detail.waitingLock")
+            # **复用持锁者的进度**：字幕是只读共享的内容，
+            # 等锁的任务没必要显示 0%，把对方已经落盘的进度显示出来。
+            await self._mirror_transcript_progress(job, source_language)
+            if await task_state.is_cancelled(job.task_id):
+                _log("transcribe_lock_cancelled", job.task_id,
+                     lock_key=lock_key)
+                return
+            await asyncio.sleep(1.0)
+        _log("transcribe_lock_acquired", job.task_id,
+             video_id=job.video_id, language=source_language,
+             waited=waited)
+        # 锁的续期信息挂在实例上，提取过程中每段检查点时续期一次。
+        self._current_transcribe_lock = {
+            "key": lock_key, "token": lock_token,
+            "ttl_ms": lock_ttl_ms, "last_renew": time.monotonic(),
+        }
+        try:
+            await self._transcribe_locked(
+                job, file_path=file_path, stream=stream, media=media,
+                source_language=source_language, streams=streams)
+        finally:
+            self._current_transcribe_lock = None
+            await redis_client.release_lock(lock_key, lock_token)
+
+    async def _renew_transcribe_lock(self) -> None:
+        """续期当前任务持有的字幕锁。
+
+        **长视频的 ASR 远超锁的 TTL**：不续期的话锁会在识别中途过期，
+        第二个任务拿到锁并截断同一个 JSONL。续期只在持有者仍是自己时
+        生效（Lua 比较 token），所以过期被抢走后不会误续。
+
+        Returns:
+            无。
+        """
+        current = getattr(self, "_current_transcribe_lock", None)
+        if not current or not current.get("key"):
+            return
+        now = time.monotonic()
+        # 每 TTL 的三分之一续一次就够，不必每次检查点都发命令。
+        if now - current["last_renew"] < current["ttl_ms"] / 1000 / 3:
+            return
+        renewed = await redis_client.renew_lock(current["key"],
+                                                current["token"],
+                                                current["ttl_ms"])
+        current["last_renew"] = now
+        if not renewed:
+            _log("transcribe_lock_lost", current["key"])
+
+    async def _mirror_transcript_progress(self, job: Job,
+                                         source_language: str) -> None:
+        """等锁期间显示持锁任务的共享字幕进度。
+
+        **读「视频+源语言」的共享进度键**：持锁任务每段都写同一份，
+        与笔记语言无关，等锁任务不管中文还是英文都读到同一个百分比。
+        读不到时保持「等待」说明不变。
+
+        Args:
+            job: 等待中的任务。
+            source_language: 字幕/音轨语言。
+
+        Returns:
+            无。
+        """
+        job.transcript_language = source_language
+        percent = await redis_client.read_transcript_progress(
+            job.video_id, source_language)
+        if percent is None:
+            return
+        percent = min(99, max(1, percent))
+        if job.stage3_progress == percent and job.state == task_state.STATE_TRANSCRIBING:
+            return
+        await self._set_state(job, task_state.STATE_TRANSCRIBING, percent,
+                              f"已提取 {percent}% 字幕")
+
+    async def _reuse_transcript_if_complete(self, job: Job,
+                                            source_language: str) -> bool:
+        """等锁期间：完整字幕已存在时直接复用，不再等锁。
+
+        **字幕是只读共享的内容**：持锁者写完最后一段并标记 complete 后，
+        等锁的任务没有任何理由继续排队，直接走翻译与笔记。
+
+        Args:
+            job: 等待中的任务。
+            source_language: 字幕/音轨语言。
+
+        Returns:
+            已复用返回 True；还没有完整字幕返回 False。
+        """
+        transcript = await self._find_complete_transcript(
+            job.video_id, source_language)
+        if transcript is None:
+            return False
+        await self._reuse_transcript(job, transcript, source_language)
+        return True
+
+    async def _reuse_transcript(self, job: Job, transcript: Dict[str, Any],
+                                source_language: str) -> None:
+        """复用一条已完成的转录：广播状态、补译文、生成笔记。
+
+        Args:
+            job: 任务。
+            transcript: `video_transcript` 记录。
+            source_language: 字幕/音轨语言。
+
+        Returns:
+            无。
+        """
+        transcript_id = int(transcript["id"])
+        transcript_path = Path(transcript.get("file_path") or "")
+        _log("transcript_reused", job.task_id,
+             transcript_id=transcript_id, language=source_language,
+             segments=transcript.get("segment_total") or 0,
+             file=str(transcript_path))
+        await self._set_state(job, task_state.STATE_TRANSCRIBED, 100,
+                              "复用已有字幕",
+                              detail_key="job.detail.transcriptReused")
+        await self._translate_subtitles(job, transcript_id,
+                                        transcript_path)
+        await self._read_video_note(job, transcript_id)
+
+    async def _transcribe_locked(self, job: Job, *,
+                                 file_path: Path,
+                                 stream: Optional[Dict[str, Any]],
+                                 media: Dict[str, Any],
+                                 source_language: str,
+                                 streams: List[Dict[str, Any]]) -> None:
+        """拿到字幕提取锁之后真正干活。
+
+        **进锁后重新读一次转录记录**：等锁期间别的任务可能已经提取完，
+        这时直接复用，不再重复解码。
+
+        Args:
+            job: 任务。
+            file_path: 视频文件路径。
+            stream: 选中的内嵌字幕流；没有时为 None。
+            media: 媒体信息（语言、时长）。
+            source_language: 字幕/音轨语言。
+            streams: 探测到的全部字幕流（只用于日志）。
+
+        Returns:
+            无。
+        """
+        from . import transcribe
+
+        loop = asyncio.get_running_loop()
+        transcript = await self._find_complete_transcript(
+            job.video_id, source_language)
+        if transcript is not None:
+            await self._reuse_transcript(job, transcript, source_language)
+            return
+
         transcript = await db.upsert_video_transcript(
             job.video_id, language=source_language,
             source="asr", status="partial",
             contributor_id=job.owner_id or None)
         transcript_id = int(transcript["id"])
-        start_index = int(transcript.get("segment_done") or 0)
+        # **旧记录里的段数不可信**：字幕文件可能已被删掉或换了位置，
+        # 断点续传只能基于磁盘上真实存在的段数。
+        transcript_path = self._video_transcript_path(job, source_language)
+        start_index = min(int(transcript.get("segment_done") or 0),
+                          len(transcript_store.read_segments(
+                              transcript_path)))
         # **字幕的权威副本在磁盘**：一条 JSONL 一行一段，MySQL 只记
         # 元数据与检查点。路径先落下，Redis 过期后也能按它重建缓存。
-        transcript_path = self._video_transcript_path(job, source_language)
         writer = transcript_store.TranscriptWriter(transcript_path,
                                                   start_index)
         await db.upsert_video_transcript(
@@ -2710,13 +3161,19 @@ class JobRunner:
                                   "发现内嵌字幕，正在提取",
                                   detail_key="job.detail.extractEmbedded")
             source = "embedded_subtitle"
+            if await task_state.is_cancelled(job.task_id):
+                # 暂停在提取前：不启动解码，保持 partial 等下次续跑。
+                _log("transcribe_cancelled_before_decode", job.task_id)
+                return
             try:
-                # **生成器在线程里迭代**：demux 是阻塞的，
-                # 在事件循环里 `for` 一圈就会卡住 WebSocket 推送。
-                segments = await loop.run_in_executor(
-                    self._asr_pool, lambda: list(
-                        transcribe.extract_embedded_subtitles(
-                            file_path, stream["index"])))
+                # **不在事件循环里直接解码**：PyAV demux 是阻塞的。
+                # `extract_embedded_subtitles` 返回异步流：每段在线程池
+                # 解出后，`_consume_segments` 用 `async for` 取到这一段，
+                # 处理完才取下一段；段与段之间检查取消标记。
+                # 续传时跳过已落盘的段，序号从 `start_index` 接着数。
+                segments = transcribe.extract_embedded_subtitles(
+                    file_path, stream["index"], skip_segments=start_index,
+                    executor=self._asr_pool)
             except Exception as exc:  # noqa: BLE001 - 损坏的字幕流
                 _log("embedded_subtitle_failed", job.task_id,
                      error=f"{type(exc).__name__}: {exc}")
@@ -2756,13 +3213,42 @@ class JobRunner:
                                                "language") or ""):
                 return
 
+        # **被中止（暂停或重置）就别标记完成、也别进笔记阶段**：
+        # 半截字幕标成 complete 会让下一个任务直接复用残缺结果，
+        # 重置掉的任务更不该继续生成笔记。
+        if await task_state.is_cancelled(job.task_id):
+            _log("transcribe_cancelled_before_finish", job.task_id,
+                 source=source)
+            return
+        await self._finish_transcript(job, transcript_id, transcript_path,
+                                      writer, source)
+
+    async def _finish_transcript(self, job: Job, transcript_id: int,
+                                 transcript_path: Path,
+                                 writer: transcript_store.TranscriptWriter,
+                                 source: str) -> None:
+        """收尾：校验字幕文件、写回 MySQL、翻译、进入笔记阶段。
+
+        Args:
+            job: 任务。
+            transcript_id: 转录 id。
+            transcript_path: 字幕 JSONL 路径。
+            writer: 字幕写入器。
+            source: 字幕来源（`asr` / `embedded_subtitle`）。
+
+        Returns:
+            无。
+        """
         # **完成即校验**：文件刷盘、计算大小与 SHA256、数出总段数，
         # 一并写回 MySQL。此后字幕只从文件读。
         metadata = writer.finalize()
         await db.upsert_video_transcript(
-            job.video_id, source=source, status="complete",
+            job.video_id, language=job.transcript_language or "und",
+            source=source, status="complete",
             segment_done=metadata["segment_total"],
             completed_time=datetime.now(), **metadata)
+        await redis_client.write_transcript_progress(
+            job.video_id, job.transcript_language or "und", 100)
         await self._set_state(job, task_state.STATE_TRANSCRIBED, 100,
                               "字幕提取完成",
                               detail_key="job.detail.transcribed")
@@ -2788,12 +3274,19 @@ class JobRunner:
         target = (job.note_language or "").strip()
         if not target or self._llm_client is None:
             return
+        if await task_state.is_cancelled(job.task_id):
+            _log("subtitle_translate_skipped", job.task_id,
+                 reason="cancelled")
+            return
         from . import subtitle_translate
         try:
             written = await subtitle_translate.translate_segments(
                 self._llm_client, transcript_path, target,
-                on_segment=lambda index, translation:
-                self._broadcast_translation(job, index, translation))
+                # 每批译文写入前检查一次暂停：翻译会调几十次 LLM，
+                # 不检查的话「暂停」之后还会继续烧额度。
+                should_stop=lambda: self._is_cancelled_sync(job.task_id),
+                send_translation=lambda index, translation:
+                self._send_translation_segment(job, index, translation))
         except Exception as exc:  # noqa: BLE001 - 翻译失败不该拖垮任务
             _log("subtitle_translate_failed", job.task_id,
                  error=f"{type(exc).__name__}: {exc}")
@@ -2806,12 +3299,21 @@ class JobRunner:
                                 duration_ms: int,
                                 writer: transcript_store.TranscriptWriter
                                 ) -> None:
-        """消费内嵌字幕生成器：逐段入盘、实时广播、定期存检查点。
+        """用 `async for` 逐段消费内嵌字幕异步流并落库。
+
+        每段的流向是确定的、单个的：
+        线程池解出这一段 -> `async for` 取到这一段 -> `_record_segment`
+        写盘并经 `_send_transcript_segment` 推给任务所有者的浏览器连接
+        -> 回到循环取下一段。没有先攒列表再推送的步骤。
+
+        `segments` 既可是 `transcribe.extract_embedded_subtitles(...)`
+        返回的异步流，也可是测试传入的普通可迭代对象（列表）；
+        后者包成异步流统一走同一条逐段路径。
 
         Args:
             job: 任务。
             transcript_id: 转录 id。
-            segments: `SubtitleSegment` 生成器。
+            segments: 内嵌字幕异步流（或测试用可迭代对象）。
             start_index: 起始段序号（断点续传）。
             duration_ms: 视频总时长，用于估算进度；0 表示未知。
             writer: 字幕文件的缓冲写入器。
@@ -2823,8 +3325,28 @@ class JobRunner:
         _log("segments_consume_start", job.task_id,
              transcript_id=transcript_id, from_index=start_index,
              duration_ms=duration_ms)
+
+        class _IterableStream:
+            """把测试传入的普通可迭代对象包成异步流（逐个交给 async for）。"""
+
+            def __init__(self, source):
+                self._iterator = iter(source)
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                try:
+                    return next(self._iterator)
+                except StopIteration:
+                    raise StopAsyncIteration
+
+        if hasattr(segments, "__aiter__"):
+            segment_stream = segments
+        else:
+            segment_stream = _IterableStream(segments)
         try:
-            for segment in segments:
+            async for segment in segment_stream:
                 if await task_state.is_cancelled(job.task_id):
                     break
                 await self._record_segment(
@@ -2837,7 +3359,10 @@ class JobRunner:
                     }, index + 1, duration_ms)
                 index += 1
         finally:
-            # 暂停、异常、正常结束都要把已产出的字幕刷到磁盘。
+            # 提前停下时关掉底层容器/工作线程，再把已产出的字幕刷到磁盘。
+            aclose = getattr(segment_stream, "aclose", None)
+            if aclose is not None:
+                await aclose()
             writer.flush(sync=True)
             await self._checkpoint(job, transcript_id, index)
         _log("segments_consume_done", job.task_id,
@@ -2847,7 +3372,7 @@ class JobRunner:
                               writer: transcript_store.TranscriptWriter,
                               segment: Dict[str, Any], index: int,
                               duration_ms: int) -> None:
-        """记下一段字幕：缓存、写盘、推送、推进度。
+        """记下一段字幕：缓存、写盘、推给所有者连接、推进度。
 
         **三件事的粒度不同，不要混在一起**：
 
@@ -2872,7 +3397,8 @@ class JobRunner:
         raw = json.dumps(segment, ensure_ascii=False)
         await redis_client.buffer_transcript_segment(job.task_id, raw)
         writer.append(segment)
-        self._broadcast_transcript(job, [segment])
+        # 一条字幕只写一条 WS 消息：传单个 dict，禁止再包成列表。
+        self._send_transcript_segment(job, segment)
         await self._advance_progress(job, index, duration_ms, writer)
         if (writer.should_flush()
                 or time.monotonic() - self._segment_checkpoint_at
@@ -2901,13 +3427,23 @@ class JobRunner:
         else:
             percent = min(99, 5 + index)
         job.state = task_state.STATE_TRANSCRIBING
-        job.progress = percent
         job.stage3_progress = percent
+        job.progress = job.get_overall_progress()
         job.stage3_detail = f"已提取 {index} 段字幕"
         job.stage3_detail_key = "job.detail.transcribingSegments"
         job.stage3_detail_params = {"count": index}
         await task_state.write_stage_progress(
             job.task_id, task_state.STAGE_TRANSCRIBE, percent)
+        # 综合进度同步进任务总进度键（下拉/重连快照读它）
+        await task_state.write_progress(
+            job.task_id, job.get_overall_progress())
+        await task_state.update_task(
+            job.task_id, progress=job.get_overall_progress(),
+            stage3_progress=percent)
+        # 共享字幕进度：同视频所有语言的任务等锁时读这份
+        language = job.transcript_language or "und"
+        await redis_client.write_transcript_progress(
+            job.video_id, language, percent)
         self._send_job_message(job)
 
     async def _checkpoint(self, job: Job, transcript_id: int,
@@ -2926,8 +3462,17 @@ class JobRunner:
             无。
         """
         self._segment_checkpoint_at = time.monotonic()
+        # **任务已被重置就不要再写**：reset 会从 `_jobs` 移除任务并删掉
+        # 进度键，worker 若在收尾时仍写检查点，等于把刚删的记录复活。
+        if self.get(job.task_id) is not job:
+            _log("segments_checkpoint_skipped", job.task_id,
+                 reason="taskPurged", upto_index=index)
+            return
+        # 提取还在继续，顺手给字幕锁续期，防止长视频中途锁过期。
+        await self._renew_transcribe_lock()
         await db.upsert_video_transcript(
-            job.video_id, segment_done=index, segment_total=index)
+            job.video_id, language=job.transcript_language or "und",
+            segment_done=index)
         _log("segments_checkpoint", job.task_id,
              transcript_id=transcript_id, upto_index=index)
 
@@ -2936,14 +3481,16 @@ class JobRunner:
                            start_index: int,
                            writer: transcript_store.TranscriptWriter,
                            source_language: str = "") -> bool:
-        """在字幕线程池里跑 ASR，逐段回到事件循环落库。
+        """用 `async for` 逐段消费 ASR 异步流并落库。
 
-        **迭代必须在线程里进行**：Faster-Whisper 的 `transcribe`
-        返回生成器，每次 `next()` 都做推理。把它放回事件循环里迭代，
-        就等于把事件循环卡住。
+        每段的流向是确定的、单个的：
+        工作线程识别出这一段 -> 经队列交回事件循环 -> `transcribe_speech`
+        的 `async for` 取到这一段 -> `_record_segment` 写盘并推送
+        -> 回到循环取下一段。
 
-        **跨线程通信**：线程里的回调把段落塞进线程安全的队列，
-        事件循环端的协程从队列取出来落库、广播、推进度。
+        队列在这里只做线程到事件循环的逐段交接（线程不能直接
+        `await` 事件循环里的落库代码），它不是攒批缓存：
+        线程放入一段，事件循环立刻取走处理。
 
         Args:
             job: 任务。
@@ -2960,73 +3507,51 @@ class JobRunner:
         """
         from . import transcribe
 
-        loop = asyncio.get_running_loop()
-        queue: "asyncio.Queue[Any]" = asyncio.Queue()
-
-        def on_segment(segment) -> None:
-            """线程里调用：把段落投递回事件循环。"""
-            loop.call_soon_threadsafe(queue.put_nowait, segment)
-
-        def on_info(info: Dict[str, Any]) -> None:
-            """线程里调用：把 ASR 元信息投递回事件循环记日志。"""
-            loop.call_soon_threadsafe(queue.put_nowait, ("info", info))
-
-        def worker() -> None:
-            """线程主体：跑完 ASR 后投递结束标记。"""
-            try:
-                transcribe.run_speech_recognition(
-                    audio_path, source_language,
-                    on_segment=on_segment,
-                    should_stop=lambda: self._is_cancelled_sync(job.task_id),
-                    on_info=on_info)
-            except Exception as exc:   # noqa: BLE001 - 异常传回事件循环处理
-                loop.call_soon_threadsafe(queue.put_nowait, exc)
-            finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
+        def handle_asr_info(info: Dict[str, Any]) -> None:
+            """在事件循环里记录 ASR 元信息（语言、置信度、时长等）。"""
+            if "raw" in info:
+                # 裸数据至少一条（第一段），带模型给的原始字段。
+                _log("asr_segment_raw", job.task_id,
+                     json=json.dumps(info["raw"], ensure_ascii=False))
+            else:
+                _log("asr_info", job.task_id, **info)
 
         _log("asr_start", job.task_id, transcript_id=transcript_id,
              audio_ms=audio_ms, from_index=start_index,
              file=str(audio_path))
-        future = loop.run_in_executor(self._asr_pool, worker)
-
         index = start_index
-        while True:
-            item = await queue.get()
-            if item is None:
-                break
-            if isinstance(item, tuple) and item and item[0] == "info":
-                info = item[1]
-                if "raw" in info:
-                    # 裸数据至少一条（第一段），带模型给的原始字段。
-                    _log("asr_segment_raw", job.task_id,
-                         json=json.dumps(info["raw"], ensure_ascii=False))
-                else:
-                    # 原始元信息一条日志：语言、置信度、时长、模型、设备。
-                    _log("asr_info", job.task_id, **info)
-                continue
-                # 原始元信息一条日志：语言、置信度、时长、模型、设备。
-                _log("asr_info", job.task_id, **item[1])
-                continue
-            if isinstance(item, Exception):
-                _log("asr_failed", job.task_id,
-                     error=f"{type(item).__name__}: {item}")
-                # 失败也保留已产出的字幕：刷盘并记下检查点。
-                writer.flush(sync=True)
-                await self._checkpoint(job, transcript_id, index)
-                await self._set_state(job, task_state.STATE_FAILED, 0,
-                                      "字幕识别失败",
-                                      detail_key="job.detail.asrFailed")
-                return False
-            await self._record_segment(
-                job, transcript_id, writer, {
-                    "segment_index": index,
-                    "start_ms": item.start_ms,
-                    "end_ms": item.end_ms,
-                    "text": item.text,
-                    "speaker": item.speaker,
-                }, index + 1, audio_ms)
-            index += 1
-        await future
+        speech_stream = None
+        try:
+            speech_stream = transcribe.transcribe_speech(
+                    audio_path, source_language,
+                    should_stop=lambda: self._is_cancelled_sync(job.task_id),
+                    handle_info=handle_asr_info,
+                    skip_segments=start_index,
+                    executor=self._asr_pool)
+            async for segment in speech_stream:
+                await self._record_segment(
+                    job, transcript_id, writer, {
+                        "segment_index": index,
+                        "start_ms": segment.start_ms,
+                        "end_ms": segment.end_ms,
+                        "text": segment.text,
+                        "speaker": segment.speaker,
+                    }, index + 1, audio_ms)
+                index += 1
+        except Exception as exc:  # noqa: BLE001 - 识别失败状态在任务层呈现
+            _log("asr_failed", job.task_id,
+                 error=f"{type(exc).__name__}: {exc}")
+            # 失败也保留已产出的字幕：刷盘并记下检查点。
+            if speech_stream is not None:
+                await speech_stream.aclose()
+            writer.flush(sync=True)
+            await self._checkpoint(job, transcript_id, index)
+            await self._set_state(job, task_state.STATE_FAILED, 0,
+                                  "字幕识别失败",
+                                  detail_key="job.detail.asrFailed")
+            return False
+        if speech_stream is not None:
+            await speech_stream.aclose()
         writer.flush(sync=True)
         await self._checkpoint(job, transcript_id, index)
         _log("asr_done", job.task_id, segments=index - start_index,
@@ -3082,19 +3607,16 @@ class JobRunner:
         finally:
             client.close()
 
-    def _broadcast_transcript(self, job: Job, segments: List[Dict[str, Any]]
+    def _send_transcript_segment(self, job: Job, segment: Dict[str, Any]
                               ) -> None:
-        """把新字幕段推给任务所有者。
+        """把一条新字幕写进任务所有者的浏览器 WebSocket 连接（服务端单向推送）。
 
-        **复用任务进度那套客户端注册表**：连接、鉴权、断线重连、
-        按 owner 过滤都已由 `_send_job_message` 完成，这里只换消息内容，
-        不新开 WebSocket。
-
-        **必须在事件循环线程执行**，调用方保证（_consume_* 都在协程里）。
+        **强制单条语义**：参数是单个 segment，payload 用 `segment` 字段，
+        不再提供 `segments` 数组。一次 WebSocket 写入只携带一条字幕。
 
         Args:
             job: 任务。
-            segments: 新落库的字幕段。
+            segment: 这一条字幕，含 `segment_index` / `start_ms` / `text`。
 
         Returns:
             无。
@@ -3103,8 +3625,13 @@ class JobRunner:
             "type": "transcript",
             "task_id": job.task_id,
             "video_id": job.video_id,
-            "segments": segments,
+            # 单条字幕对象，不是数组。
+            "segment": segment,
         }
+        _log("ws_transcript_segment_sent", job.task_id,
+             task=job.task_id,
+             video_id=job.video_id,
+             segment_index=segment.get("segment_index"))
         with self._lock:
             clients = [(cid, c) for cid, c in
                        self._client_message_callbacks.items()]
@@ -3118,11 +3645,11 @@ class JobRunner:
                       f"task={job.task_id}: "
                       f"{type(exc).__name__}: {exc}", flush=True)
 
-    def _broadcast_note_delta(self, job: Job, chunk_index: int,
+    def _send_note_delta(self, job: Job, chunk_index: int,
                               text: str) -> None:
-        """把笔记的流式增量推给任务所有者。
+        """把一条笔记增量写进任务所有者的浏览器 WebSocket 连接（服务端单向推送）。
 
-        与 `_broadcast_transcript` 同一条 WebSocket 连接、同一种
+        与 `_send_transcript_segment` 同一条 WebSocket 连接、同一种
         客户端注册表，只是消息类型不同：
 
             {"type": "note_delta", "task_id": ..., "chunk_index": 0,
@@ -3161,11 +3688,11 @@ class JobRunner:
                       f"task={job.task_id}: "
                       f"{type(exc).__name__}: {exc}", flush=True)
 
-    def _broadcast_translation(self, job: Job, segment_index: int,
+    def _send_translation_segment(self, job: Job, segment_index: int,
                                translated_text: str) -> None:
         """把一条字幕译文推给任务所有者。
 
-        **与 `_broadcast_transcript` 同一条连接、同一种消息类型**：
+        **与 `_send_transcript_segment` 同一条连接、同一种消息类型**：
         前端按 `segment_index` 找到已有卡片补第二行，不新建卡片。
 
         Args:
@@ -3180,8 +3707,9 @@ class JobRunner:
             "type": "transcript",
             "task_id": job.task_id,
             "video_id": job.video_id,
-            "translations": [{"segment_index": segment_index,
-                              "translated_text": translated_text}],
+            # 译文同样一次只推送一条，禁止 translations 数组。
+            "translation": {"segment_index": segment_index,
+                            "translated_text": translated_text},
         }
         with self._lock:
             clients = [(cid, c) for cid, c in
@@ -3224,19 +3752,33 @@ class JobRunner:
                                   detail_key="job.detail.noText")
             return
 
-        chunks = self._segments_to_chunks(segments)
+        chunks = self._segments_to_chunks(segments, job.note_language)
         await resume.write_chunk_manifest(job.task_id, chunks)
         client = await user_llm.client_for_user(job.owner_id, llm_tier())
         self._llm_client = client
 
-        # 先占一条 video_note 行 —— 名额规则与书籍一致。
-        note = await db.claim_video_note(
-            job.video_id, job.owner_id or 0,
-            transcript_id=transcript_id, language=job.note_language)
+        # **同语言已完成就直接复用这一行**：唯一键
+        # `(video_id, user_id, language)` 决定同一用户同语言只有一行，
+        # 先走 `claim_video_note` 的名额校验只会让用户先删再建。
+        note = await db.find_completed_video_note(
+            job.video_id, job.note_language, job.owner_id or 0)
+        if note is None:
+            # 没有已完成的行，再按名额规则占用/新建。
+            note = await db.claim_video_note(
+                job.video_id, job.owner_id or 0,
+                transcript_id=transcript_id, language=job.note_language)
+        else:
+            _log("video_note_reused", job.task_id, video_id=job.video_id,
+                 note_id=note.get("id"), language=job.note_language)
         job.video_note_id = int(note["id"])
+        job.note_id = job.video_note_id
         await db.update_video_note(job.video_note_id, status="partial")
+        # **note_id 与 video_note_id 都写**：下拉框要靠 note_id 知道
+        # 正在跑的任务对应哪份笔记，只写 video_note_id 的话前端只能
+        # 看到一个没有 id 的进度条目。
         await task_state.update_task(job.task_id,
-                                     video_note_id=job.video_note_id)
+                                     video_note_id=job.video_note_id,
+                                     note_id=job.video_note_id)
 
         await self._set_state(job, task_state.STATE_NOTING, 0,
                               "正在生成笔记",
@@ -3245,7 +3787,7 @@ class JobRunner:
         def report_progress(finished: int, total: int) -> None:
             percent = int(100 * finished / total) if total else 100
             job.stage2_progress = percent
-            job.progress = percent
+            job.progress = job.get_overall_progress()
             # 暂停之后不要抢说明文字，否则卡片看着像还在跑。
             if job.state not in (task_state.STATE_PAUSED,
                                  task_state.STATE_INTERRUPTED,
@@ -3270,7 +3812,7 @@ class JobRunner:
             if now - state[0] >= 0.15 or len(state[1]) >= 80:
                 state[0] = now
                 text, state[1] = state[1], ""
-                self._broadcast_note_delta(job, chunk_index, text)
+                self._send_note_delta(job, chunk_index, text)
 
         notes = await read_chunks_resumable(
             client, job.title, chunks, job.task_id,
@@ -3323,7 +3865,7 @@ class JobRunner:
              chunks=f"{finished}/{total}")
 
     @staticmethod
-    def _segments_to_chunks(segments: List[Dict[str, Any]]) -> List[Any]:
+    def _segments_to_chunks(segments: List[Dict[str, Any]], note_language: str = "zh") -> List[Any]:
         """把字幕段聚合成 LLM 文本块。
 
         **按字符数聚合而不是一段一块**：ASR 的一段常常只有十几个字，
@@ -3337,6 +3879,7 @@ class JobRunner:
         Returns:
             `TextChunk` 列表。
         """
+        from .. import language
         from ..extract import MAX_CHARS_PER_CHUNK, TextChunk
 
         chunks: List[Any] = []
@@ -3352,23 +3895,60 @@ class JobRunner:
                 chunks.append(TextChunk(
                     index=len(chunks), start_page=0, end_page=0,
                     text=" ".join(buffer),
-                    chapter=f"片段 {len(chunks) + 1}",
+                    chapter=language.segment_label(note_language, len(chunks) + 1),
                     approx_chars=size))
                 buffer, size = [], 0
         if buffer:
             chunks.append(TextChunk(
                 index=len(chunks), start_page=0, end_page=0,
                 text=" ".join(buffer),
-                chapter=f"片段 {len(chunks) + 1}",
+                chapter=language.segment_label(note_language, len(chunks) + 1),
                 approx_chars=size))
         return chunks
+
+    @staticmethod
+    async def _find_complete_transcript(video_id: int, language: str
+                                        ) -> Optional[Dict[str, Any]]:
+        """找一个视频某种语言的完整字幕记录。
+
+        **字幕是内容层，全局共享**：同一条视频的字幕只提取一次，
+        别人换语言写笔记时直接复用，不必重跑 ASR。
+
+        **先精确匹配语言，再退到段数最多的完整转录**：ASR 判定的
+        语言码可能与容器元数据不一致（`zh` / `cmn` / `und`），
+        精确匹配不到时，如果这个视频只有一种语言的完整字幕，
+        复用它对用户是安全的；有多种时宁可重跑也不要拿错语言的字幕
+        去生成另一种语言的笔记。
+
+        Args:
+            video_id: 视频 id。
+            language: 期望的语言代码。
+
+        Returns:
+            转录记录字典；没有可用字幕时返回 None。
+        """
+        transcripts = await db.list_video_transcripts(video_id)
+        complete = [t for t in transcripts
+                    if t.get("status") == "complete"
+                    and (t.get("file_path") or "")]
+        exact = next((t for t in complete
+                      if (t.get("language") or "") == language), None)
+        if exact is not None:
+            return exact
+        if len(complete) == 1:
+            _log("transcript_reuse_fallback", video_id=video_id,
+                 wanted=language,
+                 found=complete[0].get("language") or "")
+            return complete[0]
+        return None
 
     @staticmethod
     def _video_transcript_path(job: Job, language: str) -> Path:
         """字幕 JSONL 的落盘路径。
 
-        与笔记同样按「所有者 + 视频 + 语言」分目录，不同用户、
-        不同语言的转录不会互相覆盖。
+        **按「视频 + 语言」分目录，不带所有者**：字幕是内容层，
+        与笔记（按所有者区分）不同。带所有者的话同一视频每个用户
+        都要重提一遍字幕，锁也锁不到一起。
 
         Args:
             job: 任务。
@@ -3378,10 +3958,8 @@ class JobRunner:
             文件路径。
         """
         from . import resume
-        owner = job.owner_id or 0
         return (resume.NOTES_STATE_DIR.parent / "video_transcripts"
-                / str(owner) / str(job.video_id)
-                / f"{language or 'und'}.jsonl")
+                / str(job.video_id) / f"{language or 'und'}.jsonl")
 
     @staticmethod
     def _video_note_path(job: Job) -> Path:
@@ -3461,7 +4039,7 @@ class JobRunner:
         if finished_before:
             percent_before = int(100 * finished_before / len(chunks))
             job.stage2_progress = percent_before
-            job.progress = percent_before
+            job.progress = job.get_overall_progress()
             await task_state.write_stage_progress(
                 job.task_id, task_state.STAGE_NOTE, percent_before)
             _log("resume_from_breakpoint", job.task_id,
@@ -3500,7 +4078,8 @@ class JobRunner:
                 pending_write["payload"] = None
                 await task_state.set_state(
                     job.task_id, task_state.STATE_NOTING,
-                    detail=payload["detail"], progress=payload["percent"])
+                    detail=payload["detail"],
+                    progress=job.get_overall_progress())
                 await task_state.write_stage_progress(
                     job.task_id, task_state.STAGE_NOTE, payload["percent"])
                 await task_state.write_stage_details(
@@ -3541,6 +4120,7 @@ class JobRunner:
                 job.stage2_detail_key = job.detail_key
                 job.stage2_detail_params = job.detail_params
             job.stage2_progress = percent
+            job.progress = job.get_overall_progress()
             self._send_job_message(job)
             # 进度也写进 Redis —— 页面刷新后要能看到当前进度，
             # 不能只靠 WebSocket 那一路。
@@ -3685,7 +4265,7 @@ class JobRunner:
         # `os.replace` 在同一文件系统内是原子的，读者只会看到
         # 完整的新内容或完整的旧内容。
         temp_out = out.with_name(f".{out.name}.{job.task_id}.tmp")
-        temp_out.write_text(book_notes.render_markdown(file_path),
+        temp_out.write_text(book_notes.render_markdown(file_path, lang=job.note_language),
                             encoding="utf-8")
         os.replace(temp_out, out)
 
@@ -3789,7 +4369,7 @@ class JobRunner:
         _log("state", job.task_id, state=state, progress=job.progress,
              owner=job.owner_id, title=job.title,
              detail=detail_key or detail, thread="pool")
-        self._write_state_async(job, state, progress, detail)
+        self._write_state_async(job, state, job.get_overall_progress(), detail)
         self._send_job_message(job)
 
     def _write_state_async(self, job: Job, state: str, progress: int,

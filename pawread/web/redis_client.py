@@ -229,6 +229,96 @@ def cancel_key(task_id: str) -> str:
     return f"{KEY_PREFIX}:task:{task_id}:cancel"
 
 
+def transcribe_lock_key(video_id: Any, language: str) -> str:
+    """字幕提取锁键。
+
+    **一把锁对应「一个视频的一种语言」**：同语言重复提取会写同一个
+    JSONL 文件，必须串行；不同语言是不同文件，可以并行。
+
+    Args:
+        video_id: 视频 id。
+        language: 字幕/音轨语言。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:lock:transcribe:{video_id}:{language or 'und'}"
+
+
+#: 释放锁的脚本：只有持有者（token 相同）才能删。
+#:
+#: **不用 `GET` 再 `DEL`**：两步之间锁可能过期并被别人拿走，
+#: 那样会删掉别人的锁。Lua 在 Redis 里原子执行，没有这个窗口。
+_RELEASE_LOCK_SCRIPT = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+  return redis.call('del', KEYS[1])
+end
+return 0
+"""
+
+#: 续期的脚本：持有者还在跑就延长 TTL。
+_RENEW_LOCK_SCRIPT = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+  return redis.call('pexpire', KEYS[1], ARGV[2])
+end
+return 0
+"""
+
+
+async def acquire_lock(key: str, token: str, ttl_ms: int) -> bool:
+    """尝试拿一把 Redis 锁（不等待）。
+
+    Args:
+        key: 锁键。
+        token: 持有者标识，释放时用它校验。
+        ttl_ms: 锁的存活时间，毫秒。
+
+    Returns:
+        拿到返回 True；已被别人持有返回 False。
+    """
+    try:
+        return bool(await get_redis().set(key, token, nx=True, px=ttl_ms))
+    except RedisError:
+        # **Redis 不可用时不加锁**：放行比让整条流水线停摆更可接受，
+        # 锁保护的是效率与文件完整，最终的一致性靠唯一索引与文件截断。
+        return True
+
+
+async def renew_lock(key: str, token: str, ttl_ms: int) -> bool:
+    """给仍在持有的锁续期。
+
+    Args:
+        key: 锁键。
+        token: 持有者标识。
+        ttl_ms: 新的存活时间，毫秒。
+
+    Returns:
+        续期成功（仍持有）返回 True。
+    """
+    try:
+        return bool(await get_redis().eval(_RENEW_LOCK_SCRIPT, 1,
+                                           key, token, ttl_ms))
+    except RedisError:
+        return True
+
+
+async def release_lock(key: str, token: str) -> bool:
+    """释放锁（仅当自己仍是持有者）。
+
+    Args:
+        key: 锁键。
+        token: 持有者标识。
+
+    Returns:
+        真的删掉了返回 True。
+    """
+    try:
+        return bool(await get_redis().eval(_RELEASE_LOCK_SCRIPT, 1,
+                                           key, token))
+    except RedisError:
+        return False
+
+
 def upload_key(upload_id: str) -> str:
     """上传登记键。
 
@@ -262,6 +352,22 @@ def pending_queue_key() -> str:
     return f"{KEY_PREFIX}:queue:pending"
 
 
+def transcript_progress_key(video_id: Any, language: str) -> str:
+    """共享字幕提取进度键。
+
+    **按「视频 + 源语言」共享，跨笔记语言**：同一视频的中文任务在
+    提取字幕时，英文任务等锁期间读到的就是这个值，两边进度一致。
+
+    Args:
+        video_id: 视频 id。
+        language: 字幕源语言。
+
+    Returns:
+        Redis 键名。
+    """
+    return f"{KEY_PREFIX}:transcript_progress:{video_id}:{language or 'und'}"
+
+
 def transcript_buffer_key(task_id: str) -> str:
     """字幕实时缓存的键。
 
@@ -280,6 +386,54 @@ def transcript_buffer_key(task_id: str) -> str:
 
 #: 字幕缓冲的存活时间（秒）。1 天。
 TRANSCRIPT_BUFFER_TTL = 24 * 3600
+
+
+#: 共享字幕提取进度的存活时间（秒）。1 天。
+TRANSCRIPT_PROGRESS_TTL = 24 * 3600
+
+
+async def write_transcript_progress(video_id: Any, language: str,
+                                    percent: int) -> bool:
+    """写入共享字幕提取进度（百分比）。
+
+    Args:
+        video_id: 视频 id。
+        language: 字幕源语言。
+        percent: 进度百分比。
+
+    Returns:
+        写入成功返回 True。
+    """
+    try:
+        client = get_redis()
+        value = max(0, min(100, int(percent)))
+        await client.set(transcript_progress_key(video_id, language),
+                         str(value))
+        await client.expire(
+            transcript_progress_key(video_id, language),
+            TRANSCRIPT_PROGRESS_TTL)
+        return True
+    except (RedisError, TypeError, ValueError):
+        return False
+
+
+async def read_transcript_progress(video_id: Any,
+                                   language: str) -> Optional[int]:
+    """读取共享字幕提取进度。
+
+    Args:
+        video_id: 视频 id。
+        language: 字幕源语言。
+
+    Returns:
+        百分比；没有记录返回 None。
+    """
+    try:
+        raw = await get_redis().get(
+            transcript_progress_key(video_id, language))
+        return int(raw) if raw is not None else None
+    except (RedisError, ValueError):
+        return None
 
 
 # -------------------------------------------------------------- 任务状态
