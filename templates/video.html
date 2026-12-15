@@ -312,8 +312,11 @@
 
           <!-- 无框磨砂玻璃卡片：三阶段进度 + 字幕时间流 -->
           <section class="rounded-[28px] bg-white/75 backdrop-blur-2xl shadow-[0_16px_42px_-12px_rgba(244,162,140,0.14),0_4px_16px_-4px_rgba(167,139,250,0.08)] p-6 flex flex-col gap-5">
-            <!-- 字幕区操作 -->
-            <div class="flex items-center justify-end gap-2">
+            <!-- 胶囊页签 -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1 p-1 rounded-full bg-white/75 shadow-[0_2px_10px_rgba(243,232,255,0.5)]" id="leftTabs">
+                <button type="button" data-left-tab="transcript" class="px-4 py-1.5 rounded-full bg-obsidian text-white font-semibold shadow-sm text-[12px] transition-all cursor-pointer" data-i18n="video.tabTranscript">字幕文字</button>
+              </div>
               <button type="button" id="copySubtitlesBtn" class="w-8 h-8 rounded-full bg-white/90 hover:bg-white inline-flex items-center justify-center text-mauve-accent transition-all shadow-[0_2px_8px_rgba(22,28,39,0.05)] hover:scale-105 cursor-pointer" title="复制字幕" data-i18n-title="video.copySubtitles">
                 <span class="material-symbols-outlined text-[15px]">content_copy</span>
               </button>
@@ -384,8 +387,11 @@
         <div class="lg:col-span-6 flex flex-col">
           <section class="flex-1 min-h-0 max-h-[calc(100vh-140px)] rounded-[28px] bg-white/75 backdrop-blur-2xl shadow-[0_16px_42px_-12px_rgba(244,162,140,0.14),0_4px_16px_-4px_rgba(167,139,250,0.08)] p-6 lg:p-7 flex flex-col gap-6 overflow-hidden">
 
-            <!-- 操作按钮 -->
-            <div class="flex items-center justify-end gap-2">
+            <!-- 胶囊页签 + 操作按钮 -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1 p-1 rounded-full bg-white/75 shadow-[0_2px_10px_rgba(243,232,255,0.5)]" id="rightTabs">
+                <button type="button" data-right-tab="notes" class="px-4 py-1.5 rounded-full bg-obsidian text-white font-semibold shadow-sm text-[12px] transition-all cursor-pointer" data-i18n="video.structuredNotes">结构化笔记</button>
+              </div>
               <div class="flex items-center gap-2">
                 <button type="button" id="exportNoteBtn" class="w-8 h-8 rounded-full bg-white/90 hover:bg-white inline-flex items-center justify-center text-mauve-accent transition-all shadow-[0_2px_8px_rgba(22,28,39,0.05)] hover:scale-105 cursor-pointer" title="复制 Markdown" data-i18n-title="video.copyMarkdown">
                   <span class="material-symbols-outlined text-[15px]">content_copy</span>
