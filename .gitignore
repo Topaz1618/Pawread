@@ -33,6 +33,9 @@ books/verify_report.json
 data/state/
 logs/
 
+# Downloaded/uploaded book & video files (local storage)
+data/books/
+
 # Uploaded books and their temporary slices. User-supplied files are large
 # binaries; the slices are transient and regenerated on every upload.
 data/uploads/
