@@ -1094,12 +1094,10 @@
   function renderNote(markdown) {
     // 复制按钮读这里：渲染之后原文仍然是一份完整的 Markdown。
     currentNoteMarkdown = markdown || '';
-    const empty = `<p class="text-[13.5px] text-ink-muted px-1">${
-      tr('reader.noNote')}</p>`;
     const notes = document.getElementById('panelNotes');
     if (notes) {
       notes.innerHTML = markdown
-        ? `<div class="md">${renderMarkdown(markdown)}</div>` : empty;
+        ? `<div class="md">${renderMarkdown(markdown)}</div>` : '';
       notes.dataset.placeholder = '0';
       bindMarkdownCollapse(notes);
     }
