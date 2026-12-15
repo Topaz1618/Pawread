@@ -112,10 +112,6 @@
     toast.className = 'flex items-center gap-3 rounded-xl py-3 pl-4 pr-2 bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
     toast.setAttribute('role', type === 'danger' ? 'alert' : 'status');
 
-    const iconEl = document.createElement('span');
-    iconEl.className = `material-symbols-outlined shrink-0 text-[18px] ${type === 'danger' ? 'text-red-600' : 'text-emerald-600'}`;
-    iconEl.textContent = type === 'danger' ? 'error' : 'check_circle';
-
     const messageEl = document.createElement('span');
     messageEl.className = 'leading-snug';
     messageEl.textContent = msg;
@@ -138,7 +134,6 @@
     const timer = setTimeout(dismiss, 4000);
     closeBtn.addEventListener('click', dismiss);
 
-    toast.appendChild(iconEl);
     toast.appendChild(messageEl);
     toast.appendChild(closeBtn);
     toastHost.appendChild(toast);

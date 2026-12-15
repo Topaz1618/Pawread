@@ -117,16 +117,12 @@ function toast(msg, isErr, options) {
   const host = document.getElementById('toastHost');
   if (!host) return undefined;
   const el = document.createElement('div');
-  // 成功和错误共用同一套白底样式，只靠左侧状态图标颜色区分，不用黑底/红底。
+  // 成功和错误共用同一套白底样式，不用黑底/红底。
   el.className = 'flex items-center gap-3 rounded-xl py-3 pl-4 pr-2 bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-on-surface';
 
-  // 没有确认按钮 —— 就是一条普通提示：状态图标 + 文字 + 错号关闭按钮，4 秒自动消失。
+  // 没有确认按钮 —— 就是一条普通提示：文字 + 错号关闭按钮，4 秒自动消失。
   if (!options || !options.confirmText) {
     el.setAttribute('role', isErr ? 'alert' : 'status');
-
-    const iconEl = document.createElement('span');
-    iconEl.className = `material-symbols-outlined shrink-0 text-[18px] ${isErr ? 'text-red-600' : 'text-emerald-600'}`;
-    iconEl.textContent = isErr ? 'error' : 'check_circle';
 
     const messageEl = document.createElement('span');
     messageEl.className = 'text-[13px] leading-snug';
@@ -148,7 +144,6 @@ function toast(msg, isErr, options) {
     const timer = setTimeout(dismiss, 4000);
     closeBtn.addEventListener('click', dismiss);
 
-    el.appendChild(iconEl);
     el.appendChild(messageEl);
     el.appendChild(closeBtn);
     host.appendChild(el);
