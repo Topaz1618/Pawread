@@ -109,7 +109,7 @@
   function showToast(msg, type = 'success') {
     if (!toastHost) return;
     const toast = document.createElement('div');
-    toast.className = 'flex items-center gap-2 rounded-lg py-2 pl-3.5 pr-1.5 bg-red-50 text-red-700 border border-red-200/70 shadow-lg text-[13px] transition-all';
+    toast.className = 'relative rounded-lg py-2 pl-3.5 pr-8 bg-red-50 text-red-700 border border-red-200/70 shadow-lg text-[13px] transition-all';
     toast.setAttribute('role', type === 'danger' ? 'alert' : 'status');
 
     const messageEl = document.createElement('span');
@@ -118,7 +118,7 @@
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.className = 'inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100';
+    closeBtn.className = 'absolute right-1.5 top-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100';
     closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.innerHTML = '<span class="material-symbols-outlined text-[14px]">close</span>';
 

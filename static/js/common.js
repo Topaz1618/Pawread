@@ -118,7 +118,7 @@ function toast(msg, isErr, options) {
   if (!host) return undefined;
   const el = document.createElement('div');
   // 成功和错误都用同一套粉底样式，不用黑底。
-  el.className = 'flex items-center gap-2 rounded-lg py-2 pl-3.5 pr-1.5 bg-red-50 text-red-700 border border-red-200/70 shadow-lg';
+  el.className = 'relative rounded-lg py-2 pl-3.5 pr-8 bg-red-50 text-red-700 border border-red-200/70 shadow-lg';
 
   // 没有确认按钮 —— 就是一条普通提示：文字 + 错号关闭按钮，4 秒自动消失。
   if (!options || !options.confirmText) {
@@ -130,7 +130,7 @@ function toast(msg, isErr, options) {
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.className = 'inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100';
+    closeBtn.className = 'absolute right-1.5 top-1.5 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100';
     closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.innerHTML = '<span class="material-symbols-outlined text-[14px]">close</span>';
 
