@@ -1057,10 +1057,40 @@
   /**
    * 用真实笔记替换右栏内容；没有笔记时显示空态。
    *
-   * **两个页签各一份**：结构化笔记显示全文，TLDR 取笔记开头的
-   * 引语/首段作为速览。
+   * 结构化笔记显示全文。
    * @param {string} markdown 笔记 Markdown；空串表示没有笔记。
    */
+
+  /**
+   * 给 Markdown 的 h2 章节绑定收起/展开（只收 h2）。
+   * 点击 h2 折叠其后到下一个 h1/h2 之前的所有兄弟节点；再次点击展开。
+   * 流式追加时重新渲染会重绑，默认展开。
+   * @param {HTMLElement} container 笔记容器。
+   */
+  function bindMarkdownCollapse(container) {
+    if (!container) return;
+    container.querySelectorAll('.md h2').forEach((heading) => {
+      heading.classList.add('md-collapsible');
+      heading.setAttribute('role', 'button');
+      heading.setAttribute('tabindex', '0');
+      heading.setAttribute('aria-expanded', 'true');
+      const toggle = () => {
+        const collapsed = heading.classList.toggle('md-collapsed');
+        heading.setAttribute('aria-expanded', String(!collapsed));
+        let node = heading.nextElementSibling;
+        while (node && !['H1', 'H2'].includes(node.tagName)) {
+          node.classList.toggle('md-collapsed-hidden', collapsed);
+          node = node.nextElementSibling;
+        }
+        scheduleGrowNotesPanel();
+      };
+      heading.addEventListener('click', toggle);
+      heading.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
+      });
+    });
+  }
+
   function renderNote(markdown) {
     // 复制按钮读这里：渲染之后原文仍然是一份完整的 Markdown。
     currentNoteMarkdown = markdown || '';
@@ -1071,12 +1101,7 @@
       notes.innerHTML = markdown
         ? `<div class="md">${renderMarkdown(markdown)}</div>` : empty;
       notes.dataset.placeholder = '0';
-    }
-    const tldr = document.getElementById('panelTldr');
-    if (tldr) {
-      tldr.innerHTML = markdown
-        ? `<div class="md">${renderMarkdown(markdown)}</div>` : empty;
-      tldr.dataset.placeholder = '0';
+      bindMarkdownCollapse(notes);
     }
     scheduleGrowNotesPanel();
   }
@@ -1088,55 +1113,21 @@
   /**
    * 计算笔记容器的可用高度并应用。
    *
-   * **规则**（与用户描述一致）：
-   * - 没内容：高度 0，空间全留给进度卡；
-   * - 有内容：高度 = min(内容高度, 卡片高度 - 进度卡高度)，
-   *   即内容 + 进度卡超过卡片时开始内部滚动；
-   * - 任务成功后进度卡隐藏，容器占满整张卡片。
-   *
-   * **先放开高度限制再读 scrollHeight**：读的是内容自然高度，
-   * 不受当前裁剪影响，动画才有正确的目标值。
+   * 卡片有最大高度（模板 max-h-[calc(100vh-140px)]），笔记区 flex 占满剩余空间
+   * 并在内部滚动，内容再长也不撑高卡片。
    */
   function growNotesPanel() {
     growFrame = null;
     const notes = document.getElementById('panelNotes');
-    const card = notes && notes.closest('section');
-    if (!notes || !card) return;
-    // 切到 TLDR 页签时笔记区是隐藏的，量出来都是 0，恢复时再算。
-    if (notes.classList.contains('hidden')) {
-      notes.style.maxHeight = '';
-      notes.style.flex = '';
-      return;
-    }
-    const stageVisible = stageCard
-      && !stageCard.classList.contains('hidden');
-    const hasContent = notes.textContent.trim() !== '';
-    const previousMax = notes.style.maxHeight;
-    const previousFlex = notes.style.flex;
-
-    // 1) 先按 flex 布局占满剩余空间，量出「真正可用」的高度：
-    //    卡片高度减去页签、进度卡、间距、内边距，比手算稳。
-    notes.style.maxHeight = 'none';
+    if (!notes) return;
+    // 卡片和笔记区都有最大高度（见模板 max-h），笔记区占满卡片剩余高度内部滚动，
+    // 不再按内容高度撑高（旧逻辑笔记多长卡片多长）。
+    notes.style.maxHeight = '';
     notes.style.flex = '1 1 0%';
-    const available = notes.clientHeight;
-
-    // 2) 再放开拉伸，量内容的自然高度。
-    notes.style.flex = '0 0 auto';
-    const contentHeight = hasContent ? notes.scrollHeight : 0;
-    notes.style.maxHeight = previousMax;
-    notes.style.flex = previousFlex;
-
-    // 3) 任务完成后占满整张卡片，其余时候跟随内容长高。
-    const finished = !stageVisible;
-    notes.style.flex = finished ? '1 1 0%' : '0 0 auto';
-    notes.style.maxHeight = finished
-      ? 'none' : `${Math.min(contentHeight, available)}px`;
-
-    // 内容 + 进度卡放不下时贴底，跟着流式内容走；
-    // 用户往上翻看旧内容时不拽走（isScrolledToBottom 自己判断）。
-    if (!finished && contentHeight > available
-      && isScrolledToBottom(notes)) {
-      notes.scrollTop = notes.scrollHeight;
+    const stageVisible = stageCard && !stageCard.classList.contains('hidden');
+    if (!stageVisible && notes.textContent.trim() !== '') {
+      // 进度卡隐藏时保持贴底跟随流式输出（用户上翻时不拽走）。
+      if (isScrolledToBottom(notes)) notes.scrollTop = notes.scrollHeight;
     }
   }
 
@@ -1636,7 +1627,7 @@
   const langStatus = document.getElementById('langTriggerStatus');
   const langRing = document.getElementById('langTriggerRing');
   const langRingArc = document.getElementById('langTriggerRingArc');
-  const langDoneIcon = document.getElementById('langTriggerDoneIcon');
+  const langTriggerMeta = document.getElementById('langTriggerMeta');
   //: 当前选中的条目 key（笔记 id 或任务 id；空串表示没有可切换的条目）。
 
   /**
@@ -1657,6 +1648,37 @@
    * @param {object} note 笔记条目（PAWREAD_VIDEO.notes 的一项）。
    * @returns {HTMLElement} 条目按钮。
    */
+
+  /**
+   * 条目状态文案（与 pawnotes 页 reader.js 的 versionStatusText 同一套口径）。
+   * 运行中带百分比；完成/失败/中止/暂停/中断各显示对应文案，不带百分比；
+   * 其余（pending 等）显示等待中。
+   * @param {object} note 条目。
+   * @returns {string} 状态文案。
+   */
+  function langStatusText(note) {
+    if (!note) return '';
+    const percent = Math.max(0, Math.min(100, Number(note.progress) || 0));
+    const state = note.state || note.status || '';
+    if (note.status === 'running' || ['pending','searching','downloading','verifying','verified','transcribing','noting'].includes(state)) {
+      return tr('reader.versionRunning', { percent });
+    }
+    if (state === 'complete' || state === 'noted' || note.status === 'complete') {
+      return tr('reader.versionDone');
+    }
+    if (state === 'failed' || note.status === 'failed') return tr('reader.versionFailed');
+    if (state === 'cancelled' || note.status === 'cancelled') return tr('reader.versionCancelled');
+    if (state === 'paused' || note.status === 'paused') return tr('state.paused');
+    if (state === 'interrupted' || note.status === 'interrupted') return tr('state.interrupted');
+    return tr('reader.versionPending');
+  }
+  function langIsRunning(note) {
+    if (!note) return false;
+    const state = note.state || note.status || '';
+    return note.status === 'running'
+      || ['pending','searching','downloading','verifying','verified','transcribing','noting'].includes(state);
+  }
+
   function buildLangOption(note) {
     const done = note.status === 'complete';
     const running = note.status === 'running';
@@ -1679,12 +1701,15 @@
     button.className = 'w-full flex flex-col gap-2 px-3 py-2.5 rounded-xl '
       + 'text-left transition-colors cursor-pointer '
       + (selected ? 'bg-[#fdf2f8]/85' : 'hover:bg-[#faf5ff]/80');
+    const statusIcon = running ? ''
+      : (done
+        ? '<span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>'
+        : ((note.state === 'failed' || note.status === 'failed')
+          ? '<span class="material-symbols-outlined text-[13px] text-crimson-ink">error</span>'
+          : '<span class="material-symbols-outlined text-[13px] text-on-surface-variant">block</span>'));
     const statusHtml = running
       ? `<span class="text-[11.5px] font-semibold text-mauve-accent tabular-nums shrink-0">${tr('reader.versionRunning', { percent })}</span>`
-      : `<span class="inline-flex items-center gap-1 text-[11.5px] font-medium text-on-surface tabular-nums shrink-0">
-          <span class="material-symbols-outlined text-[14px] ${done ? 'text-emerald-600' : 'text-mauve-accent'}">${done ? 'check_circle' : 'progress_activity'}</span>
-          <span>${done ? tr('reader.versionDone') : tr('video.working')}</span>
-        </span>`;
+      : `<span class="inline-flex items-center gap-1 text-[11.5px] font-medium text-on-surface tabular-nums shrink-0">${statusIcon}<span>${langStatusText(note)}</span></span>`;
     const progressHtml = running
       ? `<div class="h-1 w-full rounded-full bg-mauve-accent/15 overflow-hidden">
           <div class="h-full rounded-full bg-gradient-to-r from-[#d946ef] to-mauve-accent" style="width:${percent}%"></div>
@@ -1756,6 +1781,9 @@
     // 与创建规则相反：只有取消/删除才让条目从下拉框消失。
     const terminal = ['cancelled', 'unavailable']
       .includes(job.state || '');
+    const jobIsComplete = job.state === 'noted';
+    const jobIsRunning = !terminal && !jobIsComplete
+      && !['paused', 'interrupted', 'failed'].includes(job.state || '');
     const entry = existing >= 0 ? entries[existing] : {
       id: Number(job.note_id || job.video_note_id) || 0,
       language,
@@ -1773,10 +1801,9 @@
     entry.state = job.state || entry.state || '';
     entry.detail_key = job.detail_key || entry.detail_key || '';
     entry.is_mine = true;
-    entry.status = terminal
-      ? (job.state === 'noted' ? 'complete' : job.state)
-      : 'running';
-    entry.progress = terminal ? 100 : progress;
+    entry.status = jobIsComplete ? 'complete'
+      : (jobIsRunning ? 'running' : (job.state || entry.status || 'pending'));
+    entry.progress = jobIsComplete ? 100 : progress;
     if (existing < 0) entries.unshift(entry);
     renderLangOptions();
   }
@@ -1811,18 +1838,20 @@
         ? (LANGUAGE_LABELS[current.language] || current.language)
         : tr('video.noNotes');
     }
-    if (langStatus) {
-      const done = current && current.status === 'complete';
-      const running = current && current.status === 'running';
-      langStatus.textContent = current
-        ? (done ? `${tr('video.done')} 100%`
-          : (running ? tr('video.working') : current.status))
-        : '';
+    // 与 pawnotes 页一致：仅运行中显示圆环+百分比；完成/暂停/取消等隐藏整块状态区。
+    const runningNow = langIsRunning(current);
+    if (langTriggerMeta) {
+      langTriggerMeta.classList.toggle('hidden', !runningNow);
+      langTriggerMeta.classList.toggle('contents', runningNow);
     }
-    if (langRing) langRing.classList.toggle('hidden', !!(current && current.status === 'complete'));
-    if (langDoneIcon) langDoneIcon.classList.toggle('hidden', !(current && current.status === 'complete'));
-    if (langRingArc) langRingArc.setAttribute('stroke-dashoffset',
-      current && current.status === 'complete' ? '0' : '12.06');
+    if (langStatus) {
+      langStatus.textContent = runningNow ? langStatusText(current) : '';
+    }
+    if (langRing) langRing.classList.toggle('hidden', !runningNow);
+    if (langRingArc && runningNow) {
+      const percent = Math.max(0, Math.min(100, Number(current.progress) || 0));
+      langRingArc.setAttribute('stroke-dashoffset', String(37.7 * (1 - percent / 100)));
+    }
     if (typeof window.pawreadBindLangOptions === 'function') {
       window.pawreadBindLangOptions();
     }
