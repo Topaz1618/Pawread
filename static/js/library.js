@@ -109,14 +109,34 @@
   function showToast(msg, type = 'success') {
     if (!toastHost) return;
     const toast = document.createElement('div');
-    toast.className = 'px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
-    toast.textContent = msg;
-    toastHost.appendChild(toast);
-    setTimeout(() => {
+    toast.className = 'flex items-center gap-3 rounded-xl py-3 pl-4 pr-2 bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
+    toast.setAttribute('role', type === 'danger' ? 'alert' : 'status');
+
+    const messageEl = document.createElement('span');
+    messageEl.className = 'leading-snug';
+    messageEl.textContent = msg;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]">close</span>';
+
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      clearTimeout(timer);
       toast.style.opacity = '0';
       toast.style.transform = 'translateY(-6px)';
       setTimeout(() => toast.remove(), 220);
-    }, 2600);
+    };
+    const timer = setTimeout(dismiss, 4000);
+    closeBtn.addEventListener('click', dismiss);
+
+    toast.appendChild(messageEl);
+    toast.appendChild(closeBtn);
+    toastHost.appendChild(toast);
   }
 
   function matchesCategory(book, cat) {

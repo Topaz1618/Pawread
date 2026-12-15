@@ -117,16 +117,38 @@ function toast(msg, isErr, options) {
   const host = document.getElementById('toastHost');
   if (!host) return undefined;
   const el = document.createElement('div');
-  el.className = `px-space-md py-space-sm rounded-lg font-label-md text-label-md shadow-lg flex items-center gap-3 ${
+  el.className = `flex items-center gap-3 rounded-xl py-3 pl-4 pr-2 shadow-lg ${
     isErr
       ? 'bg-red-50 text-red-700 border border-red-200/70'
       : 'bg-[#000000] text-white'}`;
 
-  // 没有确认按钮 —— 就是一条普通提示。
+  // 没有确认按钮 —— 就是一条普通提示：文字 + 错号关闭按钮，4 秒自动消失。
   if (!options || !options.confirmText) {
-    el.textContent = msg;
+    el.setAttribute('role', isErr ? 'alert' : 'status');
+
+    const messageEl = document.createElement('span');
+    messageEl.className = 'text-[13px] leading-snug';
+    messageEl.textContent = msg;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]">close</span>';
+
+    let dismissed = false;
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      clearTimeout(timer);
+      el.remove();
+    };
+    const timer = setTimeout(dismiss, 4000);
+    closeBtn.addEventListener('click', dismiss);
+
+    el.appendChild(messageEl);
+    el.appendChild(closeBtn);
     host.appendChild(el);
-    setTimeout(() => el.remove(), 4000);
     return undefined;
   }
 
