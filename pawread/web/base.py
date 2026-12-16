@@ -56,11 +56,36 @@ def _masked_value(value: Any) -> Any:
     return f"<{type(value).__name__}>"
 
 
+def _set_security_headers(handler) -> None:
+    try:
+        handler.set_header("X-Content-Type-Options", "nosniff")
+        handler.set_header("X-Frame-Options", "SAMEORIGIN")
+        handler.set_header("Referrer-Policy", "same-origin")
+    except Exception:
+        pass
+
+
 class BaseHandler(tornado.web.RequestHandler):
     """所有 JSON API Handler 的基类。
 
     统一处理 JSON 请求体解析与错误响应。
     """
+
+    def prepare(self) -> None:
+        _set_security_headers(self)
+        # CSRF 纵深防御：状态变更请求若带 Origin，必须同源；无 Origin 的
+        # curl/测试客户端放行（登录校验在各 handler）。前端 fetch 同源自动带 Origin。
+        if self.request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            origin = self.request.headers.get("Origin", "")
+            if origin:
+                try:
+                    import urllib.parse as _up
+                    if _up.urlparse(origin).netloc != self.request.host:
+                        self.set_status(403)
+                        self.finish('{"error_code": "1008", "error_params": {"status": 403}}')
+                        return
+                except Exception:
+                    pass
 
     def initialize(self, *args: Any, **kwargs: Any) -> None:
         """建立请求级记录的容器。
@@ -147,6 +172,7 @@ class BaseHandler(tornado.web.RequestHandler):
             data: 可序列化对象。
             status: HTTP 状态码。
         """
+        _set_security_headers(self)
         self.set_status(status)
         self.set_header("Content-Type", "application/json; charset=UTF-8")
         self.finish(json.dumps(data, ensure_ascii=False))

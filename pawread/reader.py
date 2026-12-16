@@ -898,7 +898,9 @@ def read_chunks(client: LLMClient,
                     error=judge_error,
                 ))
                 continue
-            if _is_skip(verdict):
+            # 与异步路径一致：空判定不是 SKIP，正文为空多半只回了思考内容，
+            # 放行到生成阶段，生成仍空再由 empty_body 分支收口。
+            if verdict.strip() and _is_skip(verdict):
                 notes.append(ChunkNote(
                     chunk_index=chunk.index,
                     start_page=chunk.start_page,
@@ -1111,6 +1113,19 @@ async def read_chunks_resumable(client: LLMClient,
                 # ★ 这些块。跳过才对的只有内容不足与装饰性判定。
                 if saved and saved.get("skipped") \
                         and saved.get("skip_reason") == SERVICE_UNAVAILABLE_REASON:
+                    saved = None
+                # 空正文落盘不是成品：模型空返回被记成终态后，续传直接读回
+                # 会永远跳过这一块。重跑才能拿到新判定下的结果。
+                if saved and saved.get("skipped") \
+                        and (saved.get("skip_code") or _legacy_skip_code(saved)) \
+                        == "empty_body":
+                    saved = None
+                # 当前配置既不跑 judge 也不认生成 SKIP（如视频笔记）时，
+                # 缓存里的 decorative 只可能来自旧版空判定误判，同样重跑。
+                if saved and saved.get("skipped") and not judge \
+                        and not accept_skip \
+                        and (saved.get("skip_code") or _legacy_skip_code(saved)) \
+                        == "decorative":
                     saved = None
                 if saved:
                     note = ChunkNote(
@@ -1382,7 +1397,11 @@ async def _read_one_chunk(client: LLMClient,
                 skip_code="service_unavailable",
                 error=judge_error,
             )
-        if _is_skip(verdict):
+        # 空判定不是 SKIP：模型只回了 reasoning token、正文为空时
+        # verdict 为空串，_is_skip("") 为 True 会把整块误判成装饰性内容。
+        # 实测视频短字幕即如此（completion 64 token 全是思考、正文 0 字）。
+        # 空判定放行到生成阶段，生成仍空再由 empty_body 分支收口。
+        if verdict.strip() and _is_skip(verdict):
             return ChunkNote(
                 chunk_index=chunk.index,
                 start_page=chunk.start_page,
@@ -1456,6 +1475,22 @@ async def _read_one_chunk(client: LLMClient,
             retry = ""
         if is_target_language(retry, note_language):
             content = retry
+            usage = retry_usage
+
+    # 空正文再试一次（非流式）：流式路径偶发只回 reasoning、正文为空，
+    # 一次空返回就判整块跳过太脆。重试仍空才走下面的 empty_body。
+    if not content.strip():
+        try:
+            retry, retry_usage = await _complete_async(
+                client,
+                prompt + "\n\n【重要】上一次没有输出任何笔记正文。"
+                        "现在直接输出笔记本身，不要只思考。",
+                task_id=task_id,
+                max_tokens=4000, temperature=0.1)
+        except Exception:  # noqa: BLE001 - 重试失败仍按空正文收口
+            retry = ""
+        if retry.strip():
+            content = strip_preamble(retry)
             usage = retry_usage
 
     # **正文空了就是没产出** —— 清理掉抬头与围栏之后可能什么都不剩。

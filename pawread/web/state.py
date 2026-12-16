@@ -112,10 +112,20 @@ def note_path(book_id: str) -> Optional[Path]:
     Returns:
         笔记路径；不存在时返回 None。
     """
+    # book_id 来自 URL，含 / 或 .. 时直接拒绝 —— 拼路径前先收口到 notes/ 内。
+    if not book_id or "/" in book_id or "\\" in book_id or ".." in book_id:
+        return None
+    notes_root = NOTES_DIR.resolve()
     for candidate in (NOTES_DIR / f"{book_id}.md",
                       NOTES_DIR / f"{book_id.replace('-', '_')}.md"):
-        if candidate.exists() and candidate.stat().st_size > 0:
-            return candidate
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.parent != notes_root:
+            continue
+        if resolved.exists() and resolved.stat().st_size > 0:
+            return resolved
     return None
 
 
@@ -169,7 +179,7 @@ def list_books(lang: str = "cn") -> List[Dict[str, Any]]:
         merged["state_progress"] = st.get("progress", 0)
         merged["reasons"] = st.get("reasons", [])
         merged["has_note"] = note is not None
-        merged["note_path"] = str(note) if note else ""
+        # 不再回传磁盘绝对路径 —— 部署目录结构属于内部信息。
         merged["bytes"] = (st.get("file") or {}).get("bytes", 0)
         merged["source"] = st.get("source", "")
         merged["source_url"] = st.get("source_url", "")

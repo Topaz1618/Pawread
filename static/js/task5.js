@@ -156,6 +156,13 @@
   const countHint = document.getElementById('countHint');
   const taskList = document.getElementById('taskList');
   const taskSection = document.getElementById('taskSection');
+
+  /** 是否已登录：未登录不发起提交（后端同样返回 401）。 */
+  function isLoggedIn() {
+    return Boolean(window.PAWREAD_CURRENT_USER_ID
+      || (taskSection && taskSection.dataset.currentUserId)
+      || document.getElementById('userMenuButton'));
+  }
   const taskCountBadge = document.getElementById('taskCountBadge');
   const filterStrip = document.getElementById('filterStrip');
   const langDropdown = document.getElementById('langDropdown');
@@ -914,6 +921,13 @@
    * 失败与已中止的任务也算任务）。
    */
   function renderTaskList() {
+    if (!window.PAWREAD_CURRENT_USER_ID
+      && !(taskSection && taskSection.dataset.currentUserId)
+      && !document.getElementById('userMenuButton')) {
+      if (taskSection) taskSection.classList.add('hidden');
+      if (taskList) taskList.innerHTML = '';
+      return;
+    }
     const counts = countGroups();
 
     // 一个任务都没有 —— 整个任务区不渲染。
@@ -1243,6 +1257,11 @@
       return;
     }
 
+    if (!isLoggedIn()) {
+      toast(t('error.1001'), true);
+      return;
+    }
+
     // 书名与文件只能选一种 —— 让用户先去掉另一个。
     if (titles.length && hasFiles) {
       toast(t('t5.toastConflict'), true);
@@ -1500,8 +1519,16 @@
   renderFiles();
   renderTaskList();
 
-  // 订阅后端任务 —— WebSocket 推进状态。
-  subscribeJobs(replaceAll, upsert);
+  // 未登录不渲染、也不订阅任务：任务是私有数据。
+  const loggedIn = Boolean(document.getElementById('userMenuButton'));
+  if (!loggedIn) {
+    tasks.clear();
+    if (taskSection) taskSection.classList.add('hidden');
+    if (taskList) taskList.innerHTML = '';
+  } else {
+    // 订阅后端任务 —— WebSocket 推进状态。
+    subscribeJobs(replaceAll, upsert);
+  }
 
   // 语言切换后要重画受影响的文案。
   window.addEventListener('pawread:langchange', () => {

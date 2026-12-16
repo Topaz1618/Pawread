@@ -75,6 +75,28 @@
   const taskStates = {};
   let currentNoteId = Number(info && info.note_id) || 0;
   let currentTaskId = watchedTaskId;
+  // 与 pawnotes 页 pollLive 同一套：选中条目生成中时每 3 秒按选中条目重拉，
+  // 完成或切走就停。序号递增丢弃过期响应（来回切换时先发的请求后回不能覆盖）。
+  let noteLoadSequence = 0;
+  let notePollTimer = null;
+  function stopNotePoll() {
+    if (notePollTimer !== null) { clearTimeout(notePollTimer); notePollTimer = null; }
+  }
+  function scheduleNotePoll(sequence, taskId) {
+    stopNotePoll();
+    notePollTimer = setTimeout(() => {
+      notePollTimer = null;
+      if (sequence !== noteLoadSequence || taskId !== watchedTaskId) return;
+      // 任务行刚建时 note_id 还没同步进条目：从任务状态补上再拉。
+      const state = taskStates[watchedTaskId];
+      const stateNoteId = state && Number(state.note_id || state.video_note_id);
+      if (stateNoteId && !Number(info.note_id)) {
+        info.note_id = stateNoteId;
+        currentNoteId = stateNoteId;
+      }
+      loadNote();
+    }, 3000);
+  }
 
   /* ---------------------------------------------------------- 顶栏账号区 */
 
@@ -502,8 +524,11 @@
     text.textContent = segment.text;
     card.append(head, text);
     // 双语字幕：译文单独一行、弱化颜色，原文仍是主行。
-    if (segment.translated_text) {
+    // 同语种时译文与原文相同，只渲染一行，避免看起来像双份字幕。
+    const translatedText = (segment.translated_text || '').trim();
+    if (translatedText && translatedText !== (segment.text || '').trim()) {
       const translation = document.createElement('p');
+      translation.dataset.translation = '1';
       translation.className = 'text-[13px] leading-relaxed text-outline';
       translation.textContent = segment.translated_text;
       card.append(translation);
@@ -1025,7 +1050,11 @@
     if (item && list && item.translated_text) {
       const card = list.querySelector(
         `[data-segment-index="${item.segment_index}"]`);
-      if (card) {
+      // 同语种译文与原文相同：不追加第二行，避免双份字幕。
+      const originalText = (card && card.querySelector('p')
+        ? card.querySelector('p').textContent : '').trim();
+      if (card && item.translated_text.trim()
+          && item.translated_text.trim() !== originalText) {
         let translation = card.querySelector('[data-translation]');
         if (!translation) {
           translation = document.createElement('p');
@@ -1052,7 +1081,10 @@
    */
   function renderMarkdown(markdown) {
     if (window.marked) {
-      try { return window.marked.parse(markdown); } catch (e) { /* fallthrough */ }
+      try {
+        const html = window.marked.parse(markdown);
+        return window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+      } catch (e) { /* fallthrough */ }
     }
     const div = document.createElement('div');
     div.textContent = markdown;
@@ -1234,6 +1266,8 @@
    * @returns {Promise<void>}
    */
   async function loadNote() {
+    const sequence = ++noteLoadSequence;
+    const requestedTaskId = watchedTaskId;
     const requestedNoteId = Number(info.note_id) || 0;
     if (!info || !requestedNoteId) {
       // **没有可读笔记时不要用空态盖掉正在流式输出的内容**：
@@ -1241,6 +1275,11 @@
       if (!hasCurrentNoteChunks()) {
         currentNoteMarkdown = '';
         renderNote('');
+      }
+      const runningState = requestedTaskId && taskStates[requestedTaskId];
+      if (runningState && !['noted', 'failed', 'cancelled', 'paused', 'interrupted']
+        .includes(runningState.state || '')) {
+        scheduleNotePoll(sequence, requestedTaskId);
       }
       return;
     }
@@ -1250,26 +1289,32 @@
     try {
       const response = await fetch(`/api/video-notes/${requestedNoteId}`);
       pawreadLog('note_fetch', { note: requestedNoteId, status: response.status });
-      if (requestedNoteId !== Number(info.note_id) || requestedNoteId !== currentNoteId) {
+      if (sequence !== noteLoadSequence || requestedTaskId !== watchedTaskId
+        || requestedNoteId !== Number(info.note_id) || requestedNoteId !== currentNoteId) {
         // 请求过程中用户又切了条目：这次响应已经过期，不能覆盖新条目。
         return;
       }
       if (response.status === 409) {
-        // 进行中的任务：先显示当前条目已经收到的流式内容；
-        // 没有流式内容时保留之前的笔记，避免切换时白屏。
-        if (hasCurrentNoteChunks()) {
-          currentNoteMarkdown = '';
-          renderNote('');
-          paintNoteStream();
+        // 进行中的任务（同 pawnotes 的 live 轮询）：先画该任务已收到的流式
+        // 增量；还没有增量时面板保持空态，不保留上一条笔记（会串语言）。
+        // 继续轮询，直到任务完成拿到正文或用户切走。
+        currentNoteMarkdown = '';
+        renderNote('');
+        if (hasCurrentNoteChunks()) paintNoteStream();
+        const pollState = requestedTaskId && taskStates[requestedTaskId];
+        if (!pollState || !['noted', 'failed', 'cancelled', 'paused', 'interrupted']
+          .includes(pollState.state || '')) {
+          scheduleNotePoll(sequence, requestedTaskId);
         }
         return;
       }
       if (response.status === 404) {
-        // **笔记已不存在**（被重置或删除）：把 id 归零，
-        // 否则每次刷新都继续请求同一个死 id，日志里刷满 404。
+        // **笔记已不存在**（被重置或删除）：把 id 归零并清空当前面板，
+        // 否则每次刷新都继续请求同一个死 id，且面板残留上一条笔记。
         pawreadLog('note_gone', { note: requestedNoteId });
         info.note_id = 0;
         currentNoteId = 0;
+        if (!hasCurrentNoteChunks()) renderNote('');
         return;
       }
       if (!response.ok) {
@@ -1277,12 +1322,14 @@
         return;
       }
       const markdown = await response.text();
-      if (requestedNoteId !== Number(info.note_id) || requestedNoteId !== currentNoteId) return;
+      if (sequence !== noteLoadSequence) return;
+      stopNotePoll();
       currentNoteMarkdown = markdown;
       renderNote(markdown);
     } catch (error) {
+      if (sequence !== noteLoadSequence) return;
       pawreadLog('note_fetch_error', { message: String(error) });
-      renderNote('');
+      if (!hasCurrentNoteChunks()) renderNote('');
     }
   }
 
@@ -1615,6 +1662,15 @@
         }
         watchedTaskId = payload.task_id || watchedTaskId;
         if (payload.task_id) currentTaskId = payload.task_id;
+        // 切到新任务就清掉上一语言的已完成笔记：新任务还没有 note_id，
+        // 若不清，面板会残留英文笔记直到中文任务完成。
+        if (payload.task_id) {
+          currentNoteId = 0;
+          info.note_id = 0;
+          info.note_language = noteLanguage;
+          currentNoteMarkdown = '';
+          if (!hasCurrentNoteChunks()) renderNote('');
+        }
         // 后端对同一用户同一视频同一语言只保留一个未终结任务：
         // 返回的可能是已有任务，先把它同步进下拉框再提示。
         if (payload.task_id) syncRunningLangOption({
@@ -1665,6 +1721,11 @@
         watchedTaskId = payload.task_id || watchedTaskId;
         if (payload.task_id) {
           currentTaskId = payload.task_id;
+          currentNoteId = 0;
+          info.note_id = 0;
+          info.note_language = payload.note_language || 'en';
+          currentNoteMarkdown = '';
+          if (!hasCurrentNoteChunks()) renderNote('');
           syncRunningLangOption({
             task_id: payload.task_id,
             video_id: info.mysql_id,
@@ -1957,6 +2018,7 @@
     // **进度卡只跟随选中的任务**：纯笔记条目没有 task_id 时也要
     // 停止跟随旧任务，不能让别的任务的 WS 消息覆盖当前条目。
     watchedTaskId = taskId || (note && note.task_id) || '';
+    stopNotePoll();
     // 切换只换面板数据源：旧任务的流式内容保留在 noteChunksByTask，
     // 切回时重画；目标任务若有已收增量先画出来，loadNote 的 409
     // 分支会保持同一份内容，不白屏、不串话。
@@ -1967,11 +2029,15 @@
     currentNoteMarkdown = '';
     if (hasCurrentNoteChunks()) {
       if (noteFrame === null) noteFrame = requestAnimationFrame(paintNoteStream);
+    } else {
+      // 没有该条目的流式增量：立刻清空右栏，别残留上一条语言的笔记；
+      // 已保存笔记由下面的 loadNote 按选中条目拉到后渲染。
+      renderNote('');
     }
     // 选中任务后立即展示该任务自己的进度，不等下一条 WebSocket 消息。
     renderTaskProgress(taskStates[watchedTaskId]);
-    // 与 pawnotes 一致：先请求目标条目，拿到内容后才渲染，
-    // 不在请求前把右栏清空。加载失败时保留上一份笔记，避免白屏。
+    // 已保存笔记在 loadNote 成功后替换；运行中任务没有已保存笔记时
+    // 面板保持空态，等流式增量到达，不要显示上一条的笔记。
     if (optionButton) optionButton.blur();
     renderLangOptions();
     loadNote();

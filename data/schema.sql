@@ -315,6 +315,7 @@ CREATE TABLE IF NOT EXISTS `book_favorite` (
 CREATE TABLE IF NOT EXISTS `reading_task` (
   `task_id` varchar(64) NOT NULL COMMENT '任务 id，与 Redis 的键同名',
   `owner_id` int NOT NULL DEFAULT 0 COMMENT '发起者 id',
+  `submitted_by` int NOT NULL DEFAULT 0 COMMENT '实际提交人 id，公共任务(owner_id=0)靠它归属',
   `origin` varchar(16) NOT NULL DEFAULT 'search' COMMENT 'search / upload',
   `title` varchar(255) NOT NULL DEFAULT '' COMMENT '书名',
   `author` varchar(255) NOT NULL DEFAULT '' COMMENT '作者',
@@ -342,6 +343,7 @@ CREATE TABLE IF NOT EXISTS `reading_task` (
   `finished_time` datetime DEFAULT NULL COMMENT '终结时间',
   PRIMARY KEY (`task_id`),
   KEY `idx_reading_task_owner_time` (`owner_id`, `created_time`),
+  KEY `idx_reading_task_submitted_time` (`submitted_by`, `created_time`),
   KEY `idx_reading_task_state` (`state`),
   KEY `idx_reading_task_book` (`book_id`),
   KEY `idx_reading_task_note` (`note_id`),

@@ -1,4 +1,7 @@
-"""字幕翻译：给字幕片段生成双语字幕的第二行。
+"""字幕翻译（预留接口）：给字幕片段生成双语字幕的第二行。
+
+**当前状态**：仅保留 `translate_segments` 接口，任务链路默认不自动调用。
+需要双语字幕时由调用方显式触发；未触发时不调用 LLM、不写译文文件。
 
 **为什么单独一层**：字幕生成（ASR）只解决「说了什么」，
 翻译解决「用读者语言怎么说」。两者失败原因不同、可重试性
@@ -12,7 +15,7 @@
 **与原文的关系**：译文单独写在字幕文件旁边的译文 JSONL 里，
 原文仍在字幕文件里。翻译失败只丢译文，不丢字幕。
 
-**上游**：`pawread/web/jobs.py`（字幕任务完成后调用）。
+**上游**：`pawread/web/jobs.py::_translate_subtitles`（预留接口，当前无自动调用点）。
 **下游**：`pawread/web/transcript_store.py`（读写文件）、`pawread/llm.py`。
 """
 
@@ -165,6 +168,11 @@ async def translate_segments(client: Any, transcript_path: Path,
             index = int(segment["segment_index"])
             translation = translations.get(index)
             if not translation:
+                continue
+            # 目标语言与原文同语种时模型会把原文原样返回，落盘后
+            # 前端会把同一句话渲染成两行（看起来像双份字幕）。
+            # 与原文一致的「译文」没有信息量，不写盘、不推送。
+            if translation.strip() == (segment.get("text") or "").strip():
                 continue
             transcript_store.append_translation(
                 transcript_path, target_language, index, translation)

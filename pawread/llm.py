@@ -1275,6 +1275,12 @@ class LLMClient:
         for key in ("max_tokens", "temperature", "response_format"):
             if key in params:
                 compat_payload[key] = params[key]
+        # 流式标记必须带过去：原生格式的 stream 在顶层、incremental_output
+        # 在 parameters 里，OpenAI 兼容格式只认顶层 `stream: true`
+        # （增量本身是协议默认行为，不需要 incremental_output）。
+        if payload.get("stream"):
+            compat_payload["stream"] = True
+            compat_payload["stream_options"] = {"include_usage": True}
         return compat_payload
 
     def _raise_from_response(self, response: httpx.Response) -> None:
@@ -1941,9 +1947,28 @@ class LLMClient:
         headers = self._headers()
         # 不加这个头，stream=true 也只返回一次性完整结果。
         headers["X-DashScope-SSE"] = "enable"
-        return await self._stream_lines(
-            NATIVE_ENDPOINT, payload, on_delta, native=True,
-            headers=headers)
+        emitted = 0
+
+        def _counting_delta(text: str) -> None:
+            nonlocal emitted
+            emitted += 1
+            on_delta(text)
+
+        try:
+            return await self._stream_lines(
+                NATIVE_ENDPOINT, payload, _counting_delta, native=True,
+                headers=headers)
+        except LLMError as exc:
+            # 新一批模型（qwen4-max 等）在原生端点直接 400，只有兼容端点能调。
+            # 非流式路径在 _post_async 里有同样的端点回退，流式之前漏了，
+            # 于是每次都在原生端点 400、整块回退成一次性返回，前端看不到流式。
+            # 只在「还没吐出任何增量」时回退，避免重试把半截内容重复一遍。
+            if emitted or exc.status not in (400, 404) \
+                    or self._is_quota_error(exc.message):
+                raise
+            return await self._stream_lines(
+                COMPAT_ENDPOINT, self._compat_payload(payload), on_delta,
+                native=False)
 
     async def _stream_lines(self, url: str, payload: Dict[str, Any],
                             on_delta: Callable[[str], None],

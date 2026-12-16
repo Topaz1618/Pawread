@@ -32,6 +32,14 @@
   const uploadStartBtn = document.getElementById('uploadStartBtn');
   const uploadCloseBtn = document.getElementById('uploadCloseBtn');
 
+  /** 是否已登录：未登录不发起提交（后端同样返回 401）。 */
+  function isLoggedIn() {
+    const marked = document.querySelector('[data-current-user-id]');
+    return Boolean(window.PAWREAD_CURRENT_USER_ID
+      || (marked && marked.dataset.currentUserId)
+      || document.getElementById('userMenuButton'));
+  }
+
   /** 当前任务表：task_id → job。 */
   const jobs = new Map();
 
@@ -477,6 +485,10 @@
    * 状态是「上传中」。传完了才开始生成笔记。
    */
   async function startUploads() {
+    if (!isLoggedIn()) {
+      toast(t('error.1001'), true);
+      return;
+    }
     if (!upload.items.length) {
       toast(t('upload.noFile'), true);
       return;
@@ -547,6 +559,10 @@
   });
 
   submitBtn.addEventListener('click', async () => {
+    if (!isLoggedIn()) {
+      toast(t('error.1001'), true);
+      return;
+    }
     const titles = parseTitles();
     if (!titles.length) return;
     if (titles.length > 100) {

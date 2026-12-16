@@ -502,9 +502,11 @@ class LibraryEntriesTest(AsyncTestCase):
             file_sha256="tfs-zh", file_format="epub", language="zh",
             page_count=480)
         note_zh = await db.upsert_note(book_version_id=version_zh["id"],
-                                       book_id=book["id"], language="zh")
+                                       book_id=book["id"], language="zh",
+                                       contributor_id=owner_id)
         note_en = await db.upsert_note(book_version_id=version_en["id"],
-                                       book_id=book["id"], language="en")
+                                       book_id=book["id"], language="en",
+                                       contributor_id=owner_id)
         return book, version_en, version_zh, note_zh, note_en
 
     async def test_notes_list_only_counts_completed_notes(self):
@@ -520,6 +522,28 @@ class LibraryEntriesTest(AsyncTestCase):
         self.assertEqual(entry["source_languages"], ["en", "zh"])
         self.assertEqual(entry["formats"], ["EPUB", "PDF"])
         self.assertEqual(entry["pages"], 499)
+
+    async def test_private_note_language_is_hidden_from_other_viewers(self):
+        """私密笔记的语言不能出现在别人的书库角标里。"""
+        book, _, _, note_zh, _ = await self._make_book_with_notes(owner_id=8)
+        await db.update_note(note_zh["id"], status="complete",
+                             file_path="/tmp/zh.md", visibility="private")
+
+        visitor = await pipeline.list_library_entries(42)
+        visitor_entry = next(
+            e for e in visitor["books"] if e["mysql_id"] == book["id"])
+        self.assertEqual(visitor_entry["notes"], [])
+
+        owner = await pipeline.list_library_entries(8)
+        owner_entry = next(
+            e for e in owner["books"] if e["mysql_id"] == book["id"])
+        self.assertEqual(owner_entry["notes"], ["zh"])
+
+        await db.update_note(note_zh["id"], visibility="public")
+        public = await pipeline.list_library_entries(42)
+        public_entry = next(
+            e for e in public["books"] if e["mysql_id"] == book["id"])
+        self.assertEqual(public_entry["notes"], ["zh"])
 
     async def test_favorite_and_counts(self):
         """收藏之后进「我的收藏」，计数同步。"""

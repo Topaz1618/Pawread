@@ -1484,6 +1484,20 @@ async def update_note(note_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
         return record.to_dict()
 
 
+#: 只有已经完成的笔记才能公开。`noted` 是旧数据里的完成态。
+PUBLIC_NOTE_STATUSES = ("complete", "noted")
+#: 一份笔记被视为 100% 完成时的块进度。
+PUBLIC_NOTE_PROGRESS = 100
+
+
+class NoteNotCompleteError(Exception):
+    """笔记尚未完成，不能设为公开。"""
+
+
+class BookNotPublicError(Exception):
+    """书籍尚未公开，不能把笔记设为公开。"""
+
+
 async def set_note_visibility(note_id: int, user_id: int,
                               visibility: str) -> Optional[Dict[str, Any]]:
     """改一份笔记自己的可见性。
@@ -1491,21 +1505,15 @@ async def set_note_visibility(note_id: int, user_id: int,
     **只有笔记所有者能改**。查询条件里带上 `user_id`，别人的笔记
     查不到，返回 None。
 
-    **公开的前提是书籍公开**：这里先确认这个用户对这本书的
-    `user_book` 条目是公开且未软删，否则拒绝公开。私密永远允许。
+    **公开有两个前提**：笔记已经 100% 完成，且这个用户对这本书的
+    `user_book` 条目是公开且未软删。私密永远允许。
 
-    规则（docs/book-ownership-business-logic.md 第四节）：
-    - 笔记公开后，同一本书同一语言全局只允许这一份公开笔记。
-    - 公开改私密直接生效 —— 名额随之释放，不需要额外处理。
-
-    Args:
-        note_id: 笔记 id。
-        user_id: 当前用户 id。
-        visibility: `private` 或 `public`。
+    Raises:
+        NoteNotCompleteError: 要公开但笔记状态或进度未完成。
+        BookNotPublicError: 要公开但书籍还没公开。
 
     Returns:
-        改后的笔记字典；笔记不存在、不属于该用户、
-        或要公开但书籍未公开时返回 None。
+        改后的笔记字典；笔记不存在或不属于该用户时返回 None。
     """
     if visibility not in ("private", "public"):
         return None
@@ -1519,6 +1527,13 @@ async def set_note_visibility(note_id: int, user_id: int,
         if record is None or record.is_deleted:
             return None
         if visibility == "public":
+            if record.status not in PUBLIC_NOTE_STATUSES:
+                raise NoteNotCompleteError()
+            if record.chunk_total > 0:
+                completed_chunks = int(record.chunk_done or 0)
+                total_chunks = int(record.chunk_total or 0)
+                if completed_chunks < total_chunks:
+                    raise NoteNotCompleteError()
             link_row = await session.execute(
                 select(UserBook).where(
                     UserBook.user_id == user_id,
@@ -1527,7 +1542,7 @@ async def set_note_visibility(note_id: int, user_id: int,
             link = link_row.scalars().first()
             if (link is None or link.is_deleted
                     or link.visibility != "public"):
-                return None
+                raise BookNotPublicError()
         record.visibility = visibility
         await session.commit()
         await session.refresh(record)

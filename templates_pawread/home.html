@@ -317,7 +317,7 @@
 
         <!-- 任务列表区：点击「生成笔记」后在输入框下方展示。
              没有任务时整段隐藏 —— 由 task5.js 控制 hidden class。 -->
-        <section id="taskSection" class="hidden w-full max-w-4xl mx-auto flex flex-col gap-4">
+        <section id="taskSection" data-current-user-id="{% if user %}{{ user["id"] }}{% end %}" class="hidden w-full max-w-4xl mx-auto flex flex-col gap-4">
           <div class="flex items-center justify-between gap-3 px-1 flex-wrap">
             <div class="flex items-center gap-2.5">
               <span class="font-headline-sm text-headline-sm text-neutral-900 font-semibold" data-i18n="t5.taskSectionTitle"></span>

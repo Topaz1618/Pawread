@@ -811,9 +811,11 @@ async def list_tasks_for_owner(owner_id: int) -> List[Dict[str, Any]]:
         if not data:
             continue
         try:
-            if int(data.get("owner_id", "0")) != owner_id:
+            submitted_by = int(data.get("submitted_by") or 0)
+            effective_owner = submitted_by or int(data.get("owner_id", "0"))
+            if effective_owner != owner_id:
                 continue
-        except ValueError:
+        except (TypeError, ValueError):
             continue
         data["id"] = task_id
         tasks.append(data)

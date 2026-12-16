@@ -694,6 +694,9 @@ class ReadingTask(Base):
     task_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     owner_id: Mapped[int] = mapped_column(Integer, default=0,
                                          nullable=False)
+    #: 实际提交人。公共任务 owner_id=0 时靠它认领归属（任务可见性、推送、操作校验）。
+    submitted_by: Mapped[int] = mapped_column(Integer, default=0,
+                                              nullable=False)
     #: 任务来源：`search`（按书名检索）或 `upload`（用户上传）。
     origin: Mapped[str] = mapped_column(String(16), default="search",
                                        nullable=False)
@@ -760,6 +763,7 @@ class ReadingTask(Base):
         return {
             "task_id": self.task_id,
             "owner_id": self.owner_id,
+            "submitted_by": self.submitted_by,
             "origin": self.origin,
             "title": self.title,
             "author": self.author,

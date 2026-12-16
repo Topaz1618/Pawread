@@ -335,7 +335,8 @@ class Job:
 
     字段:
         task_id: 任务 id。
-        owner_id: 发起者 id。
+        owner_id: 发起者 id（公共任务为 0）。
+        submitted_by: 实际提交人 id；0 时退回 owner_id。
         title: 原书名。
         author: 作者。
         note_language: 笔记输出语言。
@@ -354,9 +355,11 @@ class Job:
     def __init__(self, task_id: str, title: str, owner_id: int = 0,
                  author: str = "", note_language: str = "zh",
                  visibility: str = "private",
-                 origin: str = task_state.ORIGIN_SEARCH) -> None:
+                 origin: str = task_state.ORIGIN_SEARCH,
+                 submitted_by: int = 0) -> None:
         self.task_id = task_id
         self.owner_id = owner_id
+        self.submitted_by = int(submitted_by or owner_id or 0)
         self.title = title
         self.note_language = ("zh" if str(note_language).lower() == "cn"
                               else note_language)
@@ -477,6 +480,7 @@ class Job:
         return {
             "task_id": self.task_id,
             "owner_id": self.owner_id,
+            "submitted_by": self.submitted_by,
             "title": self.title,
             "author": self.author,
             "note_language": self.note_language,
@@ -522,6 +526,18 @@ class Job:
             "origin": self.origin,
             "created_at": self.created_at,
         }
+
+
+
+def _job_visible_to(job: "Job", owner_id: Optional[int]) -> bool:
+    """登录用户能否看到/操作该任务：认 submitted_by，旧数据退回 owner_id。"""
+    submitted = int(getattr(job, "submitted_by", 0) or 0)
+    if not owner_id:
+        # owner_id=0 是内部快照的旧口径：只含真正的公共任务（无提交人）。
+        return int(owner_id or 0) == 0 and int(job.owner_id or 0) == 0 and not submitted
+    if submitted:
+        return submitted == int(owner_id)
+    return int(job.owner_id or 0) == int(owner_id)
 
 
 class JobRunner:
@@ -708,7 +724,7 @@ class JobRunner:
                        self._client_message_callbacks.items()]
 
         # 只推给任务所有者 —— 其他用户的连接看不到这个任务。
-        targets = [(cid, c) for cid, c in clients if c["owner_id"] == job.owner_id]
+        targets = [(cid, c) for cid, c in clients if c["owner_id"] and _job_visible_to(job, c["owner_id"])]
         if not targets:
             return
 
@@ -781,7 +797,7 @@ class JobRunner:
             return [self._jobs[tid].to_dict() for tid in self._order
                     if tid in self._jobs
                     and (owner_id is None
-                         or self._jobs[tid].owner_id == owner_id)]
+                         or _job_visible_to(self._jobs[tid], owner_id))]
 
     async def snapshot_async(self, owner_id: Optional[int] = None
                              ) -> List[Dict[str, Any]]:
@@ -802,7 +818,7 @@ class JobRunner:
             jobs = [self._jobs[tid] for tid in self._order
                     if tid in self._jobs
                     and (owner_id is None
-                         or self._jobs[tid].owner_id == owner_id)]
+                         or _job_visible_to(self._jobs[tid], owner_id))]
         if not jobs:
             return []
         # 一次 pipeline 读全部资源 —— 只等一个来回。
@@ -848,7 +864,8 @@ class JobRunner:
         return job.to_dict(resource)
 
     def find_duplicate(self, title: str, owner_id: int,
-                       note_language: str) -> Optional[Job]:
+                       note_language: str,
+                       submitted_by: Optional[int] = None) -> Optional[Job]:
         """找同一用户同一本书同一语言已有的任务。
 
         **一个用户一本书一种语言只允许一个任务**，已终结的也算：
@@ -873,7 +890,10 @@ class JobRunner:
                 job = self._jobs.get(task_id)
                 if job is None:
                     continue
-                if job.owner_id != owner_id:
+                if submitted_by is not None:
+                    if not _job_visible_to(job, submitted_by):
+                        continue
+                elif job.owner_id != owner_id:
                     continue
                 if job.note_language != note_language:
                     continue
@@ -889,7 +909,8 @@ class JobRunner:
                owner_id: int = 0,
                note_language: str = "zh",
                visibility: str = "private",
-               skipped: Optional[List[Dict[str, Any]]] = None) -> List[Job]:
+               skipped: Optional[List[Dict[str, Any]]] = None,
+               submitted_by: int = 0) -> List[Job]:
         """提交一批书名。
 
         Args:
@@ -912,7 +933,7 @@ class JobRunner:
             author = authors[i] if authors and i < len(authors) else ""
             # 同一用户同一本书同一语言只留一个任务。
             # 有进行中的就是「正在处理」，有已完成的版本就是「已有版本」。
-            duplicate = self.find_duplicate(title, owner_id, note_language)
+            duplicate = self.find_duplicate(title, owner_id, note_language, submitted_by=submitted_by or None)
             if duplicate is not None:
                 _log("task_duplicate", task_id="", title=title,
                      owner=owner_id, note_language=note_language,
@@ -925,7 +946,8 @@ class JobRunner:
                 continue
             task_id = task_state.new_task_id()
             job = Job(task_id, title, owner_id=owner_id, author=author,
-                      note_language=note_language, visibility=visibility)
+                      note_language=note_language, visibility=visibility,
+                      submitted_by=submitted_by)
             with self._lock:
                 self._jobs[task_id] = job
                 self._order.append(task_id)
@@ -949,6 +971,7 @@ class JobRunner:
         await db.upsert_reading_task(
             job.task_id,
             owner_id=job.owner_id,
+            submitted_by=int(getattr(job, 'submitted_by', 0) or job.owner_id or 0),
             origin=job.origin,
             title=job.title,
             author=job.author,
@@ -1006,7 +1029,8 @@ class JobRunner:
                        owner_id: int = 0,
                        note_language: str = "cn",
                        visibility: str = "private",
-                       skipped: Optional[List[Dict[str, Any]]] = None) -> List[Job]:
+                       skipped: Optional[List[Dict[str, Any]]] = None,
+                       submitted_by: int = 0) -> List[Job]:
         """为一批待上传的文件创建任务。
 
         **任务先建，文件后传** —— 用户点「确认开始」的那一刻
@@ -1040,7 +1064,7 @@ class JobRunner:
             title = Path(filename).stem
             # 同一用户同一本书同一语言只留一个任务 —— 已有任务就跳过
             # 这个文件，不新建。否则同一份笔记会有两个任务在写。
-            duplicate = self.find_duplicate(title, owner_id, note_language)
+            duplicate = self.find_duplicate(title, owner_id, note_language, submitted_by=submitted_by or None)
             if duplicate is not None:
                 _log("task_duplicate", task_id, title=title, owner=owner_id,
                      note_language=note_language, filename=filename,
@@ -1053,7 +1077,8 @@ class JobRunner:
                 continue
             job = Job(task_id, title, owner_id=owner_id,
                       note_language=note_language, visibility=visibility,
-                      origin=task_state.ORIGIN_UPLOAD)
+                      origin=task_state.ORIGIN_UPLOAD,
+                      submitted_by=submitted_by)
             job.upload_filename = filename
             job.upload_bytes = file_bytes
             job.state = task_state.STATE_UPLOADING
@@ -1139,6 +1164,7 @@ class JobRunner:
         await task_state.write_task(job.task_id, {
             "id": job.task_id,
             "owner_id": job.owner_id,
+                "submitted_by": int(getattr(job, "submitted_by", 0) or job.owner_id or 0),
             "title": job.title,
             "author": job.author,
             "note_language": job.note_language,
@@ -1575,6 +1601,7 @@ class JobRunner:
             task_id=record.get("id") or record.get("task_id") or "",
             title=record.get("title") or "",
             owner_id=int(record.get("owner_id") or 0),
+            submitted_by=int(record.get("submitted_by") or 0),
             author=record.get("author") or "",
             note_language=record.get("note_language") or "cn",
             visibility=record.get("visibility") or "private",
@@ -2502,6 +2529,7 @@ class JobRunner:
             await task_state.write_task(job.task_id, {
                 "id": job.task_id,
                 "owner_id": job.owner_id,
+                "submitted_by": int(getattr(job, "submitted_by", 0) or job.owner_id or 0),
                 "title": job.title,
                 "author": job.author,
                 "note_language": job.note_language,
@@ -3207,8 +3235,8 @@ class JobRunner:
         await self._set_state(job, task_state.STATE_TRANSCRIBED, 100,
                               "复用已有字幕",
                               detail_key="job.detail.transcriptReused")
-        await self._translate_subtitles(job, transcript_id,
-                                        transcript_path)
+        # 字幕翻译默认不自动执行：`_translate_subtitles` 只留作接口，
+        # 任务链路不再调用它，正常流程只产出原文字幕与笔记。
         await self._read_video_note(job, transcript_id)
 
     async def _transcribe_locked(self, job: Job, *,
@@ -3364,18 +3392,18 @@ class JobRunner:
                               "字幕提取完成",
                               detail_key="job.detail.transcribed")
 
-        # 双语字幕：字幕完成后补第二行译文。
-        # **失败不阻断任务**：译文只是附加信息，原文已经可用，
-        # 重跑翻译也不会丢字幕。
-        await self._translate_subtitles(job, transcript_id,
-                                        transcript_path)
+        # 字幕翻译默认不自动执行：`_translate_subtitles` 只留作接口，
+        # 任务链路不再调用它，正常流程只产出原文字幕与笔记。
 
         # 转录完成后接着走笔记阶段 —— 后端自己推进，不用前端再触发。
         await self._read_video_note(job, transcript_id)
 
     async def _translate_subtitles(self, job: Job, transcript_id: int,
                                    transcript_path: Path) -> None:
-        """给刚提取的字幕补译文，写进译文 JSONL。
+        """给字幕补译文，写进译文 JSONL（仅预留接口，任务链路不自动调用）。
+
+        需要双语字幕时由调用方显式触发；默认任务流程在字幕提取完成后
+        直接进入笔记阶段，不翻译、不烧 LLM 额度。
 
         Args:
             job: 任务。
@@ -3747,7 +3775,7 @@ class JobRunner:
             clients = [(cid, c) for cid, c in
                        self._client_message_callbacks.items()]
         for _connection_id, client in clients:
-            if client["owner_id"] != job.owner_id:
+            if not client["owner_id"] or not _job_visible_to(job, client["owner_id"]):
                 continue
             try:
                 client["callback"](payload)
@@ -3790,7 +3818,7 @@ class JobRunner:
             clients = [(cid, c) for cid, c in
                        self._client_message_callbacks.items()]
         for _connection_id, client in clients:
-            if client["owner_id"] != job.owner_id:
+            if not client["owner_id"] or not _job_visible_to(job, client["owner_id"]):
                 continue
             try:
                 client["callback"](payload)
@@ -3826,7 +3854,7 @@ class JobRunner:
             clients = [(cid, c) for cid, c in
                        self._client_message_callbacks.items()]
         for _connection_id, client in clients:
-            if client["owner_id"] != job.owner_id:
+            if not client["owner_id"] or not _job_visible_to(job, client["owner_id"]):
                 continue
             try:
                 client["callback"](payload)
@@ -3929,6 +3957,10 @@ class JobRunner:
             client, job.title, chunks, job.task_id,
             # 视频专用提示词：不要求模型判断是否值得记，也不会输出 SKIP。
             prompt_version="video_generate_note",
+            # 关掉 judge-v1：字幕笔记路径注释说「不要求模型判断是否值得记」，
+            # 但此前漏传 judge=False，默认开的 judge 会对短字幕空返回
+            # 并被判成 SKIP，整块被跳过、任务报 No notes。
+            judge=False,
             # **不认生成阶段的 SKIP**：字幕已单独判过一次，
             # 模型对口语内容误判 SKIP 会让整块没有产出。
             accept_skip=False,
@@ -3970,7 +4002,22 @@ class JobRunner:
             chunk_done=finished, contributor_id=job.owner_id or None)
         await self._set_state(job, task_state.STATE_NOTED, 100, "已完成",
                               detail_key="job.detail.completed")
-        await self._record_usage(job, client, total)
+        # 用量记账失败不影响已完成的笔记（与书籍完成路径一致）；
+        # 此前调用不存在的 _record_usage 会把 noted 又打回 failed。
+        try:
+            usage = self._collect_usage(job, client)
+            if usage is not None:
+                await db.add_usage_log(
+                    usage["user_id"], usage["task_id"], usage["title"],
+                    usage["language"], usage["models"],
+                    usage["prompt_tokens"], usage["completion_tokens"],
+                    usage["total_tokens"], usage["cost_micro_cny"],
+                    duration_ms=usage["duration_ms"],
+                    book_id=usage.get("book_id"),
+                    used_own_key=usage["used_own_key"])
+        except Exception as exc:  # noqa: BLE001 - 记账失败不拖垮成品
+            _log("video_usage_failed", job.task_id,
+                 error=f"{type(exc).__name__}: {exc}")
         _log("finished", job.task_id, title=job.title, owner=job.owner_id,
              video_id=job.video_id, video_note_id=job.video_note_id,
              chunks=f"{finished}/{total}")

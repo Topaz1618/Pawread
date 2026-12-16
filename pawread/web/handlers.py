@@ -34,11 +34,17 @@ class PageHandler(tornado.web.RequestHandler):
     current_user: Optional[Dict[str, Any]] = None
 
     async def prepare(self) -> None:
-        """在处理请求前取当前登录用户。
+        """在处理请求前取当前登录用户，并写安全响应头。
 
         Returns:
             无。
         """
+        try:
+            self.set_header("X-Content-Type-Options", "nosniff")
+            self.set_header("X-Frame-Options", "SAMEORIGIN")
+            self.set_header("Referrer-Policy", "same-origin")
+        except Exception:
+            pass
         self.current_user = await auth.current_user(self)
 
     def get_template_name(self) -> str:
@@ -275,9 +281,10 @@ class VideonotesHandler(PageHandler):
         # common.js 提供 WebSocket 订阅，header.js 绑定顶栏语言下拉框。
         script = (
             "<script>window.PAWREAD_VIDEO = "
-            + json.dumps(payload, ensure_ascii=False)
+            + json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
             + ";</script>\n"
             + '<script src="/static/vendor/marked.min.js"></script>\n'
+            + '<script src="/static/vendor/purify.min.js"></script>\n'
             + '<script src="/static/js/common.js"></script>\n'
             + '<script src="/static/js/i18n.js"></script>\n'
             + '<script src="/static/js/header.js"></script>\n'
@@ -314,8 +321,12 @@ class LoginHandler(PageHandler):
             next_url = "/"
 
         state = secrets.token_urlsafe(24)
-        self.set_secure_cookie(auth.STATE_COOKIE, state, expires_days=600 / 86400)
-        self.set_secure_cookie("pawread_oauth_next", next_url, expires_days=600 / 86400)
+        _cookie_kw = dict(httponly=True, samesite="Lax",
+                           secure=(self.request.protocol == "https"))
+        self.set_secure_cookie(auth.STATE_COOKIE, state,
+                               expires_days=600 / 86400, **_cookie_kw)
+        self.set_secure_cookie("pawread_oauth_next", next_url,
+                               expires_days=600 / 86400, **_cookie_kw)
         self.redirect(auth.build_authorize_url(state, next_url))
 
 

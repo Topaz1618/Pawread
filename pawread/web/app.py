@@ -60,6 +60,9 @@ class _NoCacheStaticHandler(tornado.web.StaticFileHandler):
         self.set_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.set_header("Pragma", "no-cache")
         self.set_header("Expires", "0")
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("X-Frame-Options", "SAMEORIGIN")
+        self.set_header("Referrer-Policy", "same-origin")
 
 
 def _access_log(handler: tornado.web.RequestHandler) -> None:

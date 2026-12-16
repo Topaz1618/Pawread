@@ -304,8 +304,14 @@ def _with_translations(segments: List[Dict[str, Any]],
     merged: List[Dict[str, Any]] = []
     for segment in segments:
         item = dict(segment)
-        item["translated_text"] = translations.get(
+        translated_text = translations.get(
             int(item.get("segment_index") or 0), "")
+        # 译文与原文完全相同（同语种翻译）时前端会渲染成两行相同字幕，
+        # 这里直接抹掉，历史已落盘的同语种译文也不再展示第二行。
+        if translated_text and translated_text.strip() == (
+                item.get("text") or "").strip():
+            translated_text = ""
+        item["translated_text"] = translated_text
         merged.append(item)
     return merged
 

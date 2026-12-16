@@ -21,15 +21,52 @@ python3 -m pytest tests/test_db.py -v
 """
 
 import asyncio
+import os
 import unittest
 from unittest import mock
+from urllib.parse import urlparse
 
 from sqlalchemy import text
 
+from pawread.env import load_env
 from pawread.web import db
 
 #: 测试用的库名。
 TEST_DB_NAME = "pawread_test"
+PRODUCTION_DB_NAME = "pawread"
+
+#: 测试允许连接的主机。远程主机一律拒绝，避免误连共享或生产实例。
+ALLOWED_TEST_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _assert_test_database_target() -> None:
+    """测试运行前硬校验数据库目标，禁止误连生产库。
+
+    这一层不依赖调用者记忆：只要测试进程准备连接 `pawread`、
+    非本地主机或未知库名，就在任何写操作之前直接失败。
+
+    Returns:
+        无。
+
+    Raises:
+        RuntimeError: 数据库目标不是已确认的本地测试库。
+    """
+    from pawread.env import get_str
+
+    if not get_str("PAWREAD_ALLOW_DB_TESTS", ""):
+        load_env(prefixes=("DATABASE_", "PAWREAD_DATABASE_URL",
+                           "PAWREAD_ALLOW_DB_TESTS"))
+    url = db.database_url()
+    parsed = urlparse(url)
+    database = (parsed.path or "").lstrip("/").split("?", 1)[0]
+    hostname = parsed.hostname or ""
+    if database != TEST_DB_NAME or hostname not in ALLOWED_TEST_HOSTS:
+        raise RuntimeError(
+            "拒绝运行数据库测试：目标必须是本地测试库 "
+            f"{TEST_DB_NAME!r}，当前目标为 host={hostname!r} "
+            f"database={database!r}"
+        )
+    os.environ["PAWREAD_DATABASE_URL"] = url
 
 
 def _admin_url():
@@ -102,6 +139,7 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
         Returns:
             无。
         """
+        _assert_test_database_target()
         cls._orig_url = db.database_url
         head, _, _ = cls._orig_url().rpartition("/")
         db.database_url = lambda: head + f"/{TEST_DB_NAME}?charset=utf8mb4"

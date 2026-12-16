@@ -37,7 +37,7 @@ from typing import Optional
 from .state import ROOT
 
 #: 书籍文件的正式存储根目录。
-STORAGE_DIR = ROOT / "data" / "books"
+STORAGE_DIR = ROOT / "data" / "all_books"
 
 #: 摘要计算与复制的块大小。1 MB —— 与 `pipeline.file_sha256` 一致。
 BLOCK_BYTES = 1024 * 1024

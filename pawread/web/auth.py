@@ -267,7 +267,9 @@ def sign_in(handler, user: Dict[str, Any]) -> None:
         无。
     """
     handler.set_secure_cookie(
-        SESSION_COOKIE, str(user["id"]), expires_days=SESSION_TTL // 86400
+        SESSION_COOKIE, str(user["id"]), expires_days=SESSION_TTL // 86400,
+        httponly=True, samesite="Lax",
+        secure=bool((getattr(handler.request, "protocol", "") or "") == "https"),
     )
 
 
@@ -280,7 +282,7 @@ def sign_out(handler) -> None:
     Returns:
         无。
     """
-    handler.clear_cookie(SESSION_COOKIE)
+    handler.clear_cookie(SESSION_COOKIE, httponly=True, samesite="Lax")
 
 
 async def current_user(handler) -> Optional[Dict[str, Any]]:
