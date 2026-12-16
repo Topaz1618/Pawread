@@ -393,7 +393,7 @@
           feedback(t('profile.testOkNoModels'), true);
         }
       } else {
-        feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : ((result.data && result.data.error) || t('profile.testFail')), false);
+        feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : t('profile.testFail'), false);
       }
     } finally {
       if (skeleton) skeleton.classList.add('hidden');
@@ -423,7 +423,7 @@
       feedback(t('profile.saved'), true);
       renderProfile(result.data);
     } else {
-      feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : ((result.data && result.data.error) || t('profile.saveFail')), false);
+      feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : t('profile.saveFail'), false);
     }
   });
 
@@ -458,7 +458,7 @@
       renderProfile(result.data);
       feedback(t('profile.usernameSaved'), true);
     } else {
-      feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : ((result.data && result.data.error) || t('profile.saveFail')), false);
+      feedback(result.data && result.data.error_code ? (T && T.errorText ? T.errorText(result.data, result.status || 400) : t('error.' + result.data.error_code, result.data.error_params || {})) : t('profile.saveFail'), false);
     }
   });
 

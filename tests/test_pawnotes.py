@@ -337,7 +337,7 @@ class EmptyStateTest(unittest.TestCase):
         **面包屑已经去掉了** —— 标题里还留着书名，
         切书时浏览器标签页上能看出当前读的是哪本。
         """
-        self.assertIn("{% block title %}{{ book['title'] if book else 'Pawread' }}{% end %}",
+        self.assertIn("{% block title %}{{ book['title'].replace('_', ' ') if book else 'Pawread' }}{% end %}",
                       self.template)
 
     def test_empty_state_text_is_i18n_managed(self):

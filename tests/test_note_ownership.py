@@ -193,13 +193,22 @@ class NoteReadableTest(unittest.TestCase):
         self.assertFalse(asyncio.run(
             pipeline.note_is_readable(self._note(is_deleted=1), 7)))
 
-    def test_public_library_note_readable(self):
-        """公共库（所有者 0）的笔记对所有人可读。"""
+    def test_public_library_note_private_only_readable_by_owner(self):
+        """公共库（所有者 0）的私密笔记只有所有者能读。
+
+        每份笔记独立设置公开或私密，所有者是 0 不代表对所有人公开。
+        """
         import asyncio
-        self.assertTrue(asyncio.run(
-            pipeline.note_is_readable(self._note(user_id=0), 0)))
-        self.assertTrue(asyncio.run(
-            pipeline.note_is_readable(self._note(user_id=0), 9)))
+        note = self._note(user_id=0)
+        self.assertTrue(asyncio.run(pipeline.note_is_readable(note, 0)))
+        self.assertFalse(asyncio.run(pipeline.note_is_readable(note, 9)))
+
+    def test_public_library_note_public_readable_by_anyone(self):
+        """公共库的公开笔记谁都能读。"""
+        import asyncio
+        note = self._note(user_id=0, visibility="public")
+        self.assertTrue(asyncio.run(pipeline.note_is_readable(note, 0)))
+        self.assertTrue(asyncio.run(pipeline.note_is_readable(note, 9)))
 
 
 if __name__ == "__main__":

@@ -800,6 +800,18 @@ class JobRunner:
         # 行写成功之后才登记 —— `_set_state` 据此决定要不要写库。
         from . import resume
         resume.mark_persisted(job.task_id)
+        # **MySQL 里的关联字段同步进 Redis** —— 阅读页的版本下拉框读的是
+        # Redis 的任务记录，只写库不写缓存的话，按 book_id 找不到任务，
+        # 正在跑的任务在下拉框里显示成「等待中」且没有 task id。
+        if job.book_id is not None:
+            fields = {"book_id": job.book_id}
+            if job.version_id is not None:
+                fields["book_version_id"] = job.version_id
+            if job.note_id is not None:
+                fields["note_id"] = job.note_id
+            if job.book_slug:
+                fields["book_slug"] = job.book_slug
+            await task_state.update_task(job.task_id, **fields)
 
     def _enqueue(self, task_id: str, job: Job, source: str,
                  **fields: Any) -> None:
@@ -985,15 +997,15 @@ class JobRunner:
         job = self.get(task_id)
         if job is None:
             return False
-        # reason 可能是前端传来的错误码（已本地化文案的 key 后缀）或
+        # reason 可能是前端传来的错误码（数字码或旧的成员名）或
         # 旧中文原文。能对上错误码表的按码存，前端再按当前语言翻译；
         # 存中文原文的旧任务由前端 resolveDetail 兜底处理。
-        _code = (reason or "").strip()
-        if _code.startswith("error."):
-            _code = _code[len("error."):]
-        import re as _re
-        _is_code = bool(_re.fullmatch(r"[A-Za-z]+", _code or ""))
-        job.error = _code if _is_code else (reason or "uploadFailed")
+        from .errors import ApiErrorCode, resolve_code
+        _raw = (reason or "").strip()
+        _code = resolve_code(_raw)
+        _known = _raw not in ("",) and (
+            _raw == str(_code) or _raw.removeprefix("error.") == _code.name)
+        job.error = str(_code) if _known else (reason or str(ApiErrorCode.UPLOAD_FAILED))
         await self._set_state(job, task_state.STATE_FAILED, 0, job.error,
                               detail_key="job.detail.uploadFailed",
                               detail_params={"reason": job.error,
@@ -1210,6 +1222,16 @@ class JobRunner:
             job.stage2_progress = _read_optional_int(
                 record.get("stage2_progress"))
             job.detail_key = record.get("detail_key") or ""
+            # **参数也要读回来** —— 只读键不读参数，卡片上就只剩
+            # `{finished}/{total}` 两个没填的占位符。
+            job.detail_params = _parse_detail_params(
+                record.get("detail_params"))
+            job.stage1_detail_key = record.get("stage1_detail_key") or ""
+            job.stage1_detail_params = _parse_detail_params(
+                record.get("stage1_detail_params"))
+            job.stage2_detail_key = record.get("stage2_detail_key") or ""
+            job.stage2_detail_params = _parse_detail_params(
+                record.get("stage2_detail_params"))
             job.book_id = _optional_int(record.get("book_id"))
             job.version_id = _optional_int(record.get("book_version_id"))
             job.note_id = _optional_int(record.get("note_id"))
@@ -1220,6 +1242,16 @@ class JobRunner:
             # MySQL 里有行，块清单以 MySQL 为准。
             from . import resume
             resume.mark_persisted(task_id)
+            # **MySQL 的关联字段回填 Redis** —— 旧代码只把 book_id 等
+            # 写进库，Redis 的任务记录里没有它们。阅读页的下拉框读 Redis，
+            # 于是正在跑的任务显示成「等待中」、没有 task id。
+            backfill = {"book_id": job.book_id}
+            if job.note_id is not None:
+                backfill["note_id"] = job.note_id
+            if job.version_id is not None:
+                backfill["book_version_id"] = job.version_id
+            if job.book_id is not None:
+                await task_state.update_task(task_id, **backfill)
             if state in interrupted:
                 await task_state.set_state(
                     task_id, task_state.STATE_INTERRUPTED,
@@ -1362,6 +1394,11 @@ class JobRunner:
         不在（或大小不符），就把这块改回 `failed`，让它重跑，
         而不是带着一个读不到产物的「已完成」继续拼最终 Markdown。
 
+        **停在 `running` 的块也要改回 `pending`**：暂停时在飞的块
+        被取消，但取消路径不写块状态，它们会永远停在 `running`。
+        `running` 不是终态，`find_resume_index` 会把断点算到这种块上，
+        计数和进度都跟着错位。
+
         Args:
             task_id: 任务 id。
 
@@ -1370,9 +1407,17 @@ class JobRunner:
         """
         from . import db, resume
 
-        counts = {"checked": 0, "missing": 0, "repaired": 0}
+        counts = {"checked": 0, "missing": 0, "repaired": 0,
+                  "reset_running": 0}
         rows = await db.list_task_chunks(task_id)
         for row in rows:
+            if row.get("state") == resume.CHUNK_STATE_RUNNING:
+                # 进程重启或暂停之后它不可能还在跑。
+                await resume.update_chunk_state(
+                    task_id, int(row["chunk_index"]),
+                    resume.CHUNK_STATE_PENDING)
+                counts["reset_running"] += 1
+                continue
             if row.get("state") not in resume.TERMINAL_CHUNK_STATES:
                 continue
             counts["checked"] += 1
@@ -1388,7 +1433,7 @@ class JobRunner:
                     resume.CHUNK_STATE_FAILED,
                     error="块文件缺失或大小不符，需重跑")
                 counts["repaired"] += 1
-        if counts["repaired"]:
+        if counts["repaired"] or counts["reset_running"]:
             _log("reconcile_chunks", task_id, **counts)
         return counts
 
@@ -1499,8 +1544,21 @@ class JobRunner:
              state=job.state, progress=job.progress)
         job.state = task_state.STATE_PAUSED
         job.detail = "已暂停"
-        job.detail_key = "job.detail.paused"
-        job.detail_params = {}
+        # **保留断点计数** —— 暂停时把「已处理 N/M 块」抹掉，
+        # 卡片上就只剩 {finished}/{total} 两个没填的占位符。
+        # 计数从块清单读：终态的块算已处理。
+        from . import resume
+        records = await resume.read_chunk_manifest(task_id)
+        total = len(records)
+        finished = sum(
+            1 for record in records
+            if record.get("state") in resume.TERMINAL_CHUNK_STATES)
+        if total:
+            job.detail_key = "job.detail.pausedWithChunks"
+            job.detail_params = {"finished": finished, "total": total}
+        else:
+            job.detail_key = "job.detail.paused"
+            job.detail_params = {}
         progress = await task_state.read_progress(task_id)
         if progress is not None:
             job.progress = progress
@@ -1508,7 +1566,8 @@ class JobRunner:
         # 阶段一已经拿到的书还在，阶段二已经处理的块也还在，
         # 把它们抹掉会让用户以为白跑了。
         await self._set_state(job, task_state.STATE_PAUSED, job.progress,
-                              "已暂停", detail_key="job.detail.paused")
+                              "已暂停", detail_key=job.detail_key,
+                              detail_params=job.detail_params)
         # **翻译键也要写进 Redis** —— 页面刷新后读的是 Redis 里的值，
         # 不写的话前端拿不到键，只能显示中文原文。
         await task_state.update_task(
@@ -1525,15 +1584,17 @@ class JobRunner:
                 job.task_id, task_state.STAGE_NOTE, job.stage2_progress)
         # **阶段二的说明也要标成「已暂停」** —— 卡片上第二段
         # 还写着「正在处理第 N 块」的话，用户会以为还在跑。
-        job.stage2_detail = "已暂停"
-        job.stage2_detail_key = "job.detail.paused"
-        job.stage2_detail_params = {}
+        # 有断点计数时用带计数的文案，与顶部说明一致。
+        job.stage2_detail = job.detail or "已暂停"
+        job.stage2_detail_key = job.detail_key or "job.detail.paused"
+        job.stage2_detail_params = dict(job.detail_params)
         await task_state.write_stage_details(
             job.task_id,
             stage1_detail=job.stage1_detail,
             stage2_detail=job.stage2_detail,
             stage2_detail_key=job.stage2_detail_key,
-            stage2_detail_params="{}")
+            stage2_detail_params=json.dumps(
+                job.stage2_detail_params, ensure_ascii=False))
         self._send_job_message(job)
         _log("cancel_ack", task_id, title=job.title, owner=job.owner_id,
              state=job.state, progress=job.progress,
@@ -1561,6 +1622,9 @@ class JobRunner:
         await task_state.clear_cancel(task_id)
         from .. import llm_tasks
         llm_tasks.clear_cancelled(task_id)
+        # **暂停时在飞的块要复位**：取消路径不写块状态，
+        # 它们会停在 `running`，断点索引和进度计数都跟着错位。
+        await self._reconcile_chunks(task_id)
         job.state = task_state.STATE_PENDING
         job.detail = "已恢复"
         job.detail_key = "job.detail.resumed"
@@ -2691,39 +2755,50 @@ class JobRunner:
         # `os.replace` 在同一文件系统内是原子的，读者只会看到
         # 完整的新内容或完整的旧内容。
         temp_out = out.with_name(f".{out.name}.{job.task_id}.tmp")
-        temp_out.write_text(book_notes.render_markdown(file_path),
-                            encoding="utf-8")
+        with temp_out.open("w", encoding="utf-8") as handle:
+            handle.write(book_notes.render_markdown(file_path))
+            # **落盘必须 fsync** —— `os.replace` 只保证目录项原子替换，
+            # 不保证文件内容已经写进磁盘。断电时可能留下一个
+            # 名字正确、内容为空的文件。
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temp_out, out)
 
-        # 更新 MySQL 的笔记记录。
-        if job.note_id:
-            await db.update_note(
-                job.note_id,
-                status="complete",
-                file_path=str(out),
-                file_bytes=out.stat().st_size,
-                chunk_total=total,
-                chunk_done=finished,
-                contributor_id=job.owner_id or None,
-                completed_time=None,
-            )
+        # **完成状态与用量在同一个 MySQL 事务里写** ——
+        # 分开写的话，中途崩溃会出现「笔记完成了、任务没完成」
+        # 或「任务完成了、用量没记」的半截状态。
+        # 磁盘文件已经先落好（规则 2：先文件后数据库）。
+        usage = self._collect_usage(job, client)
+        try:
+            if job.note_id:
+                await db.finalize_note_and_task(
+                    job.note_id,
+                    task_id=job.task_id,
+                    file_path=str(out),
+                    file_bytes=out.stat().st_size,
+                    chunk_total=total,
+                    chunk_done=finished,
+                    contributor_id=job.owner_id or None,
+                    usage=usage,
+                )
+        except Exception as exc:  # noqa: BLE001 - 记账失败不影响笔记产出
+            # 笔记文件已经落盘，用户的成果不丢。这里只记日志，
+            # 不让整个任务因为记账失败被判成失败。
+            _log("finalize_failed", job.task_id, note_id=job.note_id,
+                 error=f"{type(exc).__name__}: {exc}")
 
         await self._set_state(job, task_state.STATE_NOTED, 100, "已完成",
                               detail_key="job.detail.completed")
-        # 核心：落用量账。额度在调用时就已逐次回填，
-        # 这里只记业务侧的汇总与明细。
-        await self._record_usage(job, client, total)
         _log("finished", job.task_id, title=job.title, owner=job.owner_id,
              note_id=job.note_id, book_id=job.book_id,
              chunks=f"{finished}/{total}",
              tokens=client.summary()["pool"]["total_tokens"])
 
-    async def _record_usage(self, job: Job, client: Any, chunk_total: int) -> None:
-        """把这次任务的用量落账。
+    def _collect_usage(self, job: Job, client: Any) -> Optional[Dict[str, Any]]:
+        """汇总这次任务的用量，供完成事务一起写。
 
-        **汇总行和明细行一起写**：汇总行供资料页统计卡直接读，
-        明细行供使用记录列表读。两者在同一个请求里写，
-        不会出现「有明细没汇总」的半截状态。
+        **只返回数据，不写库** —— 完成状态与用量必须在同一个
+        事务里落，写库交给 `db.finalize_note_and_task`。
 
         **只记有主人的任务**：未登录任务（`owner_id = 0`）没有对应的
         用户行，写进 `usage_log` 反而会污染统计。
@@ -2731,13 +2806,12 @@ class JobRunner:
         Args:
             job: 任务。
             client: 本次使用的 LLM 客户端。
-            chunk_total: 处理的总块数。
 
         Returns:
-            无。
+            用量字典；没有主人时返回 None。
         """
         if not job.owner_id:
-            return
+            return None
         summary = client.summary() if hasattr(client, "summary") else {}
         calls = summary.get("calls") or []
         prompt_tokens = sum(int(c.get("prompt_tokens") or 0) for c in calls)
@@ -2752,18 +2826,20 @@ class JobRunner:
         # 平台额度不花钱，成本只对自带 Key 有意义；
         # 但用量本身两种模式都记，资料页要显示。
         cost = 0 if used_own_key else tokens_to_micro_cny(total_tokens)
-        duration_ms = int((time.time() - job.created_at) * 1000)
-        try:
-            await db.add_user_usage(job.owner_id, prompt_tokens,
-                                    completion_tokens, total_tokens, cost)
-            await db.add_usage_log(
-                job.owner_id, job.task_id, job.title, job.note_language,
-                ",".join(models), prompt_tokens, completion_tokens,
-                total_tokens, cost, duration_ms=duration_ms,
-                book_id=job.book_id, used_own_key=used_own_key)
-        except Exception as exc:  # noqa: BLE001 - 记账失败不影响任务结果
-            _log("usage_record_failed", job.task_id,
-                 error=f"{type(exc).__name__}: {exc}", chunk_total=chunk_total)
+        return {
+            "user_id": job.owner_id,
+            "task_id": job.task_id,
+            "title": job.title,
+            "language": job.note_language,
+            "models": ",".join(models),
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total_tokens,
+            "cost_micro_cny": cost,
+            "duration_ms": int((time.time() - job.created_at) * 1000),
+            "book_id": job.book_id,
+            "used_own_key": used_own_key,
+        }
 
     def _set_state_sync(self, job: Job, state: str, progress: int = 0,
                          detail: str = "", detail_key: str = "",

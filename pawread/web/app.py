@@ -27,6 +27,7 @@ import tornado.web
 from . import api, auth, handlers
 from .jobs import JOB_RUNNER
 from .state import migrate_manifest
+from ..logging_util import log as log_event
 
 
 class _NoCacheStaticHandler(tornado.web.StaticFileHandler):
@@ -62,14 +63,15 @@ class _NoCacheStaticHandler(tornado.web.StaticFileHandler):
 def _access_log(handler: tornado.web.RequestHandler) -> None:
     """记一条访问日志。
 
-    **不用 `logging` 的原因** —— Tornado 默认用 `access_log.info`，
-    而 `logging` 的 root logger 默认级别是 WARNING，INFO 记录会被
-    直接丢掉。实测：服务的日志里只有 404，所有 200 请求
+    **不走 `logging`，走项目的 `logging_util.log`** —— Tornado 默认用
+    `access_log.info`，而 `logging` 的 root logger 默认级别是 WARNING，
+    INFO 记录会被直接丢掉。实测：服务的日志里只有 404，所有 200 请求
     （含上传的四个接口）一个字都没有。
 
-    **用 `print` 与项目的任务日志保持一致** —— 服务的 stdout
-    重定向到日志文件，两套日志混在一个文件里，按 `[pawread]` 前缀
-    就能区分。
+    **必须写进日志文件** —— 只用 `print` 时，访问日志只进服务进程的
+    stdout。服务从 IDE 终端启动时，stdout 在终端里，`logs/pawread.log`
+    里一条访问日志都没有。`logging_util.log` 同时写 stdout 与文件，
+    与任务日志落在一起，排查时按 `http` 事件名就能筛出来。
 
     Args:
         handler: 处理完的请求。
@@ -79,8 +81,12 @@ def _access_log(handler: tornado.web.RequestHandler) -> None:
     """
     status = handler.get_status()
     elapsed = 1000.0 * handler.request.request_time()
-    print(f"[pawread] http {status} {handler._request_summary()} "
-          f"{elapsed:.2f}ms", flush=True)
+    log_event("http", status=status,
+              method=handler.request.method,
+              path=handler.request.path,
+              query=handler.request.query or "",
+              remote=handler.request.remote_ip or "",
+              duration_ms=round(elapsed, 2))
 
 
 def make_app() -> tornado.web.Application:
@@ -122,6 +128,7 @@ def make_app() -> tornado.web.Application:
         (r"/api/notes/([^/]+)/live", api.LiveNoteHandler),
         (r"/api/notes/([^/]+)/versions", api.NoteVersionsHandler),
         (r"/api/notes/([^/]+)/progress", api.ProgressHandler),
+        (r"/api/notes/([^/]+)/(visibility|delete)", api.NoteManageHandler),
         (r"/api/upload/init", api.UploadInitHandler),
         (r"/api/upload/chunk", api.UploadChunkHandler),
         (r"/api/upload/complete", api.UploadCompleteHandler),

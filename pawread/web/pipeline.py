@@ -322,17 +322,28 @@ async def book_is_accessible(book: Dict[str, Any], owner_id: int) -> bool:
 
 
 async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
-    """列出当前用户书架上的书，带上笔记状态。
+    """列出当前用户能访问的笔记所属的书。
 
     **数据源是 MySQL** —— 任务流水线写进的是 `book` / `note` 表，
     侧边栏读 JSON 清单的话看不到真实处理过的书。
 
-    **归属字段的含义变了** —— 返回的条目里：
+    **只列「能读的笔记」** —— 一本书要进这个列表，必须满足：
+
+    1. 它可访问：我在 `user_book` 里有未软删的关联（自己上传，
+       或书实体已存在、我直接关联了别人的那条）、我收藏了它、
+       或有公共库关联；
+    2. 它上面至少有一条我能读的笔记：笔记公开且未删，或者书是我
+       关联 / 收藏的，那这条笔记对我可读。
+
+    公开的书如果我没收藏也没关联，即使它有笔记也不列出来。
+    `list_library_entries`（书库页）才展示全部可访问书籍。
+
+    **归属字段的含义**：
 
     - `is_mine`：当前用户在 `user_book` 里有一条未软删的关联；
+    - `is_favorite`：当前用户收藏了这本书；
     - `visibility`：当前用户自己那条关联的可见性；
     - `is_public`：这本书对所有人可看（有公共库关联，或有人把它设成了公开）；
-    - `created_by` / `created_name`：谁建立了这条 `book` 记录。
 
     Args:
         owner_id: 当前用户 id。未登录时传 `0`。
@@ -344,6 +355,11 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
     books = await db.list_accessible_books(owner_id)
     book_ids = [int(book["id"]) for book in books]
     links = await db.list_user_books_for_books(book_ids)
+    favorite_ids = set(await db.list_favorite_book_ids(owner_id))
+    notes_by_book: Dict[int, List[Dict[str, Any]]] = {}
+    if book_ids:
+        for note in await db.list_notes_for_books(book_ids):
+            notes_by_book.setdefault(int(note["book_id"]), []).append(note)
     # **`owner_id = 0` 是未登录，不是「用户 0」** —— 未登录时公共库那条
     # 关联不能算成「我的书」，否则每个访客的书架里都标着自己的书。
     my_links = {int(link["book_id"]): link for link in links
@@ -351,18 +367,30 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
     public_book_ids = {int(link["book_id"]) for link in links
                        if int(link["user_id"]) == PUBLIC_OWNER_ID
                        or link.get("visibility") == "public"}
+    public_library_ids = {int(link["book_id"]) for link in links
+                          if int(link["user_id"]) == PUBLIC_OWNER_ID}
 
     entries: List[Dict[str, Any]] = []
     for book in books:
         book_id = int(book["id"])
-        notes = await db.list_notes_for_book(book_id)
-        # 优先用已完成的那条笔记。
-        completed = sorted(
-            (n for n in notes if n.get("status") == "complete"),
-            key=lambda n: n.get("id", 0),
-        )
-        chosen = completed[-1] if completed else None
         my_link = my_links.get(book_id) or {}
+        # **笔记页只列「能读的笔记」** —— 一本书要进这个列表，必须：
+        #   1. 我有它的关联（自己上传，或书实体已存在时直接关联别人的）、
+        #      收藏了它，或它在公共库；
+        #   2. 它上面至少有一条我能读、且已完成的笔记。
+        # 公开的书如果我没收藏也没关联，即使有公开笔记也不列出来；
+        # 书库页（`list_library_entries`）才展示全部可访问书籍。
+        associated = (book_id in my_links or book_id in favorite_ids
+                      or book_id in public_library_ids)
+        readable_notes = [
+            note for note in notes_by_book.get(book_id, [])
+            if note.get("status") == "complete"
+            and await note_is_readable(note, owner_id)
+        ]
+        chosen = None
+        if associated and readable_notes:
+            chosen = sorted(readable_notes,
+                            key=lambda n: n.get("id", 0))[-1]
         entries.append({
             "reference": book_reference(book),
             "mysql_id": book_id,
@@ -370,6 +398,7 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
             "author": book.get("author") or "",
             "created_by": int(book.get("owner_id") or 0),
             "is_mine": book_id in my_links,
+            "is_favorite": book_id in favorite_ids,
             "visibility": my_link.get("visibility") or "private",
             "is_public": book_id in public_book_ids,
             "has_note": chosen is not None,
@@ -601,10 +630,11 @@ async def note_is_readable(note: Dict[str, Any], owner_id: int) -> bool:
         note_owner = int(note.get("user_id") or 0)
     else:
         note_owner = int(note.get("contributor_id") or 0)
-    # 公共库的笔记（所有者 0）对所有人可读。
-    if note_owner == PUBLIC_OWNER_ID:
-        return True
-    return bool(owner_id) and note_owner == owner_id
+    # **私有笔记只有本人能读**，谁拥有都一样。
+    # `docs/book-ownership-business-logic.md` 规定每份笔记独立设置
+    # 公开或私密。以前这里对公共库笔记（所有者 0）一律放行，
+    # 结果是别人标成私密的笔记也出现在所有人的下拉框里。
+    return note_owner == owner_id
 
 
 async def read_note_markdown(book_id: int,
@@ -684,7 +714,10 @@ async def list_note_versions(book_id: int, owner_id: int
         return []
     notes = await db.list_notes_for_book(book_id)
     versions: List[Dict[str, Any]] = []
-    seen_languages = set()
+    #: 已经列过的「(所有者, 语言)」组合，用于去重。
+    #: 键是二元组而不是单纯的语言，因为同一语言可以有不同用户的
+    #: 笔记或任务（例如公共库和你各一条），只按语言去重会吞掉后面那个。
+    seen_versions = set()
 
     for note in notes:
         # **能不能读只由 note_is_readable 决定**：本人的，或公开且
@@ -692,26 +725,36 @@ async def list_note_versions(book_id: int, owner_id: int
         if not await note_is_readable(note, owner_id):
             continue
         language = note.get("language") or ""
-        task = await task_state.find_task_by_book_id(book_id, language)
-        task_id = (task or {}).get("id") or ""
-        state = (task or {}).get("state") or note.get("status") or "none"
-        running = bool(task) and state in task_state.RESUMABLE_STATES
-        progress = 0
-        finished = int(note.get("chunk_done") or 0)
-        total = int(note.get("chunk_total") or 0)
-        if running:
-            stage2 = await task_state.read_stage_progress(
-                task_id, task_state.STAGE_NOTE)
-            progress = stage2 if stage2 is not None else int(
-                (task or {}).get("progress") or 0)
-        elif note.get("status") == "complete":
-            progress = 100
         # 笔记的所有者看笔记自己的所有者，不是书的所有者。
         # 按字段在不在取值 —— 公共库笔记的 `user_id` 就是 0。
         if "user_id" in note:
             note_owner = int(note.get("user_id") or 0)
         else:
             note_owner = int(note.get("contributor_id") or 0)
+        # **任务要按「书 + 语言 + 所有者」找** —— 只按书和语言找的话，
+        # 同一语言的两条笔记（例如公共库和你各一条）会挂到同一个
+        # 任务上，下拉框里出现两行一模一样的记录。
+        task = await task_state.find_task_by_book_id(
+            book_id, language, owner_id=note_owner)
+        # 找不到自己的任务时，只有本人的笔记才退回按语言找，
+        # 避免把别人的任务显示成自己的。
+        if task is None and note_owner == owner_id:
+            task = await task_state.find_task_by_book_id(book_id, language)
+        task_id = (task or {}).get("id") or ""
+        state = (task or {}).get("state") or note.get("status") or "none"
+        running = bool(task) and state in task_state.RESUMABLE_STATES
+        progress = 0
+        finished = int(note.get("chunk_done") or 0)
+        total = int(note.get("chunk_total") or 0)
+        # **暂停、中断、失败的任务也要显示断点进度** —— 只给 running
+        # 读进度的话，暂停在 18% 的任务在下拉框里显示 0%。
+        if task and state not in ("noted", "none", ""):
+            stage2 = await task_state.read_stage_progress(
+                task_id, task_state.STAGE_NOTE)
+            progress = stage2 if stage2 is not None else int(
+                (task or {}).get("progress") or 0)
+        if not progress and note.get("status") == "complete":
+            progress = 100
         is_public = bool(note.get("visibility") == "public"
                          and note.get("status") == "complete")
         versions.append({
@@ -730,7 +773,10 @@ async def list_note_versions(book_id: int, owner_id: int
             "completed_time": note.get("completed_time") or "",
             "has_content": bool(note.get("file_path")),
         })
-        seen_languages.add(language)
+        # **按「所有者 + 语言」去重**，不按语言去重。
+        # 同一语言可以有不同用户的笔记（例如公共库和你各一条），
+        # 只按语言记的话，后面那个人的进行中任务会被吞掉。
+        seen_versions.add((note_owner, language))
 
     # 还没有 `note` 记录的任务（刚提交、正在跑）也要能选。
     for task in await task_state.list_all_tasks():
@@ -740,9 +786,9 @@ async def list_note_versions(book_id: int, owner_id: int
         except (TypeError, ValueError):
             continue
         language = task.get("note_language") or ""
-        if language in seen_languages:
-            continue
         task_owner = int(task.get("owner_id") or 0)
+        if (task_owner, language) in seen_versions:
+            continue
         if task_owner not in (owner_id, PUBLIC_OWNER_ID, 0):
             continue
         state = task.get("state") or ""
@@ -771,7 +817,7 @@ async def list_note_versions(book_id: int, owner_id: int
             "completed_time": "",
             "has_content": False,
         })
-        seen_languages.add(language)
+        seen_versions.add((task_owner, language))
 
     # 进行中的排最前，其余按完成时间倒序。
     versions.sort(key=lambda item: (

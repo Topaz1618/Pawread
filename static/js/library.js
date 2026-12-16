@@ -63,7 +63,6 @@
   const confirmMessage = document.getElementById('confirmMessage');
   const confirmCancelBtn = document.getElementById('confirmCancelBtn');
   const confirmOkBtn = document.getElementById('confirmOkBtn');
-  const toastHost = document.getElementById('toastHost');
 
   /** 转义 HTML 文本。 */
   function esc(value) {
@@ -106,17 +105,10 @@
     }
   });
 
+  // 书库页不自己实现一套提示条 —— 统一走 common.js 的 toast()，
+  // 圆角、关闭按钮、悬停暂停、条数上限只在一处维护。
   function showToast(msg, type = 'success') {
-    if (!toastHost) return;
-    const toast = document.createElement('div');
-    toast.className = 'px-4 py-2.5 rounded-full bg-white/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(22,28,39,0.12)] border border-black/[0.05] text-[13px] text-on-surface transition-all';
-    toast.textContent = msg;
-    toastHost.appendChild(toast);
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      toast.style.transform = 'translateY(-6px)';
-      setTimeout(() => toast.remove(), 220);
-    }, 2600);
+    toast(msg, type === 'danger');
   }
 
   function matchesCategory(book, cat) {
@@ -387,7 +379,7 @@
           <!-- 中部：书名、作者、页数与「笔记语言」标题+标签 -->
           <div class="my-auto flex flex-col gap-2.5 py-2">
             <div>
-              <h3 class="text-[16px] text-on-surface font-medium leading-snug line-clamp-2">${esc(book.title)}</h3>
+              <h3 class="text-[16px] text-on-surface font-medium leading-snug line-clamp-2">${esc(displayTitle(book.title))}</h3>
               <p class="text-[12.5px] text-ink-muted mt-1 truncate">${esc(book.author)}</p>
             </div>
             <div class="text-[11px] text-ink-muted tabular-nums">
@@ -418,7 +410,7 @@
 
             <div class="min-w-0 flex-1 flex flex-col gap-1.5">
               <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-[15px] text-on-surface font-medium truncate">${esc(book.title)}</h3>
+                <h3 class="text-[15px] text-on-surface font-medium truncate">${esc(displayTitle(book.title))}</h3>
                 ${renderVisibilityBadge(book)}
               </div>
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-muted tabular-nums">
@@ -447,11 +439,11 @@
   }
 
   function renderPagination(total, startIdx, count, totalPages) {
-    if (total === 0) {
-      paginationCountText.innerHTML = t('library.countZero');
-    } else {
-      paginationCountText.innerHTML = t('library.countRange', { from: startIdx + 1, to: startIdx + count, total });
-    }
+    // 文案表里只放纯文本与插值变量，不放 HTML 标签：
+    // 这里用 textContent 写入，避免把翻译字符串当 HTML 解析。
+    paginationCountText.textContent = total === 0
+      ? t('library.countZero', { total: 0 })
+      : t('library.countRange', { from: startIdx + 1, to: startIdx + count, total });
 
     const prevDisabled = state.page <= 1;
     const nextDisabled = state.page >= totalPages;
@@ -522,7 +514,7 @@
 
   function openConfirmModal(actionType, book) {
     pendingAction = { actionType, bookId: book.id };
-    const safeTitle = esc(book.title);
+    const safeTitle = esc(displayTitle(book.title));
 
     if (actionType === 'toggle-visibility') {
       const targetPublic = !book.isVisiblePublic;
@@ -588,7 +580,7 @@
           try {
             const data = await postJson(`/api/books/${id}/favorite`);
             book.isFavorite = !!data.is_favorite;
-            showToast(book.isFavorite ? t('library.toastFavorited', { title: book.title }) : t('library.toastUnfavorited', { title: book.title }));
+            showToast(book.isFavorite ? t('library.toastFavorited', { title: displayTitle(book.title) }) : t('library.toastUnfavorited', { title: displayTitle(book.title) }));
             renderAll();
           } catch (err) {
             showToast(err.message, 'danger');

@@ -43,6 +43,7 @@ import tornado.websocket
 from . import auth, db, pipeline, task_state
 from . import user_llm
 from .base import BaseHandler
+from .errors import ApiErrorCode, resolve_code
 from .jobs import MAX_BATCH, JOB_RUNNER
 from .quota import quota_gate
 from .security import encrypt_api_key, mask_api_key
@@ -120,7 +121,7 @@ class IngestHandler(BaseHandler):
         authors = body.get("authors") or []
 
         if not isinstance(titles, list):
-            self.write_error("titlesMustBeArray", 400)
+            self.write_error(ApiErrorCode.TITLES_MUST_BE_ARRAY)
             return
 
         cleaned: List[str] = []
@@ -132,11 +133,11 @@ class IngestHandler(BaseHandler):
                 cleaned.append(text)
 
         if not cleaned:
-            self.write_error("bookListEmpty", 400)
+            self.write_error(ApiErrorCode.BOOK_LIST_EMPTY)
             return
         if len(cleaned) > MAX_BATCH:
             self.write_json({
-                "error_code": "tooManyBooks", "error_params": {"max": MAX_BATCH, "count": len(cleaned)},
+                "error_code": str(ApiErrorCode.TOO_MANY_BOOKS), "error_params": {"max": MAX_BATCH, "count": len(cleaned)},
                 "accepted": len(MAX_BATCH and cleaned[:MAX_BATCH]),
             }, 400)
             return
@@ -162,6 +163,8 @@ class IngestHandler(BaseHandler):
         # 新任务登记进 MySQL —— 任务状态以它为准。
         for job in jobs:
             await JOB_RUNNER.register_task(job)
+            self.affected("task", job.task_id, action="created",
+                          title=job.title, note_language=job.note_language)
         # 资源信息在 Redis —— 逐个读回来拼进响应。
         payloads = []
         for job in jobs:
@@ -214,7 +217,7 @@ class JobDetailHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_error("taskNotFound", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
         data["id"] = task_id
         data["progress"] = await task_state.read_progress(task_id)
@@ -253,30 +256,34 @@ class JobConfirmHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_error("taskNotFound", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
         if data.get("state") != task_state.STATE_AVAILABLE:
             self.write_json({
-                "error_code": "taskStateCannotConfirm", "error_params": {"state": data.get('state')},
+                "error_code": str(ApiErrorCode.TASK_STATE_CANNOT_CONFIRM), "error_params": {"state": data.get('state')},
             }, 400)
             return
 
         job = JOB_RUNNER.get(task_id)
         if job is None:
-            self.write_error("taskNotInQueue", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_IN_QUEUE)
             return
         # 资源信息在 Redis —— `data` 已经是任务 HASH 的内容。
         if not data.get("file"):
-            self.write_error("taskNoFile", 400)
+            self.write_error(ApiErrorCode.TASK_NO_FILE)
             return
 
         # **用户认证过这个源** —— 记进 `book_version.user_verified`。
         # 下次检索同一本书时优先复用它，不再重新去找。
         if job.version_id:
             await db.mark_version_verified(job.version_id)
+            self.affected("book_version", job.version_id,
+                          action="mark_verified", task_id=task_id)
 
         JOB_RUNNER.start()
         JOB_RUNNER.requeue(task_id)
+        self.affected("task", task_id, action="confirmed",
+                      state_from=task_state.STATE_AVAILABLE)
         self.write_json({"ok": True, "task_id": task_id})
 
 
@@ -298,15 +305,17 @@ class JobCancelHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_error("taskNotFound", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
 
         ok = await JOB_RUNNER.cancel(task_id)
         if not ok:
             self.write_json({
-                "error_code": "taskCannotCancel", "error_params": {"state": data.get('state')},
+                "error_code": str(ApiErrorCode.TASK_CANNOT_CANCEL), "error_params": {"state": data.get('state')},
             }, 400)
             return
+        self.affected("task", task_id, action="cancel",
+                      state_from=data.get("state"))
         self.write_json({"ok": True, "task_id": task_id})
 
 
@@ -327,16 +336,18 @@ class JobResumeHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_error("taskNotFound", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
 
         ok = await JOB_RUNNER.resume(task_id)
         if not ok:
             self.write_json({
-                "error_code": "taskCannotResume", "error_params": {"state": data.get('state')},
+                "error_code": str(ApiErrorCode.TASK_CANNOT_RESUME), "error_params": {"state": data.get('state')},
             }, 400)
             return
         JOB_RUNNER.start()
+        self.affected("task", task_id, action="resume",
+                      state_from=data.get("state"))
         self.write_json({"ok": True, "task_id": task_id})
 
 
@@ -358,13 +369,14 @@ class JobDeleteHandler(BaseHandler):
         """
         data = await task_state.read_task(task_id)
         if data is None:
-            self.write_error("taskNotFound", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
 
         ok = await JOB_RUNNER.delete(task_id)
         if not ok:
-            self.write_error("deleteFailed", 400)
+            self.write_error(ApiErrorCode.DELETE_FAILED)
             return
+        self.affected("task", task_id, action="delete")
         self.write_json({"ok": True, "task_id": task_id})
 
 
@@ -392,11 +404,11 @@ class UploadTasksHandler(BaseHandler):
         body = self.json_body()
         raw_files = body.get("files")
         if not isinstance(raw_files, list) or not raw_files:
-            self.write_error("filesMustBeArray", 400)
+            self.write_error(ApiErrorCode.FILES_MUST_BE_ARRAY)
             return
         if len(raw_files) > MAX_UPLOAD_FILES:
             self.write_json({
-                "error_code": "tooManyFiles", "error_params": {"max": MAX_UPLOAD_FILES},
+                "error_code": str(ApiErrorCode.TOO_MANY_FILES), "error_params": {"max": MAX_UPLOAD_FILES},
                 "max_files": MAX_UPLOAD_FILES,
             }, 400)
             return
@@ -411,7 +423,7 @@ class UploadTasksHandler(BaseHandler):
             suffix = Path(filename).suffix.lower()
             if suffix not in ALLOWED_EXTENSIONS:
                 self.write_json({
-                    "error_code": "unsupportedFileType", "error_params": {"suffix": suffix},
+                    "error_code": str(ApiErrorCode.UNSUPPORTED_FILE_TYPE), "error_params": {"suffix": suffix},
                     "allowed": sorted(ALLOWED_EXTENSIONS),
                 }, 400)
                 return
@@ -420,17 +432,17 @@ class UploadTasksHandler(BaseHandler):
             except (TypeError, ValueError):
                 file_bytes = 0
             if file_bytes <= 0:
-                self.write_error("invalidFileSizeFilename", 400, filename=filename)
+                self.write_error(ApiErrorCode.INVALID_FILE_SIZE_FILENAME, 400, filename=filename)
                 return
             if file_bytes > MAX_UPLOAD_BYTES:
                 self.write_json({
-                    "error_code": "fileTooLargeFilename", "error_params": {"filename": filename, "maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
+                    "error_code": str(ApiErrorCode.FILE_TOO_LARGE_FILENAME), "error_params": {"filename": filename, "maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
                 }, 400)
                 return
             files.append({"filename": filename, "file_bytes": file_bytes})
 
         if not files:
-            self.write_error("noValidFiles", 400)
+            self.write_error(ApiErrorCode.NO_VALID_FILES)
             return
 
         visibility = body.get("visibility") or "private"
@@ -455,6 +467,8 @@ class UploadTasksHandler(BaseHandler):
         # 任务建好了先落 MySQL，再写进 Redis 缓存。
         for job in jobs:
             await JOB_RUNNER.register_task(job)
+            self.affected("task", job.task_id, action="created",
+                          origin=task_state.ORIGIN_UPLOAD)
             await task_state.write_task(job.task_id, {
                 "id": job.task_id,
                 "owner_id": job.owner_id,
@@ -515,8 +529,10 @@ class UploadFailedHandler(BaseHandler):
         reason = str(body.get("reason") or "uploadFailed")
         ok = await JOB_RUNNER.mark_upload_failed(task_id, reason)
         if not ok:
-            self.write_error("taskNotFound", 404)
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
+        self.affected("task", task_id, action="mark_upload_failed",
+                      reason=reason)
         self.write_json({"ok": True, "task_id": task_id})
 
 
@@ -543,16 +559,16 @@ class UploadInitHandler(BaseHandler):
         suffix = Path(filename).suffix.lower()
         if suffix not in ALLOWED_EXTENSIONS:
             self.write_json({
-                "error_code": "unsupportedFileType", "error_params": {"suffix": suffix},
+                "error_code": str(ApiErrorCode.UNSUPPORTED_FILE_TYPE), "error_params": {"suffix": suffix},
                 "allowed": sorted(ALLOWED_EXTENSIONS),
             }, 400)
             return
         if file_bytes <= 0:
-            self.write_error("fileSizeInvalid", 400)
+            self.write_error(ApiErrorCode.FILE_SIZE_INVALID)
             return
         if file_bytes > MAX_UPLOAD_BYTES:
             self.write_json({
-                "error_code": "fileTooLarge", "error_params": {"maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
+                "error_code": str(ApiErrorCode.FILE_TOO_LARGE_FILENAME), "error_params": {"maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
             }, 400)
             return
 
@@ -560,6 +576,9 @@ class UploadInitHandler(BaseHandler):
         owner_id = int(user["id"]) if user else 0
 
         info = await init_upload(filename, file_bytes, owner_id, task_id)
+        self.affected("upload", info.get("upload_id"), action="init",
+                      filename=filename, file_bytes=file_bytes,
+                      task_id=task_id)
         self.write_json(info)
 
 
@@ -577,30 +596,32 @@ class UploadChunkHandler(BaseHandler):
         """
         upload_id = self.get_argument("upload_id", "")
         if not upload_id:
-            self.write_error("missingUploadId", 400)
+            self.write_error(ApiErrorCode.MISSING_UPLOAD_ID)
             return
         try:
             slice_index = int(self.get_argument("slice_index", ""))
         except ValueError:
-            self.write_error("sliceIndexNotInteger", 400)
+            self.write_error(ApiErrorCode.SLICE_INDEX_NOT_INTEGER)
             return
 
         state = await read_upload_state(upload_id)
         if state is None:
-            self.write_error("uploadNotFoundOrExpired", 404)
+            self.write_error(ApiErrorCode.UPLOAD_NOT_FOUND_OR_EXPIRED)
             return
 
         data = self.request.body
         if len(data) > SLICE_BYTES:
             self.write_json({
-                "error_code": "sliceTooLarge", "error_params": {"maxMb": SLICE_BYTES // (1024 * 1024)},
+                "error_code": str(ApiErrorCode.SLICE_TOO_LARGE), "error_params": {"maxMb": SLICE_BYTES // (1024 * 1024)},
             }, 413)
             return
 
         ok = await write_upload_slice(upload_id, slice_index, data)
         if not ok:
-            self.write_error("writeSliceFailed", 500)
+            self.write_error(ApiErrorCode.WRITE_SLICE_FAILED)
             return
+        self.affected("upload", upload_id, action="write_slice",
+                      slice_index=slice_index, slice_bytes=len(data))
         self.write_json({"ok": True, "slice_index": slice_index})
 
 
@@ -620,12 +641,12 @@ class UploadCompleteHandler(BaseHandler):
         body = self.json_body()
         upload_id = str(body.get("upload_id") or "")
         if not upload_id:
-            self.write_error("missingUploadId", 400)
+            self.write_error(ApiErrorCode.MISSING_UPLOAD_ID)
             return
 
         state = await read_upload_state(upload_id)
         if state is None:
-            self.write_error("uploadNotFoundOrExpired", 404)
+            self.write_error(ApiErrorCode.UPLOAD_NOT_FOUND_OR_EXPIRED)
             return
 
         visibility = body.get("visibility") or "private"
@@ -646,7 +667,7 @@ class UploadCompleteHandler(BaseHandler):
                                        visibility=visibility,
                                        note_language=note_language)
         if result is None:
-            self.write_error("chunksIncomplete", 400)
+            self.write_error(ApiErrorCode.CHUNKS_INCOMPLETE)
             return
 
         # 合并成功但任务挂了 —— 要告诉前端这是失败。
@@ -655,10 +676,14 @@ class UploadCompleteHandler(BaseHandler):
             if task_id:
                 await JOB_RUNNER.mark_upload_failed(
                     task_id, str(result.get("error_code") or "uploadFailed"))
-            _code = str(result.get("error_code") or "uploadFailed")
-            self.write_json({"error_code": _code}, 400)
+                self.affected("task", task_id, action="mark_upload_failed",
+                              reason=result.get("error_code"))
+            _code = resolve_code(result.get("error_code"))
+            self.write_error(_code, 400)
             return
 
+        self.affected("upload", upload_id, action="complete",
+                      task_id=result.get("task_id"))
         self.write_json(result)
 
 
@@ -681,31 +706,31 @@ class NoteDownloadHandler(BaseHandler):
         try:
             numeric_id = int(note_id)
         except ValueError:
-            self.write_error("noteIdInvalid", 400)
+            self.write_error(ApiErrorCode.NOTE_ID_INVALID)
             return
 
         note = await db.fetch_note(numeric_id)
         if note is None:
-            self.write_error("noteNotFound", 404)
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
             return
         # **只能下自己有权读的笔记**：别人的私密笔记连存在都不能暴露。
         user = await auth.current_user(self)
         if not await pipeline.note_is_readable(
                 note, int((user or {}).get("id") or 0)):
-            self.write_error("noteNotFound", 404)
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
             return
         if note.get("status") != "complete":
-            self.write_error("noteNotReady", 409)
+            self.write_error(ApiErrorCode.NOTE_NOT_READY)
             return
 
         path = note.get("file_path") or ""
         if not path:
-            self.write_error("noteNoPath", 404)
+            self.write_error(ApiErrorCode.NOTE_NO_PATH)
             return
 
         file_path = Path(path)
         if not file_path.exists():
-            self.write_error("noteFileMissing", 404)
+            self.write_error(ApiErrorCode.NOTE_FILE_MISSING)
             return
 
         filename = file_path.name
@@ -787,23 +812,27 @@ class PawnotesBooksHandler(BaseHandler):
 
         entries = await pipeline.list_accessible_books(owner_id)
 
-        # 「我的书」= `user_book` 里有我一条未软删的关联。
+        # 笔记页只列有笔记的书 —— 没有笔记的书去书库页看。
+        noted = [e for e in entries if e["has_note"]]
+
+        # 「我的书」= 我有 `user_book` 关联，或我收藏了它。
         # 「公共库」= 有公共库那条关联（或已被某人公开）。
         if scope == "mine":
-            visible = [e for e in entries if e["is_mine"]]
+            visible = [e for e in noted if e["is_mine"] or e["is_favorite"]]
         elif scope == "public":
-            visible = [e for e in entries if e["is_public"]]
+            visible = [e for e in noted if e["is_public"]]
         else:
-            visible = entries
+            visible = noted
 
         self.write_json({
             "books": visible,
             "scope": scope,
             "total": len(visible),
             "counts": {
-                "all": len(entries),
-                "mine": sum(1 for e in entries if e["is_mine"]),
-                "public": sum(1 for e in entries if e["is_public"]),
+                "all": len(noted),
+                "mine": sum(1 for e in noted
+                            if e["is_mine"] or e["is_favorite"]),
+                "public": sum(1 for e in noted if e["is_public"]),
             },
             "owner_id": owner_id,
         })
@@ -822,11 +851,11 @@ class BookHandler(BaseHandler):
             无。
         """
         if not book_id.isdigit():
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         book = await db.fetch_book(int(book_id))
         if book is None:
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         self.write_json(book)
 
@@ -871,16 +900,18 @@ class BookFavoriteHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         book = await db.fetch_book(int(book_id))
         if book is None:
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         favorited = await db.toggle_book_favorite(int(user["id"]), int(book_id))
+        self.affected("book", int(book_id), action="toggle_favorite",
+                      user_id=int(user["id"]), is_favorite=favorited)
         self.write_json({"ok": True, "book_id": int(book_id),
                          "is_favorite": favorited})
 
@@ -904,20 +935,22 @@ class BookVisibilityHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         visibility = (self.json_body().get("visibility") or "").strip()
         if visibility not in ("private", "public"):
-            self.write_error("visibilityInvalid", 400)
+            self.write_error(ApiErrorCode.VISIBILITY_INVALID)
             return
         link = await db.update_book_visibility(
             int(book_id), int(user["id"]), visibility)
         if link is None:
-            self.write_error("bookNotYours", 404)
+            self.write_error(ApiErrorCode.BOOK_FORBIDDEN)
             return
+        self.affected("user_book", int(book_id), action="set_visibility",
+                      user_id=int(user["id"]), visibility=visibility)
         self.write_json({"ok": True, "book_id": int(book_id),
                          "visibility": link.get("visibility")})
 
@@ -940,18 +973,99 @@ class BookDeleteHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         link = await db.transfer_book_to_public(int(book_id),
                                                 int(user["id"]))
         if link is None:
-            self.write_error("bookNotYours", 404)
+            self.write_error(ApiErrorCode.BOOK_FORBIDDEN)
             return
+        self.affected("user_book", int(book_id), action="soft_delete",
+                      user_id=int(user["id"]))
         self.write_json({"ok": True, "book_id": int(book_id),
                          "is_deleted": link.get("is_deleted")})
+
+
+class NoteManageHandler(BaseHandler):
+    """管理一份笔记自己的可见性与删除。
+
+    业务逻辑第四节：每份笔记可以独立设置公开或私密，
+    也可以独立删除。只有笔记创建者能操作自己的笔记。
+
+    - `POST /api/notes/<note_id>/visibility` 请求体 `{"visibility": ...}`
+    - `POST /api/notes/<note_id>/delete` 软删除
+    """
+
+    async def _owned_note(self, note_id: str) -> Optional[Dict[str, Any]]:
+        """校验登录与笔记 id 格式，并返回当前用户名下的笔记。
+
+        Args:
+            note_id: 笔记 id（路径片段）。
+
+        Returns:
+            笔记记录；未登录、id 非法或笔记不属于当前用户时返回 None
+            （此时已写出错误响应）。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return None
+        if not note_id.isdigit():
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
+            return None
+        note = await db.fetch_note(int(note_id))
+        if note is None or int(note.get("user_id") or 0) != int(user["id"]):
+            # **不属于自己的笔记连存在都不暴露**。
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
+            return None
+        return note
+
+    async def post(self, note_id: str, action: str) -> None:
+        """执行可见性修改或删除。
+
+        Args:
+            note_id: 笔记 id。
+            action: `visibility` 或 `delete`。
+
+        Returns:
+            无。
+        """
+        note = await self._owned_note(note_id)
+        if note is None:
+            return
+        user_id = int(note["user_id"])
+
+        if action == "delete":
+            result = await db.soft_delete_note(int(note_id), user_id)
+            if result is None:
+                self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
+                return
+            self.affected("note", int(note_id), action="soft_delete",
+                          user_id=user_id)
+            self.write_json({"ok": True, "note_id": int(note_id),
+                             "is_deleted": result.get("is_deleted")})
+            return
+
+        if action != "visibility":
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
+            return
+        visibility = (self.json_body().get("visibility") or "").strip()
+        if visibility not in ("private", "public"):
+            self.write_error(ApiErrorCode.VISIBILITY_INVALID)
+            return
+        result = await db.set_note_visibility(
+            int(note_id), user_id, visibility)
+        if result is None:
+            # 公开的前提是书籍公开 —— 书籍还是私密时，这里拒绝。
+            self.write_error(ApiErrorCode.BOOK_MUST_BE_PUBLIC_FIRST)
+            return
+        self.affected("note", int(note_id), action="set_visibility",
+                      user_id=user_id, visibility=visibility)
+        self.write_json({"ok": True, "note_id": int(note_id),
+                         "visibility": result.get("visibility")})
 
 
 class BookNoteHandler(BaseHandler):
@@ -970,23 +1084,23 @@ class BookNoteHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         if not book_id.isdigit():
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         language = (self.json_body().get("language") or "").strip()
         if language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
-            self.write_error("unsupportedNoteLanguage", 400)
+            self.write_error(ApiErrorCode.UNSUPPORTED_NOTE_LANGUAGE)
             return
         book = await db.fetch_book(int(book_id))
         if book is None or not await pipeline.book_is_accessible(
                 book, int(user["id"])):
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         versions = await db.list_book_versions(int(book_id))
         if not versions:
-            self.write_error("bookNoReadableFile", 400)
+            self.write_error(ApiErrorCode.BOOK_NO_READABLE_FILE)
             return
         version = versions[0]
         # **名额按「书 + 语言」判，不按版本**：笔记属于用户自己的
@@ -996,11 +1110,11 @@ class BookNoteHandler(BaseHandler):
             int(book_id), int(user["id"]), language)
         if (own_note is not None and not own_note.get("is_deleted")
                 and own_note.get("status") == "complete"):
-            self.write_error("noteLanguageExists", 400)
+            self.write_error(ApiErrorCode.NOTE_LANGUAGE_EXISTS)
             return
         public_note = await db.find_public_note(int(book_id), language)
         if public_note is not None and public_note.get("status") == "complete":
-            self.write_error("noteLanguageExists", 400)
+            self.write_error(ApiErrorCode.NOTE_LANGUAGE_EXISTS)
             return
 
         JOB_RUNNER.start()
@@ -1015,8 +1129,10 @@ class BookNoteHandler(BaseHandler):
             file_path=version.get("file_path") or "",
         )
         if job is None:
-            self.write_error("noteLanguageGenerating", 409)
+            self.write_error(ApiErrorCode.NOTE_LANGUAGE_GENERATING)
             return
+        self.affected("task", job.task_id, action="created",
+                      book_id=int(book_id), language=language)
         self.write_json({"ok": True, "task_id": job.task_id,
                          "language": language})
 
@@ -1035,7 +1151,7 @@ class NoteHandler(BaseHandler):
         """
         note = read_note(book_id)
         if note is None:
-            self.write_error("bookNoNotes", 404)
+            self.write_error(ApiErrorCode.BOOK_NO_NOTES)
             return
         self.write_json({"book_id": book_id, "markdown": note})
 
@@ -1064,12 +1180,12 @@ class NoteVersionsHandler(BaseHandler):
         owner_id = int(user["id"]) if user else 0
         resolved = await pipeline.resolve_book_reference(book_id, owner_id)
         if resolved is None:
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         mysql_book_id = resolved["mysql_id"]
         book = await db.fetch_book(mysql_book_id)
         if book is None or not await pipeline.book_is_accessible(book, owner_id):
-            self.write_error("bookForbidden", 403)
+            self.write_error(ApiErrorCode.BOOK_FORBIDDEN)
             return
         versions = await pipeline.list_note_versions(mysql_book_id, owner_id)
         self.write_json({
@@ -1118,7 +1234,7 @@ class LiveNoteHandler(BaseHandler):
         owner_id = int(user["id"]) if user else 0
         resolved = await pipeline.resolve_book_reference(book_id, owner_id)
         if resolved is None:
-            self.write_json({"error_code": "bookNotFound"}, 404)
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         mysql_book_id = resolved["mysql_id"]
         title = resolved["title"]
@@ -1177,7 +1293,7 @@ class LiveNoteHandler(BaseHandler):
                 note = await pipeline.read_note_markdown(mysql_book_id,
                                                         owner_id=owner_id)
             if note is None:
-                self.write_error("bookNoNotes", 404)
+                self.write_error(ApiErrorCode.BOOK_NO_NOTES)
                 return
             self.write_json({
                 "book_id": book_id,
@@ -1311,7 +1427,7 @@ class ProfileApiHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         self.write_json(await profile_payload(int(user["id"])))
 
@@ -1327,27 +1443,29 @@ class ProfileApiHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         body = self.json_body()
         # 编辑资料弹窗只提交用户名 —— 只改名，不动模型配置。
         if "username" in body and "provider" not in body:
             username = str(body.get("username") or "").strip()
             if not username:
-                self.write_error("usernameEmpty", 400)
+                self.write_error(ApiErrorCode.USERNAME_EMPTY)
                 return
             await db.update_username(int(user["id"]), username)
+            self.affected("user", int(user["id"]), action="update_username",
+                          username=username)
             self.write_json(await profile_payload(int(user["id"])))
             return
         base_url = str(body.get("base_url") or "").strip().rstrip("/")
         provider = str(body.get("provider") or "").strip()
         models = body.get("models") or []
         if not isinstance(models, list):
-            self.write_error("modelsMustBeArray", 400)
+            self.write_error(ApiErrorCode.MODELS_MUST_BE_ARRAY)
             return
         cleaned = [str(m).strip() for m in models if str(m).strip()]
         if base_url and not cleaned:
-            self.write_error("modelRequired", 400)
+            self.write_error(ApiErrorCode.MODEL_REQUIRED)
             return
 
         # Key 为空时沿用旧的密文；给了新 Key 就重新加密。
@@ -1363,6 +1481,10 @@ class ProfileApiHandler(BaseHandler):
             json.dumps(cleaned, ensure_ascii=False))
         # 配置变了，旧客户端必须失效。
         user_llm.invalidate(int(user["id"]))
+        self.affected("user", int(user["id"]), action="save_llm_config",
+                      provider=provider, base_url=base_url,
+                      model_count=len(cleaned),
+                      api_key_changed=bool(api_key))
         self.write_json(await profile_payload(int(user["id"])))
 
 
@@ -1387,7 +1509,7 @@ class TestKeyApiHandler(BaseHandler):
         api_key = str(body.get("api_key") or "").strip()
         if not base_url or not api_key:
             self.write_json({"ok": False,
-                             "error_code": "baseUrlAndKeyRequired"}, 400)
+                             "error_code": str(ApiErrorCode.BASE_URL_AND_KEY_REQUIRED)}, 400)
             return
         client = LLMClient(api_key=api_key, base_url=base_url)
         try:
@@ -1397,7 +1519,7 @@ class TestKeyApiHandler(BaseHandler):
             await client.complete_async("ping", model=probe_model,
                                         max_tokens=8, temperature=0.0)
         except LLMError as exc:
-            self.write_json({"ok": False, "error_code": "testKeyFailed"}, 400)
+            self.write_json({"ok": False, "error_code": str(ApiErrorCode.TEST_KEY_FAILED)}, 400)
             return
         finally:
             await client.close()
@@ -1418,7 +1540,7 @@ class UsageApiHandler(BaseHandler):
         """
         user = await auth.current_user(self)
         if not user:
-            self.write_json({"error_code": "loginRequired"}, 401)
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
             return
         user_id = int(user["id"])
         window = self.get_argument("range", "all")

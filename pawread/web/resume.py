@@ -43,7 +43,7 @@ from redis.exceptions import RedisError
 
 from ..extract import TextChunk
 from ..reader import ChunkNote
-from .redis_client import get_redis
+from .redis_client import TASK_TTL, get_redis
 
 #: 任务状态目录。块笔记落在这里。
 NOTES_STATE_DIR = Path(__file__).resolve().parent.parent.parent / \
@@ -344,7 +344,13 @@ async def write_chunk_manifest(task_id: str,
         }
         if mapping:
             await client.hset(key, mapping=mapping)
-        await client.set(chunk_total_key(task_id), str(len(chunks)))
+        # **块清单也要过期** —— 它是缓存，不是事实。
+        # 原来这里不设 TTL，任务 hash 7 天后过期、块清单却永远留着，
+        # 实测有 1178 个孤儿清单键再也不会被读到。TTL 比任务长一点：
+        # 任务还在时清单必须能读到。
+        await client.expire(key, TASK_TTL)
+        await client.set(chunk_total_key(task_id), str(len(chunks)),
+                         ex=TASK_TTL)
         return True
     except RedisError:
         return False

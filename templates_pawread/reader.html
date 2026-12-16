@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ book['title'] if book else 'Pawread' }}{% end %}
+{% block title %}{{ book['title'].replace('_', ' ') if book else 'Pawread' }}{% end %}
 
 {% block topbar %}{% end %}
 

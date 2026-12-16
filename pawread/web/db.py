@@ -1479,6 +1479,173 @@ async def update_note(note_id: int, **fields: Any) -> Optional[Dict[str, Any]]:
         return record.to_dict()
 
 
+async def set_note_visibility(note_id: int, user_id: int,
+                              visibility: str) -> Optional[Dict[str, Any]]:
+    """改一份笔记自己的可见性。
+
+    **只有笔记所有者能改**。查询条件里带上 `user_id`，别人的笔记
+    查不到，返回 None。
+
+    **公开的前提是书籍公开**：这里先确认这个用户对这本书的
+    `user_book` 条目是公开且未软删，否则拒绝公开。私密永远允许。
+
+    规则（docs/book-ownership-business-logic.md 第四节）：
+    - 笔记公开后，同一本书同一语言全局只允许这一份公开笔记。
+    - 公开改私密直接生效 —— 名额随之释放，不需要额外处理。
+
+    Args:
+        note_id: 笔记 id。
+        user_id: 当前用户 id。
+        visibility: `private` 或 `public`。
+
+    Returns:
+        改后的笔记字典；笔记不存在、不属于该用户、
+        或要公开但书籍未公开时返回 None。
+    """
+    if visibility not in ("private", "public"):
+        return None
+    async with db_session() as session:
+        row = await session.execute(
+            select(Note).where(
+                Note.id == note_id,
+                Note.user_id == user_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None or record.is_deleted:
+            return None
+        if visibility == "public":
+            link_row = await session.execute(
+                select(UserBook).where(
+                    UserBook.user_id == user_id,
+                    UserBook.book_id == record.book_id,
+                ).limit(1))
+            link = link_row.scalars().first()
+            if (link is None or link.is_deleted
+                    or link.visibility != "public"):
+                return None
+        record.visibility = visibility
+        await session.commit()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def finalize_note_and_task(note_id: int, task_id: str = "",
+                                 usage: Optional[Dict[str, Any]] = None,
+                                 **note_fields: Any
+                                 ) -> Optional[Dict[str, Any]]:
+    """在一个事务里把笔记标完成、任务标完成、并记用量。
+
+    业务逻辑规则 2：最终 Markdown 保存成功之后，才通过 MySQL
+    事务把笔记和任务标记为完成。三处分开写会出现半截状态。
+
+    磁盘文件由调用方先写好，本函数只写数据库。
+
+    Args:
+        note_id: 笔记 id。
+        task_id: 任务 id。空串表示没有对应的持久化任务。
+        usage: `_collect_usage` 的返回值，含用户、token 与成本。
+        **note_fields: 要写进 `note` 的其它字段。
+
+    Returns:
+        更新后的笔记字典；笔记不存在时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Note).where(Note.id == note_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        for key, value in note_fields.items():
+            if hasattr(record, key):
+                setattr(record, key, value)
+        record.status = "complete"
+
+        if task_id:
+            task_row = await session.execute(
+                select(ReadingTask).where(ReadingTask.task_id == task_id)
+                .limit(1))
+            task = task_row.scalars().first()
+            if task is not None:
+                # 与 task_state.STATE_NOTED 同名。db 不导入 task_state
+                # 是为了避免循环依赖，测试守着两处保持一致。
+                task.state = "noted"
+                task.progress = 100
+                task.stage2_progress = 100
+
+        if usage:
+            user_id = int(usage["user_id"])
+            usage_row = await session.execute(
+                select(UserUsage).where(UserUsage.user_id == user_id)
+                .limit(1))
+            summary = usage_row.scalars().first()
+            if summary is None:
+                summary = UserUsage(user_id=user_id)
+                session.add(summary)
+            # 新建的行在 flush 前字段还是 None（默认值在 INSERT 时
+            # 才生效），所以统一按 0 处理。
+            summary.prompt_tokens = (summary.prompt_tokens or 0) + max(
+                0, int(usage["prompt_tokens"]))
+            summary.completion_tokens = (summary.completion_tokens or 0) + max(
+                0, int(usage["completion_tokens"]))
+            summary.total_tokens = (summary.total_tokens or 0) + max(
+                0, int(usage["total_tokens"]))
+            summary.cost_micro_cny = (summary.cost_micro_cny or 0) + max(
+                0, int(usage["cost_micro_cny"]))
+            summary.task_count = (summary.task_count or 0) + 1
+            session.add(UsageLog(
+                user_id=user_id,
+                task_id=usage["task_id"],
+                book_id=usage.get("book_id"),
+                title=usage["title"],
+                language=usage["language"],
+                models=usage["models"],
+                prompt_tokens=max(0, int(usage["prompt_tokens"])),
+                completion_tokens=max(0, int(usage["completion_tokens"])),
+                total_tokens=max(0, int(usage["total_tokens"])),
+                cost_micro_cny=max(0, int(usage["cost_micro_cny"])),
+                duration_ms=max(0, int(usage["duration_ms"])),
+                used_own_key=bool(usage.get("used_own_key")),
+            ))
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
+async def soft_delete_note(note_id: int, user_id: int
+                           ) -> Optional[Dict[str, Any]]:
+    """软删一份笔记。
+
+    **只置 `is_deleted = 1` 并记删除时间**，行与磁盘文件都保留，
+    磁盘空间由定期巡检回收。删除后该语言的名额立即释放。
+
+    **只有笔记所有者能删**。
+
+    Args:
+        note_id: 笔记 id。
+        user_id: 当前用户 id。
+
+    Returns:
+        改后的笔记字典；笔记不存在或不属于该用户时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Note).where(
+                Note.id == note_id,
+                Note.user_id == user_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None or record.is_deleted:
+            return None
+        from datetime import datetime
+        record.is_deleted = 1
+        record.deleted_time = datetime.now()
+        await session.commit()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
 async def fetch_note(note_id: int) -> Optional[Dict[str, Any]]:
     """按 id 查笔记。
 
@@ -1652,7 +1819,8 @@ async def list_versions_for_books(book_ids: List[int]
     return [r.to_dict() for r in records]
 
 
-async def list_notes_for_books(book_ids: List[int]
+async def list_notes_for_books(book_ids: List[int],
+                               include_deleted: bool = False
                                ) -> List[Dict[str, Any]]:
     """批量列出多本书的笔记。
 
@@ -1661,6 +1829,8 @@ async def list_notes_for_books(book_ids: List[int]
 
     Args:
         book_ids: 书籍 id 列表。
+        include_deleted: 是否连软删的笔记一起返回。
+            笔记页侧边栏默认不返回，软删的笔记不该算成「有笔记」。
 
     Returns:
         笔记记录字典列表，按 id 升序。
@@ -1668,9 +1838,12 @@ async def list_notes_for_books(book_ids: List[int]
     if not book_ids:
         return []
     async with db_session() as session:
+        conditions = [Note.book_id.in_(book_ids)]
+        if not include_deleted:
+            conditions.append(Note.is_deleted == 0)
         row = await session.execute(
             select(Note)
-            .where(Note.book_id.in_(book_ids))
+            .where(*conditions)
             .order_by(Note.id))
         records = row.scalars().all()
     return [r.to_dict() for r in records]

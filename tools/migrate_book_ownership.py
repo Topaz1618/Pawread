@@ -246,6 +246,12 @@ def backup_mysql(backup_dir: Path) -> Path:
     host, _, port = host_port.partition(":")
 
     target = backup_dir / "mysql-pawread.sql"
+    # **先确认 mysqldump 找得到** —— 否则只会得到一个空文件和
+    # 一串 python 栈，看不出是环境缺工具。
+    if shutil.which("mysqldump") is None:
+        raise RuntimeError(
+            "找不到 mysqldump，请先安装 MySQL 客户端，"
+            "例如 brew install mysql-client 并把它的 bin 目录加进 PATH")
     command = [
         "mysqldump",
         f"--user={user}", f"--password={password}",
@@ -280,34 +286,54 @@ def backup_redis(backup_dir: Path) -> Path:
     client = redis_client_sync()
     payload: Dict[str, Any] = {}
     for key in client.scan_iter("*"):
-        key_type = client.type(key).decode()
+        key_text = _redis_text(key)
+        key_type = _redis_text(client.type(key))
         if key_type == "hash":
-            payload[key.decode()] = {
+            payload[key_text] = {
                 "type": "hash",
-                "value": {k.decode(): v.decode()
+                "value": {_redis_text(k): _redis_text(v)
                           for k, v in client.hgetall(key).items()}}
         elif key_type == "string":
-            payload[key.decode()] = {
-                "type": "string", "value": client.get(key).decode()}
+            payload[key_text] = {
+                "type": "string", "value": _redis_text(client.get(key))}
         elif key_type == "set":
-            payload[key.decode()] = {
+            payload[key_text] = {
                 "type": "set",
-                "value": [m.decode() for m in client.smembers(key)]}
+                "value": [_redis_text(m) for m in client.smembers(key)]}
         elif key_type == "list":
-            payload[key.decode()] = {
+            payload[key_text] = {
                 "type": "list",
-                "value": [m.decode() for m in client.lrange(key, 0, -1)]}
+                "value": [_redis_text(m)
+                          for m in client.lrange(key, 0, -1)]}
         elif key_type == "zset":
-            payload[key.decode()] = {
+            payload[key_text] = {
                 "type": "zset",
-                "value": [[m.decode(), score]
+                "value": [[_redis_text(m), score]
                           for m, score in client.zrange(key, 0, -1,
                                                         withscores=True)]}
         else:
-            payload[key.decode()] = {"type": key_type, "value": None}
+            payload[key_text] = {"type": key_type, "value": None}
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
                       encoding="utf-8")
     return target
+
+
+def _redis_text(value: Any) -> str:
+    """把 Redis 的值转成可写进 JSON 的文本。
+
+    **不能直接 `decode()`** —— 块清单里可能存着非 UTF-8 的二进制内容，
+    严格解码会让整个备份在写到一半时崩掉。坏字节用替换符保留位置，
+    恢复时至少知道哪里需要人工处理。
+
+    Args:
+        value: Redis 返回的 bytes 或 str。
+
+    Returns:
+        文本。
+    """
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="backslashreplace")
+    return str(value)
 
 
 def redis_client_sync() -> Any:

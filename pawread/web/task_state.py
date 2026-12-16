@@ -651,7 +651,9 @@ async def list_all_tasks() -> List[Dict[str, Any]]:
 
 
 async def find_task_by_book_id(book_id: int,
-                              language: str = "") -> Optional[Dict[str, Any]]:
+                              language: str = "",
+                              owner_id: Optional[int] = None
+                              ) -> Optional[Dict[str, Any]]:
     """按 `book.id` 找任务。
 
     **阅读页要知道「这本书正在被哪个任务生成」** ——
@@ -666,9 +668,14 @@ async def find_task_by_book_id(book_id: int,
     当前看的是哪种语言的笔记（笔记记录里有 `language`），
     按它找才不会串。
 
+    **给了 `owner_id` 就只找那个用户的任务** —— 同一本书、同一语言
+    可以同时有公共库和某个用户的任务，不按所有者过滤的话，
+    两条笔记会挂到同一个任务上。
+
     Args:
         book_id: 书籍 id。
         language: 笔记语言代码；空字符串表示不限。
+        owner_id: 任务所有者；`None` 表示不限。
 
     Returns:
         任务字段字典（含 `id`）；找不到时返回 None。
@@ -689,6 +696,12 @@ async def find_task_by_book_id(book_id: int,
         # 语言要对得上 —— 否则中文任务和英文任务互相顶掉。
         if language and (task.get("note_language") or "") != language:
             continue
+        if owner_id is not None:
+            try:
+                if int(task.get("owner_id") or 0) != int(owner_id):
+                    continue
+            except (TypeError, ValueError):
+                continue
         if found is None:
             found = task
         else:

@@ -267,7 +267,7 @@
           return t('job.detail.uploadFailed', { reason: reasonText }) || reasonText;
         }
       }
-      return t('error.uploadFailed') || job.detail || job.error || '';
+      return t('error.4009') || job.detail || job.error || '';
     }
     if (key) {
       const translated = t(key, job.detail_params || {});
@@ -298,30 +298,38 @@
     const tagPill = job.author
       ? `<span class="px-space-xs py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold">${esc(job.author)}</span>`
       : '';
+    // 书名最短 10rem、最长 22rem，超出截断加省略号。
+    // 只给 max-width 不够：`truncate` 需要元素本身有确定宽度，
+    // 弹性行里的行内元素仍会按内容撑开。`min-w-0` + `flex-1` 让它
+    // 真正可收缩，胶囊和按钮加 `shrink-0` 不被压缩。
     const titlePills = `
-        <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">${esc(job.title)}</span>
+        <span class="font-headline-sm text-headline-sm text-on-surface font-semibold min-w-[10rem] max-w-[22rem] flex-1 basis-0 truncate" title="${esc(displayTitle(job.title))}">${esc(displayTitle(job.title))}</span>
         ${tagPill}
-        <span class="px-space-sm py-0.5 rounded-full ${pill} font-label-sm text-label-sm font-semibold flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span> ${esc(label)}</span>`;
+        <span class="px-space-sm py-0.5 rounded-full ${pill} font-label-sm text-label-sm font-semibold flex items-center gap-1 shrink-0"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span> ${esc(label)}</span>`;
 
-    // 元信息行。
+    // 元信息行。每项带 `noDot` 表示它前面不要分隔点。
     const meta = [];
     if (job.task_id) {
-      meta.push(`<span class="font-mono text-[#9d5b74] font-medium">${esc(job.task_id.slice(0, 12))}</span>`);
+      meta.push({ html: `<span class="font-mono text-[#9d5b74] font-medium">${esc(job.task_id.slice(0, 12))}</span>` });
     }
     if (job.note_language) {
-      meta.push(`<span>${esc(t('ingest.noteLang', { lang: job.note_language }))}</span>`);
+      meta.push({ html: `<span>${esc(t('ingest.noteLang', { lang: job.note_language }))}</span>` });
     }
     if (job.created_at) {
       const d = new Date(job.created_at * 1000);
       const date = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' });
       const time = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
-      meta.push(`<span>${esc(date)} • ${esc(time)} UTC</span>`);
+      meta.push({ html: `<span>${esc(date)} • ${esc(time)} UTC</span>` });
     }
     if (job.license || job.source) {
-      meta.push(`<span class="flex items-center gap-0.5"><span class="material-symbols-outlined text-[14px]">lock</span> ${esc(job.license || job.source)}</span>`);
+      // 「来源/授权」前面不加分隔点 —— 它和前面的时间不是同类信息。
+      meta.push({
+        noDot: true,
+        html: `<span class="flex items-center gap-0.5"><span class="material-symbols-outlined text-[14px]">lock</span> ${esc(job.license || job.source)}</span>`,
+      });
     }
     const metaHtml = meta.length
-      ? meta.map((m, i) => (i ? '<span>•</span>' : '') + m).join('')
+      ? meta.map((item, i) => (i && !item.noDot ? '<span>•</span>' : '') + item.html).join('')
       : '';
 
     // 右侧信息：文件大小或进度。
@@ -342,7 +350,7 @@
           <span class="material-symbols-outlined text-[24px]">${style.icon}</span>
         </div>
         <div class="flex flex-col min-w-0 flex-1">
-          <div class="flex items-center gap-space-xs flex-wrap">
+          <div class="flex items-center gap-space-xs min-w-0">
             ${titlePills}
           </div>
           <div class="flex items-center gap-space-sm mt-1 text-on-surface-variant font-label-md text-label-md flex-wrap">

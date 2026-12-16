@@ -218,7 +218,7 @@
   /** 字节数显示成人看得懂的单位。 */
   function fmtBytes(bytes) {
     const n = Number(bytes) || 0;
-    if (!n) return '—';
+    if (!n) return 'N/A';
     if (n < 1024) return `${n} B`;
     if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
     return `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -322,7 +322,7 @@
     const dot = name.lastIndexOf('.');
     const suffix = dot >= 0 ? name.slice(dot).toLowerCase() : '';
     if (ALLOWED_EXTENSIONS.indexOf(suffix) < 0) {
-      return t('t5.toastBadType', { name: name, type: suffix || '—' });
+      return t('t5.toastBadType', { name: name, type: suffix || 'N/A' });
     }
     if (!file.size) {
       return t('t5.toastEmptyFile', { name: name });
@@ -562,7 +562,7 @@
           return t('job.detail.uploadFailed', { reason: reasonText }) || reasonText;
         }
       }
-      return t('error.uploadFailed') || fallback || '';
+      return t('error.4009') || fallback || '';
     }
     const translated = t(key, params || {});
     return translated || fallback || '';
@@ -593,7 +593,7 @@
                            job.stage2_detail || '', job.state);
     }
     if (job.state === 'noted') {
-      return t('t5.noteDone', { id: job.note_id || '—' });
+      return t('t5.noteDone', { id: job.note_id || 'N/A' });
     }
     if (job.state === 'available') {
       return t('t5.noteWaitingConfirm');
@@ -659,7 +659,7 @@
   function renderHeaderActions(job) {
     const s = job.state;
     const id = esc(job.task_id);
-    const title = esc(job.title || '');
+    const title = esc(displayTitle(job.title));
     const btns = [];
 
     if (['uploading', 'searching', 'downloading', 'verifying', 'noting'].indexOf(s) >= 0) {
@@ -732,8 +732,9 @@
   function renderCard(job) {
     const s = STATE_STYLE[job.state] || STATE_STYLE.pending;
     const shortId = String(job.task_id || '').slice(0, 12);
+    // 来源前面不加分隔点，与 jobcard 保持一致。
     const sourcePart = job.source
-      ? `<span>•</span><span class="flex items-center gap-0.5"><span class="material-symbols-outlined text-[14px]">lock</span>${esc(sourceLabel(job.source))}</span>`
+      ? `<span class="flex items-center gap-0.5"><span class="material-symbols-outlined text-[14px]">lock</span>${esc(sourceLabel(job.source))}</span>`
       : '';
     const noteLang = job.note_language || '';
     const open = job.isOpen ? ' is-open' : '';
@@ -750,9 +751,9 @@
           <span class="material-symbols-outlined text-[24px]">${s.icon}</span>
         </div>
         <div class="flex flex-col min-w-0 flex-1 gap-1">
-          <div class="flex items-center gap-space-xs flex-wrap">
-            <span class="font-headline-sm text-headline-sm text-on-surface font-semibold">${esc(job.title)}</span>
-            ${job.author ? `<span class="px-space-xs py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold">${esc(job.author)}</span>` : ''}
+          <div class="flex items-center gap-space-xs min-w-0">
+            <span class="font-headline-sm text-headline-sm text-on-surface font-semibold min-w-[10rem] max-w-[22rem] flex-1 basis-0 truncate" title="${esc(displayTitle(job.title))}">${esc(displayTitle(job.title))}</span>
+            ${job.author ? `<span class="px-space-xs py-0.5 rounded-full bg-pink-50 border border-pink-200/80 text-[#9d5b74] font-label-sm text-label-sm font-semibold shrink-0">${esc(job.author)}</span>` : ''}
             ${renderPill(job.state)}
           </div>
           <div class="flex items-center gap-space-sm text-on-surface-variant font-label-md text-label-md flex-wrap">

@@ -267,7 +267,7 @@
     const dot = name.lastIndexOf('.');
     const suffix = dot >= 0 ? name.slice(dot).toLowerCase() : '';
     if (ALLOWED_EXTENSIONS.indexOf(suffix) < 0) {
-      return t('upload.badType', { name: name, type: suffix || '—' });
+      return t('upload.badType', { name: name, type: suffix || 'N/A' });
     }
     if (!file.size) {
       return t('upload.emptyFile', { name: name });

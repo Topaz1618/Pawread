@@ -317,7 +317,7 @@ class I18nStructureTest(unittest.TestCase):
                       "默认语言不是英语")
         self.assertRegex(
             text,
-            r"current = \(saved && I18N\[saved\]\) \? saved : 'en';",
+            r"current = \(saved && Object\.prototype\.hasOwnProperty\.call\(I18N, saved\)\) \? saved : 'en';",
             "没有保存的语言时不该回退到英语")
 
     def test_langchange_event_bubbles_to_window(self):

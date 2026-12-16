@@ -320,7 +320,8 @@
   /* ---------------------------------------------------------- 侧边栏 */
 
   /** 当前的书单过滤范围：`all` / `mine` / `public`。 */
-  let scope = 'all';
+  // 默认「我的书」—— 笔记页是给自己读的，公共库按需切换。
+  let scope = 'mine';
 
   /** 当前书的目录 HTML 片段。
    *
@@ -359,8 +360,8 @@
       return;
     }
     sideList.innerHTML = sorted.map(b => {
-      // 原书名做主标题，作者做副标题
-      const title = b.title || '';
+      // 原书名做主标题（下划线换成空格），作者做副标题
+      const title = displayTitle(b.title);
       const sub = b.author
         ? `<span class="block font-label-sm text-[10px] text-on-surface-variant/70 mt-0.5 truncate">${esc(b.author)}</span>`
         : '';
@@ -1266,7 +1267,7 @@
     de: 'Deutsch', ja: '日本語', ko: '한국어', fr: 'Français',
   };
   function noteLangName(code) {
-    return NOTE_LANG_NAMES[code] || code || '—';
+    return NOTE_LANG_NAMES[code] || code || 'N/A';
   }
   /**
    * 版本时间文本。
@@ -1300,6 +1301,10 @@
   function versionStatusText(v) {
     if (v.running) return t('reader.versionRunning', { percent: v.progress || 0 });
     if (v.status === 'complete' || v.status === 'noted') return t('reader.versionDone');
+    if (v.status === 'paused') {
+      return t('reader.versionPaused', { percent: v.progress || 0 });
+    }
+    if (v.status === 'interrupted') return t('reader.versionInterrupted');
     if (v.status === 'failed') return t('reader.versionFailed');
     if (v.status === 'cancelled') return t('reader.versionCancelled');
     return t('reader.versionPending');

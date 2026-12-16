@@ -19,33 +19,122 @@
       "_desc": "测试阶段先用最便宜的，够用即可",
       "models": [
         "qwen-flash-2025-07-28",
-        "qwen3-coder-flash-2025-07-28",
-        "tongyi-xiaomi-analysis-flash",
-        "qwen-mt-flash",
-        "qwen3-coder-flash",
-        "deepseek-v4.1-flash",
-        "deepseek-v4.1-flash-1017",
-        "qwen3.5-flash-2026-02-23",
-        "qwen3.5-flash",
-        "qwen3.6-flash",
         "qwen3.6-flash-2026-04-16",
+        "qwen3.6-flash",
         "qwen3.7-flash",
         "qwen3.7-flash-2026-07-15",
+        "qwen3.5-flash",
+        "qwen3.5-flash-2026-02-23",
+        "qwen-mt-flash",
+        "tongyi-xiaomi-analysis-flash",
+        "qwen3-coder-flash-2025-07-28",
+        "qwen3-coder-flash",
+        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash",
         "qwen3.8-flash"
-      ]
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "qwen-flash-2025-07-28",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 23888
+          },
+          {
+            "model": "qwen3.6-flash-2026-04-16",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 99107
+          },
+          {
+            "model": "qwen3.6-flash",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 115498
+          },
+          {
+            "model": "qwen3.7-flash",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 117063
+          },
+          {
+            "model": "qwen3.7-flash-2026-07-15",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 140663
+          },
+          {
+            "model": "qwen3.5-flash",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 228282
+          },
+          {
+            "model": "qwen3.5-flash-2026-02-23",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 228634
+          },
+          {
+            "model": "qwen-mt-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 6203
+          },
+          {
+            "model": "tongyi-xiaomi-analysis-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 16129
+          },
+          {
+            "model": "qwen3-coder-flash-2025-07-28",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 19985
+          },
+          {
+            "model": "qwen3-coder-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 20093
+          },
+          {
+            "model": "deepseek-v4.1-flash-1017",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 27759
+          },
+          {
+            "model": "deepseek-v4.1-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 32454
+          },
+          {
+            "model": "qwen3.8-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 106548
+          }
+        ]
+      }
     },
     "standard": {
       "_desc": "日常主力",
       "models": [
-        "qwen-plus-2025-12-01",
-        "qwen-plus-2025-11-05",
-        "qwen-plus-2025-04-28",
-        "qwen-plus-2025-01-25",
         "qwen-plus-2025-07-14",
+        "qwen3.5-omni-plus",
+        "qwen-plus-2025-11-05",
+        "qwen-plus-2025-01-25",
         "qwen-mt-plus",
+        "qwen-plus-2025-04-28",
+        "qwen-plus-2025-12-01",
         "qwen-plus-latest",
         "qwen3-vl-plus",
-        "qwen3.5-omni-plus",
         "qwen3.5-plus-2026-04-20",
         "qwen3.5-plus",
         "qwen3.5-plus-2026-02-15",
@@ -53,82 +142,508 @@
         "qwen3.7-plus-2026-05-26",
         "qwen3.6-plus",
         "qwen3.6-plus-2026-04-02"
-      ]
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "qwen-plus-2025-07-14",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 23737
+          },
+          {
+            "model": "qwen3.5-omni-plus",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 35571
+          },
+          {
+            "model": "qwen-plus-2025-11-05",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 76021
+          },
+          {
+            "model": "qwen-plus-2025-01-25",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 30878
+          },
+          {
+            "model": "qwen-mt-plus",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 3349
+          },
+          {
+            "model": "qwen-plus-2025-04-28",
+            "score": 0.429,
+            "measured": true,
+            "total_latency_ms": 15989
+          },
+          {
+            "model": "qwen-plus-2025-12-01",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1720
+          },
+          {
+            "model": "qwen-plus-latest",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1653
+          },
+          {
+            "model": "qwen3-vl-plus",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1851
+          },
+          {
+            "model": "qwen3.5-plus-2026-04-20",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1575
+          },
+          {
+            "model": "qwen3.5-plus",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1635
+          },
+          {
+            "model": "qwen3.5-plus-2026-02-15",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1672
+          },
+          {
+            "model": "qwen3.7-plus",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1550
+          },
+          {
+            "model": "qwen3.7-plus-2026-05-26",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1568
+          },
+          {
+            "model": "qwen3.6-plus",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1583
+          },
+          {
+            "model": "qwen3.6-plus-2026-04-02",
+            "score": 0.0,
+            "measured": false,
+            "total_latency_ms": 1704
+          }
+        ]
+      }
     },
     "quality": {
       "_desc": "高质量，读书总结等长文本任务",
       "models": [
+        "qwen4-max",
         "qwen3.7-max-2026-05-17",
         "qwen3.7-max-preview",
+        "qwen3.8-27b",
         "qwen3.7-max-2026-05-20",
         "MiniMax-M2.5",
-        "qwen-max-longcontext",
-        "qwen-max",
         "qwen3.7-max-2026-06-08",
-        "qwen3.8-27b",
         "qwen3.8-2.4t-a95b",
-        "qwen4-max",
-        "qwen3.8-max-0902",
-        "qwen3.8-max"
-      ]
+        "qwen-max",
+        "qwen-max-longcontext",
+        "qwen3.8-max",
+        "qwen3.8-max-0902"
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "qwen4-max",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 35643
+          },
+          {
+            "model": "qwen3.7-max-2026-05-17",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 45745
+          },
+          {
+            "model": "qwen3.7-max-preview",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 61197
+          },
+          {
+            "model": "qwen3.8-27b",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 115622
+          },
+          {
+            "model": "qwen3.7-max-2026-05-20",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 155389
+          },
+          {
+            "model": "MiniMax-M2.5",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 155703
+          },
+          {
+            "model": "qwen3.7-max-2026-06-08",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 163303
+          },
+          {
+            "model": "qwen3.8-2.4t-a95b",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 187967
+          },
+          {
+            "model": "qwen-max",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 21564
+          },
+          {
+            "model": "qwen-max-longcontext",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 23688
+          },
+          {
+            "model": "qwen3.8-max",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 191697
+          },
+          {
+            "model": "qwen3.8-max-0902",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 220217
+          }
+        ]
+      }
     },
     "max": {
       "_desc": "最高质量，最贵",
       "models": [
-        "deepseek-v4-pro-0813",
+        "tongyi-xiaomi-analysis-pro",
         "deepseek-v4-pro",
-        "tongyi-xiaomi-analysis-pro"
-      ]
+        "deepseek-v4-pro-0813"
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "tongyi-xiaomi-analysis-pro",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 50518
+          },
+          {
+            "model": "deepseek-v4-pro",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 88892
+          },
+          {
+            "model": "deepseek-v4-pro-0813",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 92731
+          }
+        ]
+      }
     },
     "compat_only": {
       "_desc": "只在兼容端点可用的模型（原生端点报 url error）",
       "models": [
-        "gui-plus",
-        "glm-5.4",
-        "gui-plus-2026-02-26",
-        "kimi-k2.5",
-        "qwen-vl-ocr",
-        "kimi-k2.6",
-        "kimi-k2.7-code",
-        "qwen-vl-ocr-2025-11-20",
-        "qwen3-omni-flash",
-        "qwen3.5-ocr",
         "qwen3.5-omni-flash",
         "qwen3.5-omni-flash-2026-03-15",
-        "qwen3.5-122b-a10b",
-        "qwen3.5-27b",
-        "qwen3.5-35b-a3b",
-        "qwen3.6-35b-a3b",
-        "qwen3.6-27b",
-        "qwen3.5-397b-a17b",
+        "kimi-k2.7-code",
         "qwen4-35b-a3b",
-        "qwen3.8-omni-flash"
-      ]
+        "kimi-k2.6",
+        "kimi-k2.5",
+        "qwen3.6-35b-a3b",
+        "qwen3.5-ocr",
+        "qwen3-omni-flash",
+        "glm-5.4",
+        "qwen3.8-omni-flash",
+        "qwen3.5-122b-a10b",
+        "qwen3.5-35b-a3b",
+        "qwen3.5-27b",
+        "qwen3.6-27b",
+        "qwen-vl-ocr",
+        "qwen-vl-ocr-2025-11-20",
+        "gui-plus-2026-02-26",
+        "gui-plus",
+        "qwen3.5-397b-a17b"
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "qwen3.5-omni-flash",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 16534
+          },
+          {
+            "model": "qwen3.5-omni-flash-2026-03-15",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 19118
+          },
+          {
+            "model": "kimi-k2.7-code",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 21725
+          },
+          {
+            "model": "qwen4-35b-a3b",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 25343
+          },
+          {
+            "model": "kimi-k2.6",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 34593
+          },
+          {
+            "model": "kimi-k2.5",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 36043
+          },
+          {
+            "model": "qwen3.6-35b-a3b",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 122442
+          },
+          {
+            "model": "qwen3.5-ocr",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 16763
+          },
+          {
+            "model": "qwen3-omni-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 38822
+          },
+          {
+            "model": "glm-5.4",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 90234
+          },
+          {
+            "model": "qwen3.8-omni-flash",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 103880
+          },
+          {
+            "model": "qwen3.5-122b-a10b",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 173592
+          },
+          {
+            "model": "qwen3.5-35b-a3b",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 233886
+          },
+          {
+            "model": "qwen3.5-27b",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 292464
+          },
+          {
+            "model": "qwen3.6-27b",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 370051
+          },
+          {
+            "model": "qwen-vl-ocr",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 8315
+          },
+          {
+            "model": "qwen-vl-ocr-2025-11-20",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 8365
+          },
+          {
+            "model": "gui-plus-2026-02-26",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 15773
+          },
+          {
+            "model": "gui-plus",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 48709
+          },
+          {
+            "model": "qwen3.5-397b-a17b",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 360486
+          }
+        ]
+      }
     },
     "character": {
       "_desc": "角色扮演模型，按需再用",
       "models": [
-        "qwen-plus-character",
         "qwen-flash-character-2026-02-26",
+        "qwen-plus-character",
         "qwen-flash-character"
-      ]
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "qwen-flash-character-2026-02-26",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 22771
+          },
+          {
+            "model": "qwen-plus-character",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 34217
+          },
+          {
+            "model": "qwen-flash-character",
+            "score": 0.571,
+            "measured": true,
+            "total_latency_ms": 5871
+          }
+        ]
+      }
     },
     "other": {
       "_desc": "其它可用模型 —— 兜底用",
       "models": [
-        "tongyi-intent-detect-v3",
+        "qwen-long",
         "qwen-doc-turbo",
-        "glm-5.3",
         "glm-5.2-fast-preview",
         "glm-5.3-prime",
         "glm-5.2",
+        "glm-5.3",
         "glm-5.1",
         "glm-5",
+        "tongyi-intent-detect-v3",
         "qwen-mt-lite",
-        "qwen-deep-search-planning",
-        "qwen-long",
-        "deepseek-r1-distill-qwen-1.5b"
-      ]
+        "deepseek-r1-distill-qwen-1.5b",
+        "qwen-deep-search-planning"
+      ],
+      "_ability_2026_12_13": {
+        "_desc": "2026-12-13 实测能力排名。分数 = 6 道事实题 + 1 道笔记题通过的题数 / 7；measured=false 表示因额度错误（403/429）没有测出能力，不代表最弱。评测脚本 tools/evaluate_model_ability.py。",
+        "ranking": [
+          {
+            "model": "qwen-long",
+            "score": 1.0,
+            "measured": true,
+            "total_latency_ms": 78619
+          },
+          {
+            "model": "qwen-doc-turbo",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 10611
+          },
+          {
+            "model": "glm-5.2-fast-preview",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 33017
+          },
+          {
+            "model": "glm-5.3-prime",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 38478
+          },
+          {
+            "model": "glm-5.2",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 43432
+          },
+          {
+            "model": "glm-5.3",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 70910
+          },
+          {
+            "model": "glm-5.1",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 149009
+          },
+          {
+            "model": "glm-5",
+            "score": 0.857,
+            "measured": true,
+            "total_latency_ms": 173161
+          },
+          {
+            "model": "tongyi-intent-detect-v3",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 3948
+          },
+          {
+            "model": "qwen-mt-lite",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 4961
+          },
+          {
+            "model": "deepseek-r1-distill-qwen-1.5b",
+            "score": 0.714,
+            "measured": true,
+            "total_latency_ms": 63461
+          },
+          {
+            "model": "qwen-deep-search-planning",
+            "score": 0.0,
+            "measured": true,
+            "total_latency_ms": 102159
+          }
+        ]
+      }
     }
   },
   "prices_usd_per_million": {

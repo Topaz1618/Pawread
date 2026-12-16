@@ -106,7 +106,7 @@ def is_chinese_heavy(text: str) -> bool:
     Returns:
         汉字数量达标时返回 True。
     """
-    return len(CHINESE.findall(text or "")) >= MIN_CHINESE_CHARS
+    return len(CHINESE.findall(text or "")) >= MIN_TARGET_CHARS
 
 
 def is_target_language(text: str, language_code: str) -> bool:
@@ -1017,6 +1017,10 @@ async def read_chunks_resumable(client: LLMClient,
     quota_error: Optional[QuotaExhaustedError] = None
     #: 在飞块数 —— 中止之后它不降下来，就说明在飞的 LLM 请求还在跑。
     in_flight = 0
+    #: 本次运行开始时已完成（终态）的块数。
+    #: 恢复任务时它不是 0：进度回调以它为下限，界面上的百分比
+    #: 不会因为本次运行的本地计数更小而回退。
+    finished_before = await resume.count_finished_chunks(task_id)
     #: 每一块的耗时。键是块序号，值是毫秒数。
     chunk_timings: Dict[int, int] = {}
 
@@ -1142,7 +1146,11 @@ async def read_chunks_resumable(client: LLMClient,
                 finished_local += 1
                 current = finished_local
             if on_progress is not None:
-                on_progress(current, len(chunks))
+                # ★ 进度只增不减：恢复任务时已经完成 86 块（24%），
+                # ★ 本次运行的本地计数从 0 起，读到第 11 块时只报
+                # ★ 11/345（3%），界面上的进度就从 24% 掉回 3%。
+                # ★ 断点数作为下限。
+                on_progress(max(current, finished_before), len(chunks))
             return note
         except QuotaExhaustedError as exc:
             # 不落盘、不标终态 —— 这块要等额度恢复或配了自己的 Key 后重跑。

@@ -103,6 +103,97 @@ function esc(s) {
   }[c]));
 }
 
+/**
+ * 把书名整理成给人看的样子。
+ *
+ * **书名是名字，不是唯一标识** —— 数据库里的 `title` 来自上传文件名，
+ * 空格被替换成了下划线（`Never_Split_the_Difference`）。标识一律用
+ * `book.id`，所以显示时把下划线换回空格即可，不必改库里的值：
+ * 判重、slug、任务锁仍然依赖原始标题。
+ *
+ * 中文书的标题没有下划线，处理后原样返回；连续下划线合并成一个空格，
+ * 首尾空白去掉。
+ *
+ * @param {string} title 原始书名。
+ * @returns {string} 显示用书名。
+ */
+function displayTitle(title) {
+  return String(title == null ? '' : title)
+    .replace(/_+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 弹一条普通提示并安排自动消失。
+ *
+ * - 右侧有关闭按钮，点击立即移除；
+ * - 鼠标悬停时暂停计时，移开后继续；
+ * - 同一时刻最多显示 {@link MAX_VISIBLE_TOASTS} 条，超出时先移除最早的。
+ *
+ * @param {HTMLElement} host 提示容器（`#toastHost`）。
+ * @param {HTMLElement} el 提示元素，样式已由 `toast()` 设好。
+ * @param {string} msg 文字。
+ */
+function showTransientToast(host, el, msg) {
+  const visible = Array.from(host.children);
+  while (visible.length >= MAX_VISIBLE_TOASTS) {
+    visible.shift().remove();
+  }
+
+  const messageEl = document.createElement('span');
+  messageEl.className = 'min-w-0 break-words';
+  messageEl.textContent = msg;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'shrink-0 -mr-1 w-5 h-5 rounded-md flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer';
+  closeBtn.setAttribute('aria-label',
+    window.PawreadI18n ? window.PawreadI18n.t('common.close') : 'Close');
+  closeBtn.innerHTML = '<span class="material-symbols-outlined text-[15px]">close</span>';
+
+  el.appendChild(messageEl);
+  el.appendChild(closeBtn);
+  host.appendChild(el);
+
+  // **悬停暂停** —— 剩余时间随暂停与恢复累积，
+  // 不用「清掉定时器再重开一整个时长」，否则悬停一会儿就多等一轮。
+  let remainingMs = TOAST_DURATION_MS;
+  let startedAt = Date.now();
+  let timer = setTimeout(dismiss, remainingMs);
+
+  function dismiss() {
+    clearTimeout(timer);
+    el.removeEventListener('mouseenter', pause);
+    el.removeEventListener('mouseleave', resume);
+    el.remove();
+  }
+
+  function pause() {
+    clearTimeout(timer);
+    remainingMs -= Date.now() - startedAt;
+  }
+
+  function resume() {
+    if (remainingMs <= 0) {
+      dismiss();
+      return;
+    }
+    startedAt = Date.now();
+    timer = setTimeout(dismiss, remainingMs);
+  }
+
+  closeBtn.addEventListener('click', dismiss);
+  el.addEventListener('mouseenter', pause);
+  el.addEventListener('mouseleave', resume);
+}
+
+/** 普通提示的显示时长（毫秒）。 */
+const TOAST_DURATION_MS = 4000;
+
+/** 同一时刻最多并排显示的提示条数。 */
+const MAX_VISIBLE_TOASTS = 3;
+
 /** 弹一条提示。
  *
  * @param {string} msg 文字
@@ -124,9 +215,7 @@ function toast(msg, isErr, options) {
 
   // 没有确认按钮 —— 就是一条普通提示。
   if (!options || !options.confirmText) {
-    el.textContent = msg;
-    host.appendChild(el);
-    setTimeout(() => el.remove(), 4000);
+    showTransientToast(host, el, msg);
     return undefined;
   }
 
