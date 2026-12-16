@@ -40,9 +40,19 @@ data/books/
 # binaries; the slices are transient and regenerated on every upload.
 data/uploads/
 
+# Local sample book files kept in the repository root for manual testing.
+*.pdf
+*.epub
+*.textClipping
+
 # Generated notes. They are derived from the book files and the LLM output;
 # regenerate them instead of tracking them.
 notes/
+
+# Local book corpus and migration archives. These are large binaries and
+# must stay outside version control.
+data/all_books/
+data/backups/
 
 # ---------------------------------------------------------------------------
 # Personal data
