@@ -1493,7 +1493,7 @@
 
       // 公开 / 私密、删除是卡片里的独立按钮 —— 不切换当前版本。
       const btn = event.target.closest('button');
-      if (btn.classList.contains('note-visibility-toggle')) {
+      if (btn && btn.classList.contains('note-visibility-toggle')) {
         event.stopPropagation();
         if (!version.can_manage || !version.note_id || version.running) return;
         const isPublic = Boolean(version.is_public
@@ -1537,7 +1537,7 @@
         }
         return;
       }
-      if (btn.classList.contains('note-delete-toggle')) {
+      if (btn && btn.classList.contains('note-delete-toggle')) {
         event.stopPropagation();
         if (!version.can_manage || !version.note_id || version.running) return;
         if (!isNoteVersionComplete(version)) {
