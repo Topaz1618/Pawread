@@ -57,7 +57,7 @@ class ErrorCodeDefinitionTest(unittest.TestCase):
     def test_codes_are_four_digit_numbers(self):
         """数字码是四位数，按前缀分段。"""
         for code in ApiErrorCode:
-            self.assertRegex(code.value, r"^[1-8][0-9]{3}$", code.name)
+            self.assertRegex(code.value, r"^[1-9][0-9]{3}$", code.name)
 
     def test_every_code_has_default_status(self):
         """每个错误码都登记了默认状态码。"""

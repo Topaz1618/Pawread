@@ -99,7 +99,10 @@
    * @returns {string} HTML
    */
   function renderMd(md) {
-    if (window.marked) return window.marked.parse(md);
+    if (window.marked) {
+      const html = window.marked.parse(md);
+      return window.DOMPurify ? window.DOMPurify.sanitize(html) : html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/ on\w+="[^"]*"/gi, '').replace(/ javascript:/gi, '');
+    }
     // 没有 marked 时退回最简渲染，至少标题能看
     return '<pre>' + esc(md) + '</pre>';
   }
@@ -320,8 +323,19 @@
   /* ---------------------------------------------------------- 侧边栏 */
 
   /** 当前的书单过滤范围：`all` / `mine` / `public`。 */
-  // 默认「我的书」—— 笔记页是给自己读的，公共库按需切换。
-  let scope = 'mine';
+  const scopeStorageKey = 'pawread:pawnotes:scope';
+
+  /** 读取用户上次选择的书单范围，非法值统一回退到 All。 */
+  function savedScope() {
+    try {
+      const value = localStorage.getItem(scopeStorageKey);
+      if (value === 'all' || value === 'mine' || value === 'public') return value;
+    } catch (e) { /* 隐私模式下读不了，用默认值 */ }
+    return 'all';
+  }
+
+  // 默认展示全部 —— 只要当前用户能读某本书的笔记，它就应该出现在侧边栏。
+  let scope = savedScope();
 
   /** 当前书的目录 HTML 片段。
    *
@@ -662,6 +676,29 @@
     return Math.min(1, Math.max(0, readerMain.scrollTop / max));
   }
 
+  /** 按分钟数格式化剩余阅读时间。 */
+  function formatRemainingMinutes(minutes) {
+    const value = Math.max(0, Math.ceil(Number(minutes) || 0));
+    if (value < 1) return t('reader.remainingLessThanMinute');
+    if (value < 60) return t('reader.remainingMinutes', { minutes: value });
+    if (value < 24 * 60) {
+      const hours = Math.floor(value / 60);
+      const restMinutes = value % 60;
+      return restMinutes
+        ? t('reader.remainingHoursMinutes', { hours, minutes: restMinutes })
+        : t('reader.remainingHoursOnly', { hours });
+    }
+    if (value < 7 * 24 * 60) {
+      const days = Math.floor(value / (24 * 60));
+      const restHours = Math.floor((value % (24 * 60)) / 60);
+      return restHours
+        ? t('reader.remainingDaysHours', { days, hours: restHours })
+        : t('reader.remainingDaysOnly', { days });
+    }
+    const weeks = Math.max(1, Math.round(value / (7 * 24 * 60)));
+    return t('reader.remainingWeeks', { weeks });
+  }
+
   /** 把进度画到顶栏的环上。 */
   function paintReadingProgress() {
     const p = computeProgress();
@@ -673,7 +710,7 @@
     }
     if (remainingTimeLabel) {
       const minutes = Math.ceil(estimatedReadingMinutes * (1 - p));
-      remainingTimeLabel.textContent = t('reader.remainingMinutes', { minutes });
+      remainingTimeLabel.textContent = formatRemainingMinutes(minutes);
       remainingTimeLabel.title = t('reader.remainingEstimate');
     }
   }
@@ -819,7 +856,7 @@
     const text = mdRoot.textContent || '';
     const characterCount = (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length;
     const wordCount = (text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, ' ').match(/[\p{L}\p{N}]+/gu) || []).length;
-    estimatedReadingMinutes = characterCount / 400 + wordCount / 200;
+    estimatedReadingMinutes = characterCount / 300 + wordCount / 200;
     addHeadingIds(mdRoot);
     mdRoot.querySelectorAll('img').forEach(img => { img.loading = 'lazy'; });
     mdRoot.querySelectorAll('table').forEach(tb => {
@@ -1313,39 +1350,44 @@
   function versionOptionHtml(v, index) {
     const active = String(v.note_id || '') === String(selectedVersion.note_id || '')
       && String(v.task_id || '') === String(selectedVersion.task_id || '');
-    const badge = v.is_public ? t('reader.versionPublic') : t('reader.versionPrivate');
-    const icon = v.is_public ? 'public' : 'lock';
+    const canManage = Boolean(v.can_manage && v.note_id && !v.running);
+    const isPublic = Boolean(v.is_public || String(v.visibility || '') === 'public');
+    const isComplete = Boolean(v.is_complete || v.status === 'complete' || v.status === 'noted');
+    const badge = isPublic ? t('reader.versionPublic') : t('reader.versionPrivate');
+    const icon = isPublic ? 'lock_open' : 'lock';
     const percent = Math.max(0, Math.min(100, Number(v.progress) || 0));
     const taskId = v.task_id ? `<span class="text-[11px] font-mono text-on-surface-variant">#${esc(v.task_id)}</span>` : '';
-    // 时间统一格式化 —— 后端给的是 Unix 时间戳或空串，
-    // 直接显示会露出原始数字（如 `1796642828`）。
     const when = formatVersionTime(v.completed_time || v.created_time || '');
-    // 状态图标随状态变化 —— 失败与中止不能用「完成」的勾。
-    const statusIcon = v.running ? ''
-      : (v.status === 'complete' || v.status === 'noted'
-        ? '<span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>'
-        : (v.status === 'failed'
-          ? '<span class="material-symbols-outlined text-[13px] text-crimson-ink">error</span>'
-          : '<span class="material-symbols-outlined text-[13px] text-on-surface-variant">block</span>'));
-    // 只有已完成的历史版本才叫「历史生成版本」，
-    // 失败、中止、进行中的都是「生成任务」。
-    const kindLabel = v.running || !(v.status === 'complete' || v.status === 'noted')
+    const visibilityControl = canManage
+      ? `<button type="button" class="note-visibility-toggle inline-flex items-center gap-0.5 text-[11.5px] ${isPublic ? 'text-rose-accent font-medium' : 'text-on-surface-variant'} hover:text-rose-accent"
+              data-version-index="${index}" aria-label="${esc(isPublic ? t('reader.versionMakePrivate') : t('reader.versionMakePublic'))}">
+           <span class="material-symbols-outlined text-[13px] ${isPublic ? '' : 'opacity-75'}">${icon}</span>
+           <span>${esc(badge)}</span>
+         </button>`
+      : `<span class="inline-flex items-center gap-0.5 text-[11.5px] ${isPublic ? 'text-rose-accent font-medium' : 'text-on-surface-variant'}">
+           <span class="material-symbols-outlined text-[13px] ${isPublic ? '' : 'opacity-75'}">${icon}</span>
+           <span>${esc(badge)}</span>
+         </span>`;
+    const statusControl = canManage && isComplete
+      ? `<button type="button" class="note-delete-toggle inline-flex items-center justify-center text-on-surface shrink-0 hover:opacity-70"
+              data-version-index="${index}" aria-label="${esc(t('reader.versionDelete'))}" title="${esc(t('reader.versionDelete'))}">
+           <span class="material-symbols-outlined text-[13px] text-on-surface">delete</span>
+         </button>`
+      : `<span class="inline-flex items-center gap-1 text-[11.5px] font-semibold ${v.running ? 'text-rose-accent' : 'text-on-surface'} tabular-nums shrink-0">
+           ${v.running ? '' : (isComplete ? '<span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>' : '<span class="material-symbols-outlined text-[13px] text-on-surface-variant">block</span>')}
+           ${esc(versionStatusText(v))}
+         </span>`;
+    const kindLabel = v.running || !isComplete
       ? t('reader.versionTask') : t('reader.versionHistory');
     return `
-      <button type="button" data-version-index="${index}" class="note-task-opt flex flex-col gap-1 px-3 py-2.5 text-left transition-all ${active ? 'bg-rose-soft/80' : 'hover:bg-surface-container-low/80'}">
+      <div role="option" data-version-index="${index}" class="note-task-opt flex flex-col gap-1 px-3 py-2.5 text-left transition-all cursor-pointer ${active ? 'bg-rose-soft/80' : 'hover:bg-surface-container-low/80'}">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
             <span class="px-1.5 py-0.5 rounded ${active ? 'bg-white' : 'bg-surface-container-low'} text-on-surface text-[10.5px] font-semibold">${esc(noteLangName(v.language))}</span>
-            <span class="inline-flex items-center gap-0.5 text-[11.5px] ${v.is_public ? 'text-rose-accent font-medium' : 'text-on-surface-variant'}">
-              <span class="material-symbols-outlined text-[13px] ${v.is_public ? '' : 'opacity-75'}">${icon}</span>
-              <span>${esc(badge)}</span>
-            </span>
+            ${visibilityControl}
             ${taskId}
           </div>
-          <span class="inline-flex items-center gap-1 text-[11.5px] font-semibold ${v.running ? 'text-rose-accent' : 'text-on-surface'} tabular-nums shrink-0">
-            ${statusIcon}
-            ${esc(versionStatusText(v))}
-          </span>
+          ${statusControl}
         </div>
         ${v.running ? `
         <div class="w-full h-1 rounded-full bg-white/90 overflow-hidden">
@@ -1355,7 +1397,7 @@
           <span>${esc(kindLabel)}</span>
           <span class="tabular-nums">${esc(when)}</span>
         </div>
-      </button>`;
+      </div>`;
   }
   /** 重画下拉框与触发按钮。 */
   function renderNoteTaskMenu() {
@@ -1399,6 +1441,15 @@
       }
     }
   }
+  /** 前端判断一份笔记是否完成 —— 与后端的完成态规则保持一致。 */
+  function isNoteVersionComplete(version) {
+    if (!version) return false;
+    if (version.is_complete === true) return true;
+    if (version.status === 'complete' || version.status === 'noted') return true;
+    const total = Number(version.total) || 0;
+    return total > 0 && (Number(version.finished) || 0) >= total;
+  }
+
   /** 拉一次版本列表。 */
   async function loadNoteVersions() {
     if (!currentReference) { noteVersions = []; renderNoteTaskMenu(); return; }
@@ -1434,11 +1485,96 @@
     });
   });
   if (noteTaskOptions) {
-    noteTaskOptions.addEventListener('click', event => {
-      const btn = event.target.closest('[data-version-index]');
-      if (!btn) return;
-      const version = noteVersions[Number(btn.dataset.versionIndex)];
+    noteTaskOptions.addEventListener('click', async event => {
+      const versionIndex = event.target.closest('[data-version-index]');
+      const version = versionIndex
+        ? noteVersions[Number(versionIndex.dataset.versionIndex)] : null;
       if (!version) return;
+
+      // 公开 / 私密、删除是卡片里的独立按钮 —— 不切换当前版本。
+      const btn = event.target.closest('button');
+      if (btn.classList.contains('note-visibility-toggle')) {
+        event.stopPropagation();
+        if (!version.can_manage || !version.note_id || version.running) return;
+        const isPublic = Boolean(version.is_public
+          || version.visibility === 'public');
+        const complete = isNoteVersionComplete(version);
+        if (!isPublic && !complete) {
+          toast(t('reader.versionNotComplete'), true);
+          return;
+        }
+        const label = esc(noteLangName(version.language));
+        const confirmed = await toastConfirm(
+          isPublic
+            ? t('reader.versionMakePrivateMsg', { language: label })
+            : t('reader.versionMakePublicMsg', { language: label }),
+          t('reader.versionConfirm'), t('common.cancel'),
+          isPublic
+            ? t('reader.versionMakePrivateTitle')
+            : t('reader.versionMakePublicTitle'));
+        if (!confirmed) return;
+        try {
+          const data = await api(
+            `/api/notes/${encodeURIComponent(version.note_id)}/visibility`, {
+              method: 'POST',
+              body: { visibility: isPublic ? 'private' : 'public' },
+            });
+          const nextVisibility = data.visibility;
+          const clickedIndex = Number(versionIndex.dataset.versionIndex);
+          if (noteVersions[clickedIndex] === version) {
+            version.visibility = nextVisibility;
+            version.is_public = nextVisibility === 'public';
+          }
+          if (selectedVersion.note_id === version.note_id) {
+            selectedVersion = { ...selectedVersion,
+              visibility: nextVisibility,
+              is_public: nextVisibility === 'public' };
+          }
+          renderNoteTaskMenu();
+          toast(t('reader.versionVisibilityUpdated'), false);
+        } catch (e) {
+          toast(e && e.message ? e.message : t('reader.versionActionFailed'), true);
+        }
+        return;
+      }
+      if (btn.classList.contains('note-delete-toggle')) {
+        event.stopPropagation();
+        if (!version.can_manage || !version.note_id || version.running) return;
+        if (!isNoteVersionComplete(version)) {
+          toast(t('reader.versionNotComplete'), true);
+          return;
+        }
+        const label = esc(noteLangName(version.language));
+        const confirmed = await toastConfirm(
+          t('reader.versionDeleteMsg', { language: label }),
+          t('reader.versionDelete'), t('common.cancel'),
+          t('reader.versionDeleteTitle'));
+        if (!confirmed) return;
+        try {
+          await api(`/api/notes/${encodeURIComponent(version.note_id)}/delete`, {
+            method: 'POST',
+            body: {},
+          });
+          noteVersions = noteVersions.filter(v => v !== version);
+          if (selectedVersion.note_id === version.note_id) {
+            selectedVersion = { note_id: '', task_id: '' };
+            const remaining = noteVersions[0];
+            if (remaining) {
+              selectedVersion = {
+                note_id: remaining.note_id || '',
+                task_id: remaining.task_id || '',
+              };
+            }
+          }
+          renderNoteTaskMenu();
+          toast(t('reader.versionDeleted'), false);
+          if (currentReference) openBook(currentReference, { pushState: false });
+        } catch (e) {
+          toast(e && e.message ? e.message : t('reader.versionActionFailed'), true);
+        }
+        return;
+      }
+
       selectedVersion = {
         note_id: version.note_id || '',
         task_id: version.task_id || '',
@@ -1512,6 +1648,8 @@
         return;
       }
       scope = value;
+      try { localStorage.setItem(scopeStorageKey, value); }
+      catch (e) { /* 隐私模式下写不了，忽略 */ }
       // 滑块先滑过去，书单再刷新 —— 反馈更即时。
       btn.setAttribute('aria-selected', 'true');
       scopeOptions.querySelectorAll('[data-scope]').forEach(other => {

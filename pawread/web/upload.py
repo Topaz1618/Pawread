@@ -43,8 +43,12 @@ from .redis_client import get_redis
 #: 上传文件目录。
 UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "uploads"
 
-#: 单文件最大字节数。200 MB。
+#: 书籍单文件最大字节数。200 MB。
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+
+#: 视频单文件最大字节数。500 MB。书籍仍走上面的 200 MB，
+#: 分片仍是 20 MB 一片 —— 只是放开总字节上限。
+MAX_VIDEO_UPLOAD_BYTES = 500 * 1024 * 1024
 
 #: 单片最大字节数。20 MB。
 SLICE_BYTES = 20 * 1024 * 1024
@@ -52,8 +56,38 @@ SLICE_BYTES = 20 * 1024 * 1024
 #: 单次上传的最大文件数。
 MAX_UPLOAD_FILES = 10
 
-#: 允许的文件扩展名。`extract.py` 只支持这几种。
-ALLOWED_EXTENSIONS = {".pdf", ".epub", ".txt", ".text", ".md"}
+#: 视频文件扩展名。首页上传视频与书籍走同一套分片上传，
+#: 合并后按扩展名分流到视频任务（`video` 表 + 字幕提取）。
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+
+#: 允许的文件扩展名。书籍类由 `extract.py` 支持；视频类走字幕提取。
+ALLOWED_EXTENSIONS = {".pdf", ".epub", ".txt", ".text", ".md"} | VIDEO_EXTENSIONS
+
+
+def is_video_filename(filename: str) -> bool:
+    """判断文件名是不是视频文件。
+
+    Args:
+        filename: 原始文件名。
+
+    Returns:
+        扩展名在 `VIDEO_EXTENSIONS` 里返回 True。
+    """
+    return Path(filename or "").suffix.lower() in VIDEO_EXTENSIONS
+
+
+def max_upload_bytes_for_filename(filename: str) -> int:
+    """按文件名取单文件上限：视频 500 MB，书籍 200 MB。
+
+    Args:
+        filename: 原始文件名。
+
+    Returns:
+        该文件允许的最大字节数。
+    """
+    if is_video_filename(filename):
+        return MAX_VIDEO_UPLOAD_BYTES
+    return MAX_UPLOAD_BYTES
 
 #: 上传登记的存活时间。24 小时。
 UPLOAD_TTL = 24 * 3600
@@ -433,7 +467,8 @@ async def complete_upload(upload_id: str, owner_id: int = 0,
     attached = False
     if task_id:
         attached = await JOB_RUNNER.attach_uploaded_file(
-            task_id, str(official), file_bytes, checksum=checksum)
+            task_id, str(official), file_bytes, checksum=checksum,
+            filename=filename)
         if not attached:
             # 任务不在了（删了或终态）—— 不要挂到别的任务上。
             # 但正式存储区的文件**不删**：它的位置由内容决定，

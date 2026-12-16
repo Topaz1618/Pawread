@@ -315,6 +315,7 @@ CREATE TABLE IF NOT EXISTS `book_favorite` (
 CREATE TABLE IF NOT EXISTS `reading_task` (
   `task_id` varchar(64) NOT NULL COMMENT '任务 id，与 Redis 的键同名',
   `owner_id` int NOT NULL DEFAULT 0 COMMENT '发起者 id',
+  `submitted_by` int NOT NULL DEFAULT 0 COMMENT '实际提交人 id，公共任务(owner_id=0)靠它归属',
   `origin` varchar(16) NOT NULL DEFAULT 'search' COMMENT 'search / upload',
   `title` varchar(255) NOT NULL DEFAULT '' COMMENT '书名',
   `author` varchar(255) NOT NULL DEFAULT '' COMMENT '作者',
@@ -323,6 +324,8 @@ CREATE TABLE IF NOT EXISTS `reading_task` (
   `book_id` int DEFAULT NULL COMMENT '关联的书籍 id',
   `book_version_id` int DEFAULT NULL COMMENT '关联的版本 id',
   `note_id` int DEFAULT NULL COMMENT '关联的笔记 id',
+  `video_id` int DEFAULT NULL COMMENT '视频任务：关联的视频 id；书籍任务为 NULL',
+  `video_note_id` int DEFAULT NULL COMMENT '视频任务：关联的视频笔记 id；书籍任务为 NULL',
   `state` varchar(32) NOT NULL DEFAULT 'pending' COMMENT '任务状态',
   `stage` varchar(16) NOT NULL DEFAULT 'acquire' COMMENT 'acquire / note',
   `progress` int NOT NULL DEFAULT 0 COMMENT '当前阶段进度',
@@ -340,9 +343,12 @@ CREATE TABLE IF NOT EXISTS `reading_task` (
   `finished_time` datetime DEFAULT NULL COMMENT '终结时间',
   PRIMARY KEY (`task_id`),
   KEY `idx_reading_task_owner_time` (`owner_id`, `created_time`),
+  KEY `idx_reading_task_submitted_time` (`submitted_by`, `created_time`),
   KEY `idx_reading_task_state` (`state`),
   KEY `idx_reading_task_book` (`book_id`),
-  KEY `idx_reading_task_note` (`note_id`)
+  KEY `idx_reading_task_note` (`note_id`),
+  KEY `idx_reading_task_video` (`video_id`),
+  KEY `idx_reading_task_video_note` (`video_note_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ---------------------------------------------------------------------------
@@ -372,4 +378,118 @@ CREATE TABLE IF NOT EXISTS `task_chunk` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_task_chunk_unique` (`task_id`, `chunk_index`),
   KEY `idx_task_chunk_state` (`task_id`, `state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
+-- 视频侧：video / user_video / video_transcript / video_segment / video_note
+-- ---------------------------------------------------------------------------
+-- 书籍与视频**业务数据分开建模，共享底层能力**：
+--   - 共享：CAS 文件存储（storage.py）、Redis 队列、reading_task / task_chunk、
+--           断点续跑、LLM 笔记生成引擎。
+--   - 分开：资源表、用户关联表、笔记表。
+--
+-- 原因：视频后续要长出时长、播放进度、字幕轨、说话人、OCR 等字段，
+-- 塞进 book / book_version 会让两边业务的字段互相污染。
+--
+-- 书籍：book → user_book → note
+-- 视频：video → user_video → video_note（+ video_transcript → video_segment）
+
+CREATE TABLE IF NOT EXISTS `video` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `owner_id` int NOT NULL DEFAULT 0 COMMENT '创建者 id；0 表示系统公共库',
+  `title` varchar(255) NOT NULL DEFAULT '' COMMENT '视频标题',
+  `file_path` varchar(512) NOT NULL DEFAULT '' COMMENT 'CAS 存储里的文件路径',
+  `file_bytes` bigint NOT NULL DEFAULT 0 COMMENT '文件字节数',
+  `file_sha256` char(64) DEFAULT NULL COMMENT '文件校验和，全局去重依据',
+  `file_format` varchar(16) NOT NULL DEFAULT '' COMMENT 'mp4 / mkv / mov / webm',
+  `language` varchar(16) NOT NULL DEFAULT 'und' COMMENT '音轨语言',
+  `duration_ms` int NOT NULL DEFAULT 0 COMMENT '总时长（毫秒）；0 表示未知',
+  `width` int NOT NULL DEFAULT 0 COMMENT '画面宽度',
+  `height` int NOT NULL DEFAULT 0 COMMENT '画面高度',
+  `has_audio` tinyint(1) NOT NULL DEFAULT 1 COMMENT '是否含音轨',
+  `has_subtitle` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否含内嵌字幕',
+  `uploader_id` int NOT NULL DEFAULT 0 COMMENT '上传者 id；0 表示非上传来源',
+  `uploaded_time` datetime DEFAULT NULL COMMENT '上传时间',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_video_sha256` (`file_sha256`),
+  KEY `idx_video_owner` (`owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `user_video` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int NOT NULL COMMENT '关联者 id；0 表示公共库条目',
+  `video_id` int NOT NULL COMMENT '视频 id',
+  `role` enum('creator','owner') NOT NULL DEFAULT 'owner' COMMENT 'creator=建立记录者，owner=后来关联者',
+  `visibility` enum('private','public') NOT NULL DEFAULT 'private' COMMENT '这个用户自己的可见性选择',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '软删标记',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_user_video_user_video` (`user_id`, `video_id`),
+  KEY `idx_user_video_video` (`video_id`),
+  KEY `idx_user_video_user_active` (`user_id`, `is_deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `video_transcript` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `video_id` int NOT NULL COMMENT '所属视频 id',
+  `language` varchar(16) NOT NULL DEFAULT 'und' COMMENT '转录语言',
+  `source` enum('embedded_subtitle','external_subtitle','asr') NOT NULL DEFAULT 'asr' COMMENT '转录来源',
+  `status` enum('none','partial','complete') NOT NULL DEFAULT 'none' COMMENT '转录完成度',
+  `file_path` varchar(512) DEFAULT NULL COMMENT '转录 JSON 的磁盘路径',
+  `file_bytes` bigint NOT NULL DEFAULT 0 COMMENT '转录文件字节数',
+  `file_sha256` varchar(64) NOT NULL DEFAULT '' COMMENT '转录文件 SHA256',
+  `segment_total` int NOT NULL DEFAULT 0 COMMENT '总段数',
+  `segment_done` int NOT NULL DEFAULT 0 COMMENT '已完成段数',
+  `model_name` varchar(64) NOT NULL DEFAULT '' COMMENT 'ASR 使用的模型名',
+  `contributor_id` int DEFAULT NULL COMMENT '转录贡献者 id',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `completed_time` datetime DEFAULT NULL COMMENT '完成时间',
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_transcript_video_language` (`video_id`, `language`),
+  KEY `idx_transcript_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `video_segment` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `transcript_id` int NOT NULL COMMENT '所属转录 id',
+  `segment_index` int NOT NULL COMMENT '段序号，从 0 起',
+  `start_ms` int NOT NULL DEFAULT 0 COMMENT '开始时间（毫秒）',
+  `end_ms` int NOT NULL DEFAULT 0 COMMENT '结束时间（毫秒）',
+  `text` text NOT NULL COMMENT '字幕正文',
+  `translated_text` text NOT NULL COMMENT '字幕译文（双语字幕第二行）',
+  `speaker` varchar(32) NOT NULL DEFAULT '' COMMENT '说话人标签',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_segment_transcript_index` (`transcript_id`, `segment_index`),
+  KEY `idx_segment_transcript_time` (`transcript_id`, `start_ms`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS `video_note` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `video_id` int NOT NULL COMMENT '所属视频 id',
+  `transcript_id` int DEFAULT NULL COMMENT '依据的转录 id',
+  `user_id` int NOT NULL DEFAULT 0 COMMENT '笔记所有者 id；0 表示公共库',
+  `visibility` enum('private','public') NOT NULL DEFAULT 'private' COMMENT '笔记自身的可见性',
+  `is_deleted` tinyint(1) NOT NULL DEFAULT 0 COMMENT '软删标记',
+  `deleted_time` datetime DEFAULT NULL COMMENT '删除时间',
+  `language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '笔记输出语言',
+  `status` enum('none','partial','complete') NOT NULL DEFAULT 'none' COMMENT '笔记完成度',
+  `file_path` varchar(512) DEFAULT NULL COMMENT '笔记 Markdown 的磁盘路径',
+  `file_bytes` bigint NOT NULL DEFAULT 0 COMMENT '笔记字节数',
+  `chunk_total` int NOT NULL DEFAULT 0 COMMENT '总块数',
+  `chunk_done` int NOT NULL DEFAULT 0 COMMENT '已完成块数',
+  `prompt_version` varchar(16) NOT NULL DEFAULT 'v3' COMMENT '提示词版本',
+  `contributor_id` int DEFAULT NULL COMMENT '笔记贡献者 id',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  `completed_time` datetime DEFAULT NULL COMMENT '完成时间',
+  `updated_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_video_note_video_user_language` (`video_id`, `user_id`, `language`),
+  KEY `idx_video_note_transcript` (`transcript_id`),
+  KEY `idx_video_note_status` (`status`),
+  KEY `idx_video_note_contributor` (`contributor_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -113,3 +113,13 @@ data/uploads/upload-6b136e03-85d8ba3d/part-0000.bin
 |---|---|---|
 | 1 | `data/uploads/` 下 15 个既有文件无法恢复 | ⬜ 需用户确认原始文件来源，重新上传 |
 | 2 | 上传目录缺少「过期清理」机制 | ⬜ 未做。`UPLOAD_TTL` 只作用于 Redis 登记，磁盘上的分片与合并产物没有回收策略 |
+
+## 2026-12-16 18:25:40 — book_version.file_path 批量更新
+
+- 目标：`root@127.0.0.1:3306/pawread`（本地工作区数据库；按生产数据保护规则视为生产环境）
+- 操作：`UPDATE book_version SET file_path = CONCAT('data/all_books/', LEFT(file_sha256, 2), '/', file_sha256, <原扩展名))`，按 `id` 与旧 `file_path` 精确匹配，共 91 行。
+- 操作前计数：`book_version` 91 行；`books/...` 旧路径 91 行；`data/all_books/...` 新路径 0 行。
+- 操作后计数：`book_version` 91 行；`data/all_books/...` 新路径 91 行；`books/...` 旧路径 0 行；校验和与路径完全匹配 91 行。
+- 备份：`data/backups/pawread-book-version-before-all-books-20261216-182420.sql`（12440 字节，已确认可读，含 91 行原始 file_path 与 file_sha256）。
+- 恢复路径：从上述 SQL 备份恢复 `book_version` 的 `id/book_id/file_path/file_sha256` 四列。
+- 原因：正式书籍存储目录改为 `data/all_books/`；用户会自行复制对应文件到该目录，要求数据库先切成相对路径。

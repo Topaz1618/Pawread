@@ -44,6 +44,9 @@ class NoteManagementTest(AsyncTestCase):
         note = await db.upsert_note(
             book_version_id=version["id"], book_id=book["id"],
             language=language, contributor_id=user_id)
+        await db.finalize_note_and_task(
+            note["id"], status="complete", chunk_total=1, chunk_done=1)
+        note = await db.fetch_note(note["id"])
         return book, note
 
     async def test_owner_can_publish_when_book_public(self):
@@ -53,11 +56,22 @@ class NoteManagementTest(AsyncTestCase):
         self.assertIsNotNone(updated)
         self.assertEqual(updated["visibility"], "public")
 
+    async def test_cannot_publish_when_note_incomplete(self):
+        """笔记未完成时不能公开。"""
+        _, note = await self._make_note(book_visibility="public")
+        await db.upsert_note(
+            note["book_version_id"], note["book_id"], 7, note["language"],
+            status="noting", chunk_total=10, chunk_done=6)
+        with self.assertRaises(db.NoteNotCompleteError):
+            await db.set_note_visibility(note["id"], 7, "public")
+        self.assertEqual(
+            (await db.fetch_note(note["id"]))["visibility"], "private")
+
     async def test_cannot_publish_when_book_private(self):
         """书籍私密时，笔记不能公开。"""
         _, note = await self._make_note(book_visibility="private")
-        updated = await db.set_note_visibility(note["id"], 7, "public")
-        self.assertIsNone(updated)
+        with self.assertRaises(db.BookNotPublicError):
+            await db.set_note_visibility(note["id"], 7, "public")
         self.assertEqual(
             (await db.fetch_note(note["id"]))["visibility"], "private")
 

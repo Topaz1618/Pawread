@@ -124,6 +124,15 @@ python3 -m unittest discover -s tests -v
 数据库层的测试跑在临时库 `pawread_test` 上，跑完自动删除；
 MySQL 连不上时整组跳过（不算失败）。
 
+数据库测试启动前会硬校验连接目标：必须是本机 `127.0.0.1` / `localhost`
+上的 `pawread_test`。目标为 `pawread`、远程主机或未知库名时直接报错，
+不会执行任何清表操作。显式指定测试库：
+
+```bash
+PAWREAD_DATABASE_URL='mysql+asyncmy://root:12345678@127.0.0.1/pawread_test?charset=utf8mb4' \
+python3 -m pytest tests/test_db.py -v
+```
+
 ---
 
 ## License

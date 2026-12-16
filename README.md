@@ -129,6 +129,16 @@ The sign-in tests stub Google and the database, so they never touch the real
 `pawread` database. The database tests run against a temporary `pawread_test`
 database and drop it afterwards; they skip if MySQL is unreachable.
 
+Database tests hard-check the connection target before any setup: only
+`pawread_test` on `127.0.0.1` / `localhost` is allowed. A target of `pawread`,
+a remote host, or an unknown database fails immediately before any table is
+cleared. To specify the test database explicitly:
+
+```bash
+PAWREAD_DATABASE_URL='mysql+asyncmy://root:12345678@127.0.0.1/pawread_test?charset=utf8mb4' \
+python3 -m pytest tests/test_db.py -v
+```
+
 ---
 
 ## License

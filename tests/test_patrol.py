@@ -4,7 +4,7 @@
 
 1. 默认只读，不改磁盘。
 2. 仍被有效记录引用的文件不删。
-3. 正式存储区 `data/books/` 下的文件永不在这里删。
+3. 正式存储区 `data/all_books/` 下的文件永不在这里删。
 """
 
 from pathlib import Path

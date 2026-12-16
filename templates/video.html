@@ -1,0 +1,621 @@
+<!DOCTYPE html><html lang="zh-CN"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="video.pageTitle">Pawread — 视频字幕与笔记工作台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Italiana&amp;family=Manrope:wght@400;500;600;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Syne:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script id="tailwind-config">
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            "on-surface": "#161c27",
+            "on-surface-variant": "#444652",
+            "surface-container-low": "#f0f3ff",
+            "surface-container-lowest": "#ffffff",
+            "ink-muted": "#646775",
+            "mauve-accent": "#9d5b74",
+            "plum-accent": "#7a5980",
+            "obsidian": "#000000"
+          },
+          fontFamily: {
+            "body-md": ["Plus Jakarta Sans", "PingFang SC", "Microsoft YaHei", "sans-serif"],
+            "label": ["Manrope", "PingFang SC", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; }
+    body { overscroll-behavior: none; }
+    ::-webkit-scrollbar { display: none; }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    /* 字幕区要能看出「这里可以滚」—— 全局把滚动条藏了，
+       这里单独放回来，细一点不抢内容。 */
+    .subtitle-scroll::-webkit-scrollbar { display: block; width: 6px; }
+    /* 笔记 Markdown 的最小排版：标题、列表、代码、引用都要有层次。 */
+    #panelNotes .md h1, #panelNotes .md h2, #panelNotes .md h3,
+    #panelNotes .md h1, #panelNotes .md h2, #panelNotes .md h3 {
+      font-weight: 700; color: #111827; margin: 14px 0 6px;
+    }
+    #panelNotes .md h1, #panelNotes .md h1 { font-size: 16px; }
+    #panelNotes .md h2, #panelNotes .md h2 { font-size: 15px; }
+    #panelNotes .md h3, #panelNotes .md h3 { font-size: 14px; }
+    #panelNotes .md p, #panelNotes .md p {
+      margin: 6px 0; font-size: 13.5px; line-height: 1.75; color: #4b5563;
+    }
+    #panelNotes .md ul, #panelNotes .md ul {
+      list-style: disc; padding-left: 20px; margin: 6px 0;
+    }
+    #panelNotes .md ol, #panelNotes .md ol {
+      list-style: decimal; padding-left: 20px; margin: 6px 0;
+    }
+    #panelNotes .md li, #panelNotes .md li { margin: 3px 0; }
+    /* 嵌套列表：每一层都缩进，层与层之间不挤在一起。 */
+    #panelNotes .md li > ul, #panelNotes .md li > ul,
+    #panelNotes .md li > ol, #panelNotes .md li > ol {
+      margin: 3px 0 3px 6px;
+    }
+    #panelNotes .md li > ul li, #panelNotes .md li > ul li { margin: 2px 0; }
+    #panelNotes .md code, #panelNotes .md code {
+      background: #f3f4f6; padding: 1px 5px; border-radius: 5px;
+      font-size: 12.5px;
+    }
+    #panelNotes .md pre, #panelNotes .md pre {
+      background: #f9fafb; padding: 12px; border-radius: 12px;
+      overflow-x: auto; margin: 8px 0;
+    }
+    #panelNotes .md blockquote, #panelNotes .md blockquote {
+      border-left: 3px solid #f9a8d4; padding-left: 12px;
+      color: #6b7280; margin: 8px 0;
+    }
+    #panelNotes .md strong, #panelNotes .md strong {
+      color: #111827; font-weight: 600;
+    }
+    #panelNotes .md table, #panelNotes .md table {
+      border-collapse: collapse; margin: 8px 0; font-size: 12.5px;
+    }
+    #panelNotes .md th, #panelNotes .md td,
+    #panelNotes .md th, #panelNotes .md td {
+      border: 1px solid #e5e7eb; padding: 5px 8px; text-align: left;
+    }
+    .subtitle-scroll::-webkit-scrollbar-thumb {
+      background: rgba(22, 28, 39, 0.14); border-radius: 999px;
+    }
+    .subtitle-scroll::-webkit-scrollbar-track { background: transparent; }
+    /* 笔记卡内部滚动也要能看见滚动条：全局藏了，这里单独放回细条，
+       与字幕区同款；Firefox 用 scrollbar-width/color 兜底。 */
+    #panelNotes { scrollbar-width: thin; scrollbar-color: rgba(22, 28, 39, 0.18) transparent; }
+    #panelNotes::-webkit-scrollbar { display: block; width: 6px; }
+    #panelNotes::-webkit-scrollbar-thumb {
+      background: rgba(22, 28, 39, 0.18); border-radius: 999px;
+    }
+    #panelNotes::-webkit-scrollbar-thumb:hover { background: rgba(22, 28, 39, 0.32); }
+    #panelNotes::-webkit-scrollbar-track { background: transparent; }
+    .pawrune-sanctuary-bg {
+      background: radial-gradient(130% 90% at 50% -10%, #fce7f3 0%, #f3e8ff 40%, #faf5ff 75%, #ffffff 100%) fixed;
+    }
+      #panelNotes .md h2.md-collapsible,
+    #panelNotes .md h3.md-collapsible { cursor: pointer; user-select: none; }
+    #panelNotes .md h2.md-collapsible::before,
+    #panelNotes .md h3.md-collapsible::before { content: '▾'; display: inline-block; margin-right: 6px; transition: transform .15s ease; color: #9d5b74; }
+    #panelNotes .md h2.md-collapsed::before,
+    #panelNotes .md h3.md-collapsed::before { transform: rotate(-90deg); }
+    #panelNotes .md h3.md-collapsible::before { margin-right: 4px; font-size: 12px; }
+    #panelNotes .md .md-collapsed-hidden { display: none !important; }
+  </style>
+<style></style></head>
+<body class="pawrune-sanctuary-bg min-h-[1024px] font-body-md text-on-surface antialiased selection:bg-[#fce7f3] selection:text-obsidian" data-new-gr-c-s-check-loaded="14.1355.0" data-gr-ext-installed data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- 主内容区（无顶栏沉浸式 Sanctuary 工作台，开篇即进入呼吸感布局） -->
+  <!-- 顶栏 -->
+  <header class="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-xl border-b border-pink-100/50">
+    <div class="h-20 max-w-[1440px] mx-auto px-6 lg:px-margin flex items-center justify-between gap-4">
+      <a class="flex items-center gap-2.5 shrink-0 group" href="/" aria-label="Pawread home" data-i18n-title="t5.ariaHome">
+        <div class="w-9 h-9 rounded-full bg-white border border-pink-100/80 shadow-[0_2px_10px_rgba(244,114,182,0.1)] flex items-center justify-center transition-transform group-hover:scale-105">
+          <span class="material-symbols-outlined text-[#000000] text-[20px]">pets</span>
+        </div>
+        <span class="font-headline-sm text-[17px] tracking-tight text-on-surface font-bold">Pawread</span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-8">
+        <a class="relative py-2 font-label-md text-[14px] text-[#000000] font-semibold transition-colors" href="/">
+          <span data-i18n="t5.navGenerate"></span>
+          <span class="absolute left-0 right-0 -bottom-0.5 h-[2px] rounded-full bg-[#000000]"></span>
+        </a>
+        <a class="py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors" href="/library" data-i18n="t5.navLibrary"></a>
+        <a class="py-2 font-label-md text-[14px] text-on-surface-variant hover:text-[#000000] font-medium transition-colors" href="/pawnotes" data-i18n="t5.navAllNotes"></a>
+      </nav>
+
+      <div class="flex items-center gap-2.5 shrink-0">
+        <!-- 顶部界面语言下拉框（带国旗） -->
+        <div class="relative" id="headerLangDropdown">
+          <button id="headerLangTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-2 h-10 px-3.5 rounded-full bg-white/85 hover:bg-white border border-pink-100/90 text-on-surface font-label-md text-[13px] font-medium shadow-[0_2px_10px_rgba(244,114,182,0.08)] transition-all cursor-pointer">
+            <span id="headerLangFlag" class="inline-flex items-center justify-center w-4 h-3 rounded-[2px] overflow-hidden ring-1 ring-black/10 shrink-0"><svg viewBox="0 0 24 18" class="w-full h-full"><rect width="24" height="18" fill="#FFFFFF"></rect><rect width="24" height="2" y="0" fill="#B22234"></rect><rect width="24" height="2" y="4" fill="#B22234"></rect><rect width="24" height="2" y="8" fill="#B22234"></rect><rect width="24" height="2" y="12" fill="#B22234"></rect><rect width="24" height="2" y="16" fill="#B22234"></rect><rect width="11" height="10" fill="#3C3B6E"></rect></svg></span>
+            <span id="headerLangLabel" class="hidden sm:inline">English</span>
+            <span id="headerLangChevron" class="material-symbols-outlined text-[16px] text-neutral-400 transition-transform duration-200">expand_more</span>
+          </button>
+
+          <div id="headerLangMenu" role="listbox" class="hidden absolute right-0 top-full mt-2 w-44 rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50">
+            <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400" data-i18n="t5.headerLangTitle"></div>
+            <div id="headerLangOptions" class="flex flex-col gap-0.5"></div>
+          </div>
+        </div>
+
+        <!-- 账号区：登录态由页面脚本按 window.PAWREAD_VIDEO.user 填充。
+             这个文件是按原样输出的设计稿，不经过模板引擎，
+             所以这里只能放静态结构与 id，不能写模板指令。 -->
+        <div class="relative" id="userMenuWrap" hidden>
+          <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
+                  aria-haspopup="true" aria-expanded="false">
+            <img id="userMenuAvatarImage" src="" alt="" hidden
+                 class="w-9 h-9 rounded-full object-cover shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+                 referrerpolicy="no-referrer"/>
+            <div id="userMenuAvatarInitial" class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shadow-[0_2px_8px_rgba(216,208,255,0.4)]"></div>
+          </button>
+          <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
+            <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
+              <span id="userMenuProfileText" style="display: inline-block; vertical-align: middle;"></span>
+            </a>
+            <div class="user-dropdown-divider"></div>
+            <a class="user-dropdown-item" href="/user/logout">
+              <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
+              <span data-i18n="auth.signout"></span>
+            </a>
+          </div>
+        </div>
+        <a id="headerSignIn" class="inline-flex items-center justify-center h-10 px-5 rounded-full font-label-md text-[13.5px] font-semibold transition-all bg-white/90 text-on-surface hover:bg-white border border-pink-100/90 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.08)] hover:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.14)] hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap" href="/login?next=/videonotes" data-i18n="t5.login"></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="w-full pt-28 pb-16 relative">
+    <div class="max-w-[1400px] mx-auto px-5 lg:px-10 relative">
+      <!-- 柔和环境光晕 -->
+      <div class="pointer-events-none absolute -top-16 left-1/4 w-[420px] h-[420px] bg-[#fce7f3]/60 rounded-full blur-3xl -z-10"></div>
+      <div class="pointer-events-none absolute top-20 right-1/4 w-[360px] h-[360px] bg-[#f3e8ff]/55 rounded-full blur-3xl -z-10"></div>
+
+      <!-- 顶部上下文面包屑与标题区 -->
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-7">
+        <div class="flex flex-col gap-2.5">
+          <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-[12px] font-label text-on-surface-variant">
+            <button type="button" class="inline-flex items-center gap-1 hover:text-obsidian transition-colors cursor-pointer">
+              <span data-i18n="video.breadcrumb">视频笔记</span>
+            </button>
+            <span class="opacity-35">/</span>
+            <span class="px-2 py-0.5 rounded-full bg-white/80 backdrop-blur-md text-[10px] font-label uppercase tracking-[0.14em] text-mauve-accent font-semibold shadow-[0_2px_8px_rgba(244,162,140,0.12)]">Beta</span>
+          </nav>
+
+          
+
+          <!-- 无边框磨砂元数据胶囊 -->
+          <div class="flex flex-wrap items-center gap-2 text-[12px] text-on-surface-variant">
+            <span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl shadow-[0_2px_10px_rgba(244,162,140,0.08)]">
+              <span class="material-symbols-outlined text-[14px] text-mauve-accent">calendar_today</span>
+              <span id="metaDate" class="tabular-nums">2026年12月13日</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl shadow-[0_2px_10px_rgba(167,139,250,0.08)]">
+              <span class="material-symbols-outlined text-[14px] text-plum-accent">movie</span>
+              <span id="metaMedia" class="tabular-nums">MP4 · 248 MB · 38:28</span>
+            </span>
+            <!-- 固定生成中文笔记；字幕提取只是任务内部的共享阶段。 -->
+            <button type="button" id="startChineseNoteBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-obsidian text-white font-semibold shadow-[0_4px_14px_-4px_rgba(22,28,39,0.3)] hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer">
+              <span class="material-symbols-outlined text-[14px]">translate</span>
+              <span data-i18n="video.startChineseNote">中文笔记</span>
+            </button>
+            <!-- 固定生成英文笔记；字幕会被后端复用。 -->
+            <button type="button" id="startEnglishNoteBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl text-on-surface-variant font-medium shadow-[0_2px_10px_rgba(22,28,39,0.06)] hover:text-on-surface hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait">
+              <span class="material-symbols-outlined text-[14px]">translate</span>
+              <span data-i18n="video.startEnglishNote">英文笔记</span>
+            </button>
+            <!-- 临时按钮：暂停/恢复当前任务，方便反复测试 Stage 2/3 断点续跑。 -->
+            <button type="button" id="pauseResumeVideoBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl text-on-surface-variant font-medium shadow-[0_2px_10px_rgba(22,28,39,0.06)] hover:text-on-surface hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait" disabled>
+              <span class="material-symbols-outlined text-[14px]" id="pauseResumeVideoBtnIcon">pause</span>
+              <span id="pauseResumeVideoBtnLabel">暂停</span>
+            </button>
+            <!-- 临时按钮：清空该视频的字幕与笔记，方便反复测试整条链路。 -->
+            <button type="button" id="resetVideoStateBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl text-on-surface-variant font-medium shadow-[0_2px_10px_rgba(22,28,39,0.06)] hover:text-on-surface hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait">
+              <span class="material-symbols-outlined text-[14px]">restart_alt</span>
+              <span data-i18n="video.resetState">还原任务状态</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 右侧 Notes 语言与任务版本下拉框 -->
+        <div class="relative self-start md:self-end shrink-0 z-40" id="langTaskDropdown">
+          <button type="button" id="langTaskTrigger" aria-expanded="false" class="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-white/95 hover:bg-white backdrop-blur-2xl shadow-[0_8px_24px_-6px_rgba(22,28,39,0.08),0_2px_8px_rgba(244,162,140,0.12)] transition-colors cursor-pointer">
+            <span class="flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px] text-mauve-accent">translate</span>
+              <span class="text-[12.5px] text-ink-muted" data-i18n="video.notesLabel">笔记</span>
+              <span id="langTriggerShort" class="text-[12.5px] font-semibold text-on-surface">中文</span>
+            </span>
+            <span id="langTriggerMeta" class="contents">
+            <span class="w-px h-3.5 bg-on-surface/15"></span>
+            <span class="flex items-center gap-1.5">
+              <svg id="langTriggerRing" class="w-4 h-4 -rotate-90 shrink-0" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6" fill="none" stroke="rgba(22,28,39,0.1)" stroke-width="2"></circle>
+                <circle id="langTriggerRingArc" cx="8" cy="8" r="6" fill="none" stroke="#9d5b74" stroke-width="2" stroke-linecap="round" stroke-dasharray="37.7" stroke-dashoffset="12.06"></circle>
+              </svg>
+              <span id="langTriggerStatus" class="text-[12.5px] font-medium text-on-surface tabular-nums">生成中 68%</span>
+            </span>
+            </span>
+            <span class="material-symbols-outlined text-[16px] text-ink-muted transition-transform duration-200" id="langTriggerChevron" style="transform: rotate(0deg);">expand_more</span>
+          </button>
+
+          <!-- 下拉菜单 -->
+          <div id="langTaskMenu" class="absolute right-0 mt-2 w-[352px] rounded-[20px] bg-white/98 backdrop-blur-2xl shadow-[0_24px_56px_-12px_rgba(22,28,39,0.16),0_6px_20px_rgba(244,162,140,0.12)] p-2 flex-col gap-1 z-50 hidden">
+            <div class="px-3 py-2 flex items-start justify-between gap-3 border-b border-on-surface/[0.06] mb-0.5">
+              <div class="flex flex-col">
+                <span class="text-[13px] font-semibold text-on-surface" data-i18n="reader.versionTitle">切换笔记语言与任务版本</span>
+                <span class="text-[11px] text-ink-muted mt-0.5" data-i18n="reader.versionHint">优先显示进行中的任务，其余按时间倒序</span>
+              </div>
+              <span id="langTaskCount" class="text-[11px] text-ink-muted font-medium shrink-0 tabular-nums pt-0.5"></span>
+            </div>
+
+            <!-- 真实任务与笔记：由 video.js 按 PAWREAD_VIDEO.notes 渲染。
+                 演示条目已删除，空的时候给出明确的空态。 -->
+            <div id="langTaskItems" class="flex flex-col gap-1">
+              <p class="px-3 py-4 text-[12px] text-ink-muted">当前视频还没有笔记任务。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 双栏核心工作区
+           **两栏等高**：右栏笔记跟着左栏（播放器 + 字幕）的高度走，
+           否则笔记只有一点点内容时卡片会很矮，留给滚动阅读的空间太小。 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-stretch">
+
+        <!-- 左栏：视频播放器 + 三阶段进度 + 字幕时间流 -->
+        <div class="lg:col-span-6 flex flex-col gap-6">
+
+          <!-- 视频播放器卡片 -->
+          <div class="relative rounded-[28px] overflow-hidden bg-[#161c27] aspect-video shadow-[0_24px_56px_-14px_rgba(22,28,39,0.2)]">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrD0QljlfhYKH5QAtoCsthhiF1SS-stYSFfhzSZMxLSRKWeq5tXdHabYbj3th30p7UoJWiXqPD8cbhZielkDNGUMtf20KZDMznCUMy2rFDNRay64fhUVgyhlnz8kQ1xk9Jq8tCEmji8uQ2yTojFsu-AJDOJA1DZnwGS-XnnqLZ6Kj_DL19gAdqOmErYjcByU6EOiGspOSOyA_MeLzhzlB8rc0wqUw4TcEeD_LyZ7RAYEZ6MFNk3h9f-SXr0vnqFuxO7q4c8" alt="主讲人林夕视频画面" class="w-full h-full object-cover">
+
+            <!-- 左下角画中画 -->
+            <div class="absolute left-4 bottom-14 w-32 aspect-video rounded-2xl overflow-hidden border-2 border-white/85 shadow-[0_10px_24px_rgba(0,0,0,0.32)]">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrANMhHc5B5AtKEwlNrxWlE7iHRd_UIYa1_7_Ad-tKG19X3KNEILja3SCUavaFo_29ojZUwAukZctcH45F3cp9AefdsOlWmKUn3fw1OW7Z2v2BuyZTlx3dkC_Hd8eJExO-IsaipHTMxnQqIDhV2BYmgDB4GPSzaY8Dc11ok4Si0wdqkFCCNXIYdaywsOsPLfsynLlIH_5WBvbheyU0wqZG3qUSM9DfbtFAkzdQJKvxZIW4Rrf2Yox22f1I1B-A" alt="主持人画面" class="w-full h-full object-cover">
+            </div>
+
+            <!-- 底部播放控制条 -->
+            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pt-8 pb-3.5 flex items-center gap-2.5 text-white text-[12px]">
+              <button type="button" class="hover:text-white/80 transition-colors inline-flex items-center justify-center cursor-pointer" title="后退 10 秒" data-i18n-title="video.back10">
+                <span class="material-symbols-outlined text-[18px]">replay_10</span>
+              </button>
+              <button type="button" id="playPauseBtn" class="hover:text-white/80 transition-colors inline-flex items-center justify-center cursor-pointer" title="暂停 / 播放" data-i18n-title="video.playPause">
+                <span class="material-symbols-outlined text-[20px]">pause</span>
+              </button>
+              <button type="button" class="hover:text-white/80 transition-colors inline-flex items-center justify-center cursor-pointer" title="前进 10 秒" data-i18n-title="video.forward10">
+                <span class="material-symbols-outlined text-[18px]">forward_10</span>
+              </button>
+              <span class="tabular-nums font-medium ml-0.5">02:08</span>
+
+              <div class="flex-1 h-1.5 rounded-full bg-white/30 relative cursor-pointer mx-1">
+                <div class="w-[16%] h-full rounded-full bg-white relative">
+                  <span class="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3 h-3 rounded-full bg-white shadow"></span>
+                </div>
+              </div>
+
+              <span class="tabular-nums text-white/80">-36:20</span>
+              <button type="button" class="hover:text-white/80 transition-colors inline-flex items-center justify-center cursor-pointer" title="音量" data-i18n-title="video.volume">
+                <span class="material-symbols-outlined text-[17px]">volume_up</span>
+              </button>
+              <span class="text-[11px] font-medium px-1">1x</span>
+              <button type="button" class="hover:text-white/80 transition-colors inline-flex items-center justify-center cursor-pointer" title="全屏" data-i18n-title="video.fullscreen">
+                <span class="material-symbols-outlined text-[17px]">fullscreen</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 无框磨砂玻璃卡片：三阶段进度 + 字幕时间流 -->
+          <section class="rounded-[28px] bg-white/75 backdrop-blur-2xl shadow-[0_16px_42px_-12px_rgba(244,162,140,0.14),0_4px_16px_-4px_rgba(167,139,250,0.08)] p-6 flex flex-col gap-5">
+            <!-- 胶囊页签 -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1 p-1 rounded-full bg-white/75 shadow-[0_2px_10px_rgba(243,232,255,0.5)]" id="leftTabs">
+                <button type="button" data-left-tab="transcript" class="px-4 py-1.5 rounded-full bg-obsidian text-white font-semibold shadow-sm text-[12px] transition-all cursor-pointer" data-i18n="video.tabTranscript">字幕文字</button>
+              </div>
+              <button type="button" id="copySubtitlesBtn" class="w-8 h-8 rounded-full bg-white/90 hover:bg-white inline-flex items-center justify-center text-mauve-accent transition-all shadow-[0_2px_8px_rgba(22,28,39,0.05)] hover:scale-105 cursor-pointer" title="复制字幕" data-i18n-title="video.copySubtitles">
+                <span class="material-symbols-outlined text-[15px]">content_copy</span>
+              </button>
+            </div>
+
+            <!-- Tab 1: 字幕流（三阶段进度卡在右栏笔记上方） -->
+            <div id="panelTranscript" class="flex flex-col gap-5">
+
+              <!-- 实际带时间戳字幕（无边框呼吸感时间流）
+                   **固定高度的滚动区**：字幕会随视频一直增长，
+                   不限高的话整页会被拉长、右侧笔记被挤走。
+                   高度用视口单位，矮屏也不会把页签挤出去；
+                   新字幕进来自动上滚（见 video.js 的 followLatest）。 -->
+              <div id="subtitleList" class="subtitle-scroll flex flex-col gap-2 max-h-[52vh] min-h-[320px] overflow-y-auto overscroll-contain pr-1">
+                <!-- 空态提示：没有真实字幕时只显示这一张，不放演示字幕
+                     （假的句子和「当前播放」标签会让人以为真的提取出来了）。
+                     有真实字幕时由 video.js 隐藏它。 -->
+                <div id="subtitleHint" class="flex flex-col gap-1.5 p-3.5 rounded-2xl">
+                  <div class="flex items-center justify-between text-[12px]">
+                    <div class="flex items-center gap-2">
+                      <span class="w-5 h-5 rounded-full bg-[#fce7f3] inline-flex items-center justify-center text-[10px] font-bold text-mauve-accent">P</span>
+                      <span class="font-semibold text-on-surface">Pawread</span>
+                    </div>
+                  </div>
+                  <p class="text-[13.5px] leading-relaxed text-on-surface-variant" data-i18n="video.transcriptHint">
+                    点击上方「提取字幕」后，这里会实时显示识别出的字幕；点击任意一条可跳转到对应位置。
+                  </p>
+                </div>
+
+                <!-- 当前播放高亮卡：纯白浮起，无边框
+                     **这是演示内容**，真实字幕到达时整块删除。 -->
+                <div class="flex flex-col gap-1.5 p-4 rounded-2xl bg-white shadow-[0_14px_34px_-10px_rgba(157,91,116,0.18),0_2px_8px_rgba(22,28,39,0.04)] cursor-pointer" data-demo-card="1">
+                  <div class="flex items-center justify-between text-[12px]">
+                    <div class="flex items-center gap-2">
+                      <img src="https://lh3.googleusercontent.com/aida/ALJJyrD0QljlfhYKH5QAtoCsthhiF1SS-stYSFfhzSZMxLSRKWeq5tXdHabYbj3th30p7UoJWiXqPD8cbhZielkDNGUMtf20KZDMznCUMy2rFDNRay64fhUVgyhlnz8kQ1xk9Jq8tCEmji8uQ2yTojFsu-AJDOJA1DZnwGS-XnnqLZ6Kj_DL19gAdqOmErYjcByU6EOiGspOSOyA_MeLzhzlB8rc0wqUw4TcEeD_LyZ7RAYEZ6MFNk3h9f-SXr0vnqFuxO7q4c8" alt="林夕" class="w-5 h-5 rounded-full object-cover">
+                      <span class="font-semibold text-on-surface">林夕</span>
+                    </div>
+                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-obsidian text-white text-[11px] font-semibold tabular-nums shadow-sm">
+                      <span class="w-1.5 h-1.5 rounded-full bg-[#fce7f3] animate-pulse"></span>
+                      <span>00:42 · <span data-i18n="video.nowPlaying">当前播放</span></span>
+                    </span>
+                  </div>
+                  <p class="text-[13.5px] leading-relaxed text-on-surface">
+                    在上一轮重构里，我们发现把「上传视频、提取字幕、生成笔记」三段进度透明展示在字幕上方，用户的等待焦虑会下降很多，因为每一步都能看到即时产出。
+                  </p>
+                </div>
+
+                <div class="flex flex-col gap-1.5 p-3.5 rounded-2xl hover:bg-white/60 transition-all cursor-pointer" data-demo-card="1">
+                  <div class="flex items-center justify-between text-[12px]">
+                    <div class="flex items-center gap-2">
+                      <img src="https://lh3.googleusercontent.com/aida/ALJJyrD0QljlfhYKH5QAtoCsthhiF1SS-stYSFfhzSZMxLSRKWeq5tXdHabYbj3th30p7UoJWiXqPD8cbhZielkDNGUMtf20KZDMznCUMy2rFDNRay64fhUVgyhlnz8kQ1xk9Jq8tCEmji8uQ2yTojFsu-AJDOJA1DZnwGS-XnnqLZ6Kj_DL19gAdqOmErYjcByU6EOiGspOSOyA_MeLzhzlB8rc0wqUw4TcEeD_LyZ7RAYEZ6MFNk3h9f-SXr0vnqFuxO7q4c8" alt="林夕" class="w-5 h-5 rounded-full object-cover">
+                      <span class="font-semibold text-on-surface">林夕</span>
+                    </div>
+                    <span class="px-2.5 py-0.5 rounded-full bg-white/80 text-[11px] font-medium text-mauve-accent tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.03)]">01:28</span>
+                  </div>
+                  <p class="text-[13.5px] leading-relaxed text-on-surface-variant">
+                    而且字幕提取完成后，左侧就可以直接逐句阅读或点击跳转到对应画面，右侧同步流式输出分章节的笔记摘要。
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 右栏：Pawread 结构化视频笔记（无框杂志级排版）
+             **撑满整列高度**：外层 flex 列 + 卡片 flex-1，
+             笔记区再 flex-1 并自己滚动，长笔记不会把整页拉长。 -->
+        <div class="lg:col-span-6 flex flex-col">
+          <section class="flex-1 min-h-0 max-h-[calc(100vh-140px)] rounded-[28px] bg-white/75 backdrop-blur-2xl shadow-[0_16px_42px_-12px_rgba(244,162,140,0.14),0_4px_16px_-4px_rgba(167,139,250,0.08)] p-6 lg:p-7 flex flex-col gap-6 overflow-hidden">
+
+            <!-- 胶囊页签 + 操作按钮 -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-1 p-1 rounded-full bg-white/75 shadow-[0_2px_10px_rgba(243,232,255,0.5)]" id="rightTabs">
+                <button type="button" data-right-tab="notes" class="px-4 py-1.5 rounded-full bg-obsidian text-white font-semibold shadow-sm text-[12px] transition-all cursor-pointer" data-i18n="video.structuredNotes">结构化笔记</button>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="exportNoteBtn" class="w-8 h-8 rounded-full bg-white/90 hover:bg-white inline-flex items-center justify-center text-mauve-accent transition-all shadow-[0_2px_8px_rgba(22,28,39,0.05)] hover:scale-105 cursor-pointer" title="复制 Markdown" data-i18n-title="video.copyMarkdown">
+                  <span class="material-symbols-outlined text-[15px]">content_copy</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 结构化笔记主体：有真实笔记时由 video.js 整体替换
+                 **高度从 0 长到内容高度**（见 video.js 的 growNotesPanel）：
+                 放在进度卡上面：没内容时高度为 0（display:none，见 growNotesPanel），
+                 进度卡看着在最上方；有内容后占剩余高度并内部滚动、自动贴底最新。
+                 任务完成后进度卡隐藏，这里占满整张卡片。 -->
+            <div id="panelNotes" class="flex-1 min-h-0 max-h-full overflow-y-auto overscroll-contain flex flex-col gap-6" data-placeholder="1" style="display:none;flex:0 0 0px;">
+              <!-- 核心结论（无框渐变柔光引语卡） -->
+              <div class="p-5 rounded-2xl bg-gradient-to-br from-white/95 via-[#fdf2f8]/55 to-[#f3e8ff]/45 shadow-[0_12px_32px_-10px_rgba(157,91,116,0.14)] flex flex-col gap-2">
+                <div class="flex items-center gap-1.5 text-[11px] font-label uppercase tracking-[0.14em] text-mauve-accent font-semibold">
+                  <span class="material-symbols-outlined text-[14px]">auto_awesome</span>
+                  <span data-i18n="video.coreConclusion">核心结论</span>
+                </div>
+                <p class="text-[14px] leading-relaxed text-on-surface font-medium" data-i18n="video.demoConclusion">
+                  视频类内容最有效的笔记体验是「左字幕、右笔记」对照阅读，并通过三段式流水线进度让用户在字幕提取后立刻开始浏览。
+                </p>
+              </div>
+
+              <!-- 内容摘要 -->
+              <div class="flex flex-col gap-2">
+                <div class="text-[10.5px] font-label uppercase tracking-[0.16em] text-ink-muted/80 font-semibold">Overview</div>
+                <h2 class="text-[15px] font-bold text-on-surface -mt-1" data-i18n="video.summary">内容摘要</h2>
+                <p class="text-[13.5px] leading-[1.75] text-on-surface-variant text-pretty" data-i18n="video.demoSummary">
+                  本段分享围绕视频上传到多语言笔记生成的端到端链路展开。重点拆解了分片上传稳定性、ASR 说话人分离时间轴，以及如何基于提取出的时间戳字幕分段生成可溯源的结构化笔记。
+                </p>
+              </div>
+
+              <!-- 关键要点（编号圆章替代普通圆点，更具设计感） -->
+              <div class="flex flex-col gap-3">
+                <div class="text-[10.5px] font-label uppercase tracking-[0.16em] text-ink-muted/80 font-semibold">Key Takeaways</div>
+                <h2 class="text-[15px] font-bold text-on-surface -mt-2" data-i18n="video.keyTakeaways">关键要点</h2>
+                <div class="flex flex-col gap-2.5">
+                  <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/50">
+                    <span class="w-6 h-6 rounded-full bg-[#fce7f3]/85 text-mauve-accent text-[11px] font-bold font-label flex items-center justify-center shrink-0 mt-0.5 tabular-nums">01</span>
+                    <p class="text-[13.5px] leading-relaxed text-on-surface-variant">
+                      <strong class="font-semibold text-on-surface">进度透明化：</strong>拆分为「上传视频」「提取字幕」「字幕生成笔记」三段独立进度，避免黑盒等待。
+                    </p>
+                  </div>
+                  <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/50">
+                    <span class="w-6 h-6 rounded-full bg-[#f3e8ff]/90 text-plum-accent text-[11px] font-bold font-label flex items-center justify-center shrink-0 mt-0.5 tabular-nums">02</span>
+                    <p class="text-[13.5px] leading-relaxed text-on-surface-variant">
+                      <strong class="font-semibold text-on-surface">双栏对照：</strong>左侧保留视频播放器与带说话人标签的逐字字幕，右侧沉淀结构化笔记要点。
+                    </p>
+                  </div>
+                  <div class="flex items-start gap-3 p-3 rounded-2xl bg-white/50">
+                    <span class="w-6 h-6 rounded-full bg-[#fce7f3]/85 text-mauve-accent text-[11px] font-bold font-label flex items-center justify-center shrink-0 mt-0.5 tabular-nums">03</span>
+                    <p class="text-[13.5px] leading-relaxed text-on-surface-variant">
+                      <strong class="font-semibold text-on-surface">时间锚点溯源：</strong>每条笔记结论绑定视频时间戳，点击即可回听原声上下文。
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 分章节笔记折叠卡片（无框柔粉雾内嵌卡） -->
+              <div class="rounded-2xl bg-[#fdf2f8]/60 p-5 flex flex-col gap-4">
+                <button type="button" id="accordionToggle" class="flex items-center justify-between w-full text-left cursor-pointer group">
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-full bg-white/90 text-mauve-accent inline-flex items-center justify-center shadow-[0_2px_6px_rgba(22,28,39,0.04)]">
+                      <span class="material-symbols-outlined text-[15px]">bookmarks</span>
+                    </span>
+                    <span class="text-[13.5px] font-semibold text-on-surface" data-i18n="video.demoChapterTitle">章节笔记 · 01 视频处理流水线设计</span>
+                  </div>
+                  <span id="accordionIcon" class="w-7 h-7 rounded-full bg-white/90 inline-flex items-center justify-center text-on-surface shadow-[0_2px_6px_rgba(22,28,39,0.04)] transition-transform">
+                    <span class="material-symbols-outlined text-[16px]">expand_less</span>
+                  </span>
+                </button>
+
+                <div id="accordionBody" class="flex flex-col gap-4 pt-3 border-t border-on-surface/[0.05]">
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[13px] font-semibold text-on-surface" data-i18n="video.demoQuestion1">为什么需要三段进度条？</span>
+                      <span class="px-2.5 py-0.5 rounded-full bg-white/90 hover:bg-obsidian hover:text-white text-[11px] font-semibold text-mauve-accent tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.03)] transition-colors cursor-pointer">00:42</span>
+                    </div>
+                    <p class="text-[13px] leading-relaxed text-on-surface-variant" data-i18n="video.demoAnswer1">
+                      大体积视频上传耗时与 ASR 字幕提取耗时差异较大，拆分后用户能明确感知当前处于上传、转写还是 LLM 总结阶段。
+                    </p>
+                  </div>
+
+                  <div class="flex flex-col gap-1.5 pt-3 border-t border-on-surface/[0.05]">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[13px] font-semibold text-on-surface" data-i18n="video.demoQuestion2">字幕与笔记的联动方式</span>
+                      <span class="px-2.5 py-0.5 rounded-full bg-white/90 hover:bg-obsidian hover:text-white text-[11px] font-semibold text-mauve-accent tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.03)] transition-colors cursor-pointer">01:28</span>
+                    </div>
+                    <p class="text-[13px] leading-relaxed text-on-surface-variant" data-i18n="video.demoAnswer2">
+                      阶段二达到 100% 时立即渲染完整字幕列表，阶段三流式填充右侧结构化笔记卡片，实现零阻塞阅读。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+                <!-- Stage 1-3 视频处理进度（无框微嵌柔光区，百分比右对齐） -->
+                <div id="stageCard" class="shrink-0 rounded-2xl bg-white/55 p-4 flex flex-col gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]">
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between text-[12px]">
+                      <div class="flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-obsidian"></span>
+                        <span class="font-semibold text-on-surface">Stage 1 · <span data-i18n="video.stageUpload">上传视频</span></span>
+                      </div>
+                      <span class="text-ink-muted font-medium tabular-nums">100%</span>
+                    </div>
+                    <div class="h-1 w-full rounded-full bg-on-surface/[0.06] overflow-hidden flex gap-0.5">
+                      <div class="w-full bg-obsidian rounded-full"></div>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between text-[12px]">
+                      <div class="flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-mauve-accent"></span>
+                        <span class="font-semibold text-on-surface">Stage 2 · <span data-i18n="video.stageTranscribe">提取字幕</span></span>
+                        <span id="stage2Detail" class="text-ink-muted"></span>
+                      </div>
+                      <span id="stage2Pct" class="text-ink-muted font-medium tabular-nums">0%</span>
+                    </div>
+                    <div class="h-1 w-full rounded-full bg-on-surface/[0.06] overflow-hidden">
+                      <div id="stage2Bar" class="h-full w-0 bg-gradient-to-r from-[#d946ef] to-mauve-accent rounded-full transition-all duration-300"></div>
+                    </div>
+                  </div>
+
+                  <div class="flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between text-[12px]">
+                      <div class="flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 rounded-full bg-plum-accent"></span>
+                        <span class="font-semibold text-on-surface">Stage 3 · <span data-i18n="video.stageNote">字幕生成笔记</span></span>
+                        <span id="stage3Detail" class="text-ink-muted"></span>
+                      </div>
+                      <span id="stage3Pct" class="text-mauve-accent font-semibold tabular-nums">0%</span>
+                    </div>
+                    <div class="h-1 w-full rounded-full bg-on-surface/[0.06] overflow-hidden">
+                      <div id="stage3Bar" class="h-full w-0 bg-gradient-to-r from-[#a78bfa] to-plum-accent rounded-full transition-all duration-300"></div>
+                    </div>
+                  </div>
+                </div>
+
+          </section>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+
+
+      // 章节笔记折叠
+      const accToggle = document.getElementById('accordionToggle');
+      const accBody = document.getElementById('accordionBody');
+      const accIcon = document.getElementById('accordionIcon');
+      accToggle.addEventListener('click', () => {
+        const isHidden = accBody.classList.toggle('hidden');
+        accIcon.innerHTML = `<span class="material-symbols-outlined text-[16px]">${isHidden ? 'expand_more' : 'expand_less'}</span>`;
+      });
+
+      // 播放/暂停按钮切换
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      let playing = true;
+      playPauseBtn.addEventListener('click', () => {
+        playing = !playing;
+        playPauseBtn.innerHTML = `<span class="material-symbols-outlined text-[20px]">${playing ? 'pause' : 'play_arrow'}</span>`;
+      });
+
+      // Notes 语言与任务版本下拉：条目由 video.js 按真实数据渲染，
+      // 这里只负责开合，以及把选中的任务告诉页面脚本。
+      const langDropdown = document.getElementById('langTaskDropdown');
+      const langTrigger = document.getElementById('langTaskTrigger');
+      const langMenu = document.getElementById('langTaskMenu');
+      const langChevron = document.getElementById('langTriggerChevron');
+
+      function setMenuOpen(open) {
+        langMenu.classList.toggle('hidden', !open);
+        langMenu.classList.toggle('flex', open);
+        langTrigger.setAttribute('aria-expanded', String(open));
+        langChevron.style.transform = open ? 'rotate(180deg)' : 'rotate(0deg)';
+      }
+
+      langTrigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setMenuOpen(langMenu.classList.contains('hidden'));
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!langDropdown.contains(e.target)) setMenuOpen(false);
+      });
+
+      // video.js 渲染条目后调用它绑定点击：选中即切换笔记并关掉菜单。
+      window.pawreadBindLangOptions = function () {
+        document.querySelectorAll('[data-lang-option]').forEach((optionBtn) => {
+          optionBtn.addEventListener('click', () => {
+            const noteId = Number(optionBtn.getAttribute('data-note-id') || 0);
+            const taskId = optionBtn.getAttribute('data-task-id') || '';
+            if ((noteId || taskId)
+              && typeof window.pawreadSelectNote === 'function') {
+              window.pawreadSelectNote(noteId, optionBtn, taskId);
+            }
+            setMenuOpen(false);
+          });
+        });
+      };
+    })();
+  </script>
+
+
+<grammarly-desktop-integration data-grammarly-shadow-root="true" style="visibility: visible !important;"></grammarly-desktop-integration>
+  <!-- 提示消息的挂载点：design 稿没有，但 toast() 找不到它时什么都不会显示。 -->
+  <div class="fixed top-6 right-6 z-[100] flex flex-col items-end gap-2 max-w-[calc(100vw-3rem)]" id="toastHost"></div>
+</body></html>

@@ -475,13 +475,19 @@ async def list_library_entries(owner_id: int) -> Dict[str, Any]:
         book_notes = notes_by_book.get(book_id, [])
         version_ids = {int(v["id"]) for v in book_versions}
 
-        # 只算「已完成、有文件、挂在可访问版本上」的笔记。
-        completed_notes = [
-            n for n in book_notes
-            if n.get("status") == "complete"
-            and n.get("file_path")
-            and int(n.get("book_version_id") or 0) in version_ids
-        ]
+        # 只算「已完成、有文件、挂在可访问版本上、当前用户有权读」的笔记。
+        # 书库语言角标与阅读页 note_is_readable 共用同一口径：匿名只能看到
+        # 公开笔记，登录用户能看到自己的 + 公开的；否则会出现角标显示语言、
+        # 点进去却空白的假入口，也泄露私有笔记语言。
+        completed_notes = []
+        for note in book_notes:
+            if (note.get("status") != "complete"
+                    or not note.get("file_path")
+                    or int(note.get("book_version_id") or 0) not in version_ids):
+                continue
+            if not await note_is_readable(note, owner_id):
+                continue
+            completed_notes.append(note)
         note_languages = sorted({n.get("language") or "" for n in completed_notes} - {""})
         source_languages = sorted({v.get("language") or "" for v in book_versions} - {""})
         formats = sorted({(v.get("file_format") or "").upper()
@@ -757,6 +763,11 @@ async def list_note_versions(book_id: int, owner_id: int
             progress = 100
         is_public = bool(note.get("visibility") == "public"
                          and note.get("status") == "complete")
+        completed_chunks = int(note.get("chunk_done") or 0)
+        total_chunks = int(note.get("chunk_total") or 0)
+        note_complete = (note.get("status") in db.PUBLIC_NOTE_STATUSES
+                         and (total_chunks == 0
+                              or completed_chunks >= total_chunks))
         versions.append({
             "note_id": note.get("id"),
             "task_id": task_id,
@@ -769,6 +780,9 @@ async def list_note_versions(book_id: int, owner_id: int
             "owner_id": note_owner,
             "contributor_id": note_owner,
             "is_public": is_public,
+            "visibility": note.get("visibility") or "private",
+            "can_manage": note_owner == owner_id and owner_id > 0,
+            "is_complete": note_complete,
             "created_time": note.get("created_time") or "",
             "completed_time": note.get("completed_time") or "",
             "has_content": bool(note.get("file_path")),
@@ -813,6 +827,9 @@ async def list_note_versions(book_id: int, owner_id: int
             "owner_id": task_owner,
             "contributor_id": task_owner,
             "is_public": task_owner == PUBLIC_OWNER_ID,
+            "visibility": "public" if task_owner == PUBLIC_OWNER_ID else "private",
+            "can_manage": False,
+            "is_complete": state == "noted",
             "created_time": task.get("created_time") or "",
             "completed_time": "",
             "has_content": False,

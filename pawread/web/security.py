@@ -31,6 +31,9 @@ from ..env import get_str
 CIPHER_PREFIX = "enc:"
 
 
+_WARNED_EMPTY_SECRET = False
+
+
 def _fernet() -> Fernet:
     """从 `PAWREAD_COOKIE_SECRET` 派生 Fernet 密钥。
 
@@ -43,6 +46,10 @@ def _fernet() -> Fernet:
     # 核心代码：sha256 摘要后转 urlsafe base64，
     # 得到 Fernet 要求的 32 字节 urlsafe base64 编码的 key。
     secret = get_str("PAWREAD_COOKIE_SECRET", "")
+    if not secret:
+        raise RuntimeError(
+            "PAWREAD_COOKIE_SECRET is not configured; refusing to encrypt API keys "
+            "with a publicly derivable empty-string key. Set a long random secret.")
     digest = hashlib.sha256(secret.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
 
@@ -58,6 +65,8 @@ def encrypt_api_key(plain: str) -> str:
     """
     if not plain:
         return ""
+    # 空密钥时 _fernet 抛 RuntimeError —— 调用方（Profile 保存）应提示用户配置，
+    # 这里不静默降级为明文/弱密钥。测试可显式设置 env。
     token = _fernet().encrypt(plain.encode("utf-8")).decode("ascii")
     return CIPHER_PREFIX + token
 
@@ -82,7 +91,7 @@ def decrypt_api_key(cipher: str) -> str:
     token = cipher[len(CIPHER_PREFIX):]
     try:
         return _fernet().decrypt(token.encode("ascii")).decode("utf-8")
-    except (InvalidToken, ValueError):
+    except (InvalidToken, ValueError, RuntimeError):
         return ""
 
 

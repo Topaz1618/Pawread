@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 from typing import Any, Dict
 
 import tornado.web
@@ -58,6 +60,9 @@ class _NoCacheStaticHandler(tornado.web.StaticFileHandler):
         self.set_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.set_header("Pragma", "no-cache")
         self.set_header("Expires", "0")
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("X-Frame-Options", "SAMEORIGIN")
+        self.set_header("Referrer-Policy", "same-origin")
 
 
 def _access_log(handler: tornado.web.RequestHandler) -> None:
@@ -106,6 +111,8 @@ def make_app() -> tornado.web.Application:
         (r"/profile", handlers.ProfileHandler),
         (r"/pawnotes", handlers.PawnotesHandler),
         (r"/pawnotes/([^/]+)", handlers.PawnotesHandler),
+        (r"/videonotes", handlers.VideonotesHandler),
+        (r"/videonotes/([^/]+)", handlers.VideonotesHandler),
         (r"/login", handlers.LoginHandler),
         (r"/user/callback", handlers.CallbackHandler),
         (r"/user/logout", handlers.LogoutHandler),
@@ -135,6 +142,12 @@ def make_app() -> tornado.web.Application:
         (r"/api/tasks/upload", api.UploadTasksHandler),
         (r"/api/tasks/([^/]+)/upload-failed", api.UploadFailedHandler),
         (r"/api/download/note/([^/]+)", api.NoteDownloadHandler),
+        (r"/api/videos/([^/]+)/stream", api.VideoStreamHandler),
+        (r"/api/videos/([^/]+)/transcribe", api.VideoTranscribeHandler),
+        (r"/api/videos/([^/]+)/transcript", api.VideoTranscriptHandler),
+        # 临时测试接口：清空视频的字幕与笔记，见 resetVideoStateBtn。
+        (r"/api/videos/([^/]+)/reset-state", api.VideoStateResetHandler),
+        (r"/api/video-notes/([^/]+)", api.VideoNoteHandler),
         (r"/api/profile", api.ProfileApiHandler),
         (r"/api/profile/test-key", api.TestKeyApiHandler),
         (r"/api/profile/usage", api.UsageApiHandler),
@@ -208,6 +221,19 @@ def run(port: int, address: str) -> None:
     app = make_app()
     app.listen(port, address=address)
     print(f"Pawread 已启动： http://{address}:{port}", flush=True)
+
+    # **ASR 模型预热**：加载要几秒到几十秒，放到后台线程做，
+    # 既不拖延服务起来，也让第一个字幕任务不用再等模型加载。
+    def warm_up_asr() -> None:
+        """后台加载 Whisper 模型。"""
+        from . import transcribe
+        started = time.monotonic()
+        ok = transcribe.preload_whisper_model()
+        print(f"ASR 模型预热{'完成' if ok else '跳过（缺依赖）'}："
+              f"{int((time.monotonic() - started) * 1000)}ms", flush=True)
+
+    threading.Thread(target=warm_up_asr, name="asr-warmup",
+                     daemon=True).start()
 
     try:
         loop.run_forever()

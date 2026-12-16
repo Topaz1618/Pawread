@@ -142,12 +142,12 @@ function showTransientToast(host, el, msg) {
   }
 
   const messageEl = document.createElement('span');
-  messageEl.className = 'min-w-0 break-words';
+  messageEl.className = 'block min-w-0 break-words';
   messageEl.textContent = msg;
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.className = 'shrink-0 -mr-1 w-5 h-5 rounded-md flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer';
+  closeBtn.className = 'absolute top-1 right-1 w-5 h-5 rounded flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer';
   closeBtn.setAttribute('aria-label',
     window.PawreadI18n ? window.PawreadI18n.t('common.close') : 'Close');
   closeBtn.innerHTML = '<span class="material-symbols-outlined text-[15px]">close</span>';
@@ -208,13 +208,12 @@ function toast(msg, isErr, options) {
   const host = document.getElementById('toastHost');
   if (!host) return undefined;
   const el = document.createElement('div');
-  el.className = `px-space-md py-space-sm rounded-lg font-label-md text-label-md shadow-lg flex items-center gap-3 ${
-    isErr
-      ? 'bg-red-50 text-red-700 border border-red-200/70'
-      : 'bg-[#000000] text-white'}`;
+  // 成功和错误都用同一套粉底样式，不用黑底。
+  el.className = 'relative rounded py-2 pl-3.5 pr-8 bg-red-50 text-red-700 border border-red-200/70 shadow-lg';
 
-  // 没有确认按钮 —— 就是一条普通提示。
+  // 没有确认按钮 —— 就是一条普通提示：文字 + 错号关闭按钮，4 秒自动消失。
   if (!options || !options.confirmText) {
+    el.setAttribute('role', isErr ? 'alert' : 'status');
     showTransientToast(host, el, msg);
     return undefined;
   }
@@ -314,8 +313,26 @@ function toastConfirm(msg, confirmText, cancelText, titleText) {
  *
  * @param {function} onSnapshot 全量快照回调
  * @param {function} onJob 单个任务回调
+ * @param {function} [onTranscript] 字幕增量回调（视频页用）
  */
-function subscribeJobs(onSnapshot, onJob) {
+function subscribeJobs(onSnapshot, onJob, onTranscript, onNoteDelta) {
+  // 未登录不订阅：任务是私有数据，前端也不渲染任务区。
+  // 登录态信号：顶栏头像按钮只有登录后才渲染（base/home/profile/reader）。
+  let loggedIn;
+  if (typeof window.PAWREAD_CURRENT_USER_ID !== 'undefined') {
+    loggedIn = Boolean(window.PAWREAD_CURRENT_USER_ID);
+  } else if (document.querySelector('[data-current-user-id]')) {
+    loggedIn = Boolean(document.querySelector('[data-current-user-id]').dataset.currentUserId);
+  } else if (window.PAWREAD_VIDEO && typeof window.PAWREAD_VIDEO === 'object' && 'user' in window.PAWREAD_VIDEO) {
+    loggedIn = Boolean(window.PAWREAD_VIDEO.user);
+  } else {
+    const btn = document.getElementById('userMenuButton');
+    loggedIn = Boolean(btn && btn.offsetParent !== null);
+  }
+  if (!loggedIn) {
+    pawreadLog('ws_skip_anonymous', {});
+    return;
+  }
   let ws = null;
   let retry = 1000;
 
@@ -343,6 +360,13 @@ function subscribeJobs(onSnapshot, onJob) {
           progress: job.progress, stage2: job.stage2_progress,
         });
         onJob(job);
+      } else if (msg.type === 'transcript') {
+        // 视频字幕的增量推送：与任务进度复用同一条连接，
+        // 只是消息内容不同。没有订阅者的页面忽略它。
+        if (typeof onTranscript === 'function') onTranscript(msg);
+      } else if (msg.type === 'note_delta') {
+        // 笔记的流式增量：按块序号归位，由页面自己决定怎么渲染。
+        if (typeof onNoteDelta === 'function') onNoteDelta(msg);
       }
     };
 

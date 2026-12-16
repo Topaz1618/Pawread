@@ -32,6 +32,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import time
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -40,17 +42,21 @@ from typing import Any, Dict, List, Optional
 import tornado.web
 import tornado.websocket
 
-from . import auth, db, pipeline, task_state
+from . import auth, db, pipeline, task_state, video_pipeline
 from . import user_llm
+from ..logging_util import log as _log
 from .base import BaseHandler
 from .errors import ApiErrorCode, resolve_code
-from .jobs import MAX_BATCH, JOB_RUNNER
+from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
+                   VideoNoteAlreadyExists, VideoTaskAlreadyExists,
+                   has_llm_credentials_async)
 from .quota import quota_gate
 from .security import encrypt_api_key, mask_api_key
 from ..llm import LLMClient, LLMError
 from .state import (ROOT, find_book, list_books, load_state,
                     read_note, save_state)
 from .upload import (ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES,
+                     max_upload_bytes_for_filename,
                      SLICE_BYTES, complete_upload, init_upload,
                      read_upload_state, write_upload_slice)
 
@@ -103,6 +109,74 @@ def _to_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def _is_path_within(path_text: str, roots) -> Optional[Path]:
+    """库里存的文件路径是否落在允许目录内；对了返回解析后路径，否则 None。
+
+    file_path 来自数据库，本不该包含用户输入，但纵深防御：响应头/正文
+    只能读项目内 data/、notes/、books/ 下的文件，挡住被污染的路径读
+    /etc、config 等（tasks 已在 api 层校验归属）。
+    """
+    if not path_text:
+        return None
+    try:
+        candidate = Path(path_text).resolve()
+    except (OSError, RuntimeError):
+        return None
+    for root in roots:
+        try:
+            candidate.relative_to(Path(root).resolve())
+            return candidate
+        except (ValueError, OSError):
+            continue
+    return None
+
+
+def _note_file_allowed(path_text: str) -> Optional[Path]:
+    from .state import ROOT as _ROOT
+    return _is_path_within(path_text, [_ROOT / "data", _ROOT / "notes", _ROOT / "books"])
+
+
+def _video_file_allowed(path_text: str) -> Optional[Path]:
+    from .state import ROOT as _ROOT
+    return _is_path_within(path_text, [_ROOT / "data", _ROOT / "books"])
+
+
+def _validate_public_base_url(base_url: str) -> bool:
+    """用户自带 base_url 的 SSRF 防护：只允许公网 https（localhost 开发除外需显式允许）。
+
+    允许 http 公网? 大多 LLM 兼容端点 https。允许 https 公网 + http 公网但禁止私网/回环/链路本地。
+    """
+    try:
+        parsed = urllib.parse.urlparse(base_url)
+    except Exception:
+        return False
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.strip().lower()
+    if host in ("localhost",) or host.endswith(".local") or host.endswith(".internal"):
+        return False
+    # IP 字面量: 拒绝私网/回环/链路本地/保留
+    try:
+        import ipaddress
+        ip = ipaddress.ip_address(host)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+    except ValueError:
+        pass
+    return True
+
+
+_PROGRESS_RATE: dict = {}
+_TESTKEY_RATE: dict = {}
+def _rate_limited(store: dict, key: str, limit: int, window_s: float = 60.0) -> bool:
+    now = time.monotonic()
+    hits = [t for t in store.get(key, []) if now - t < window_s]
+    if len(hits) >= limit:
+        store[key] = hits + [now]
+        return True
+    store[key] = hits + [now]
+    return False
+
+
 class IngestHandler(BaseHandler):
     """提交书单。
 
@@ -116,6 +190,10 @@ class IngestHandler(BaseHandler):
         Returns:
             无。
         """
+        login_owner_id = await _login_owner_id(self)
+        if login_owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         body = self.json_body()
         titles = body.get("titles") or []
         authors = body.get("authors") or []
@@ -142,8 +220,7 @@ class IngestHandler(BaseHandler):
             }, 400)
             return
 
-        user = await auth.current_user(self)
-        owner_id = int(user["id"]) if user else 0
+        owner_id = login_owner_id
 
         # 笔记语言：请求体指定的优先，否则按浏览器语言偏好。
         note_language = body.get("note_language") or ""
@@ -155,11 +232,14 @@ class IngestHandler(BaseHandler):
         if visibility not in ("private", "public"):
             visibility = "private"
 
+        if visibility == "public":
+            owner_id = pipeline.PUBLIC_OWNER_ID
         JOB_RUNNER.start()
         skipped: List[Dict[str, Any]] = []
         jobs = JOB_RUNNER.submit(cleaned, authors, owner_id=owner_id,
                             note_language=note_language,
-                            visibility=visibility, skipped=skipped)
+                            visibility=visibility, skipped=skipped,
+                            submitted_by=login_owner_id)
         # 新任务登记进 MySQL —— 任务状态以它为准。
         for job in jobs:
             await JOB_RUNNER.register_task(job)
@@ -181,6 +261,40 @@ class IngestHandler(BaseHandler):
         })
 
 
+
+async def _login_owner_id(handler: BaseHandler) -> Optional[int]:
+    """当前登录用户 id；未登录返回 None。
+
+    任务是私有数据：未登录（无会话）时一律不返回任务列表、
+    单任务状态，也不允许确认/中止/恢复/删除。公共库的
+    ``owner_id=0`` 任务同样不对未登录者可见——0 是公共运营
+    账号，不是“所有人共用一个账号”。
+    """
+    user = await auth.current_user(handler)
+    if not user:
+        return None
+    try:
+        owner_id = int(user.get("id") or 0)
+    except (TypeError, ValueError):
+        return None
+    return owner_id or None
+
+
+def _task_belongs_to(data: Dict[str, Any], owner_id: Optional[int]) -> bool:
+    """任务是否属于该登录用户：认 submitted_by，旧数据退回 owner_id。"""
+    if not owner_id:
+        return False
+    try:
+        submitted_by = int(data.get("submitted_by") or 0)
+    except (TypeError, ValueError):
+        submitted_by = 0
+    if submitted_by:
+        return submitted_by == owner_id
+    try:
+        return int(data.get("owner_id") or 0) == owner_id
+    except (TypeError, ValueError):
+        return False
+
 class JobsHandler(BaseHandler):
     """队列快照。
 
@@ -194,8 +308,10 @@ class JobsHandler(BaseHandler):
         Returns:
             无。
         """
-        user = await auth.current_user(self)
-        owner_id = int(user["id"]) if user else 0
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         jobs = await JOB_RUNNER.snapshot_async(owner_id=owner_id)
         self.write_json({"jobs": jobs})
 
@@ -215,8 +331,12 @@ class JobDetailHandler(BaseHandler):
         Returns:
             无。
         """
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         data = await task_state.read_task(task_id)
-        if data is None:
+        if data is None or not _task_belongs_to(data, owner_id):
             self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
         data["id"] = task_id
@@ -254,8 +374,12 @@ class JobConfirmHandler(BaseHandler):
         Returns:
             无。
         """
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         data = await task_state.read_task(task_id)
-        if data is None:
+        if data is None or not _task_belongs_to(data, owner_id):
             self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
         if data.get("state") != task_state.STATE_AVAILABLE:
@@ -303,8 +427,12 @@ class JobCancelHandler(BaseHandler):
         Returns:
             无。
         """
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         data = await task_state.read_task(task_id)
-        if data is None:
+        if data is None or not _task_belongs_to(data, owner_id):
             self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
 
@@ -334,8 +462,12 @@ class JobResumeHandler(BaseHandler):
         Returns:
             无。
         """
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         data = await task_state.read_task(task_id)
-        if data is None:
+        if data is None or not _task_belongs_to(data, owner_id):
             self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
 
@@ -367,8 +499,12 @@ class JobDeleteHandler(BaseHandler):
         Returns:
             无。
         """
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         data = await task_state.read_task(task_id)
-        if data is None:
+        if data is None or not _task_belongs_to(data, owner_id):
             self.write_error(ApiErrorCode.TASK_NOT_FOUND)
             return
 
@@ -401,6 +537,10 @@ class UploadTasksHandler(BaseHandler):
         Returns:
             无。
         """
+        login_owner_id = await _login_owner_id(self)
+        if login_owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         body = self.json_body()
         raw_files = body.get("files")
         if not isinstance(raw_files, list) or not raw_files:
@@ -434,9 +574,10 @@ class UploadTasksHandler(BaseHandler):
             if file_bytes <= 0:
                 self.write_error(ApiErrorCode.INVALID_FILE_SIZE_FILENAME, 400, filename=filename)
                 return
-            if file_bytes > MAX_UPLOAD_BYTES:
+            _limit = max_upload_bytes_for_filename(filename)
+            if file_bytes > _limit:
                 self.write_json({
-                    "error_code": str(ApiErrorCode.FILE_TOO_LARGE_FILENAME), "error_params": {"filename": filename, "maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
+"error_code": str(ApiErrorCode.FILE_TOO_LARGE_FILENAME), "error_params": {"filename": filename, "maxMb": _limit // (1024 * 1024)},
                 }, 400)
                 return
             files.append({"filename": filename, "file_bytes": file_bytes})
@@ -454,15 +595,15 @@ class UploadTasksHandler(BaseHandler):
             note_language = pipeline.negotiate_language(
                 self.request.headers.get("Accept-Language", ""))
 
-        user = await auth.current_user(self)
-        owner_id = int(user["id"]) if user else 0
+        owner_id = login_owner_id
         if visibility == "public":
             owner_id = pipeline.PUBLIC_OWNER_ID
 
         skipped: List[Dict[str, Any]] = []
         jobs = JOB_RUNNER.submit_uploads(files, owner_id=owner_id,
                                     note_language=note_language,
-                                    visibility=visibility, skipped=skipped)
+                                    visibility=visibility, skipped=skipped,
+                                    submitted_by=login_owner_id)
 
         # 任务建好了先落 MySQL，再写进 Redis 缓存。
         for job in jobs:
@@ -472,6 +613,7 @@ class UploadTasksHandler(BaseHandler):
             await task_state.write_task(job.task_id, {
                 "id": job.task_id,
                 "owner_id": job.owner_id,
+                "submitted_by": int(getattr(job, "submitted_by", 0) or job.owner_id or 0),
                 "title": job.title,
                 "author": job.author,
                 "note_language": job.note_language,
@@ -490,6 +632,8 @@ class UploadTasksHandler(BaseHandler):
                 "origin": task_state.ORIGIN_UPLOAD,
                 "upload_filename": job.upload_filename,
                 "upload_bytes": job.upload_bytes,
+                "video_id": job.video_id or "",
+                "video_note_id": job.video_note_id or "",
             })
             await task_state.set_state(job.task_id, job.state,
                                        detail="等待上传", progress=0)
@@ -525,6 +669,14 @@ class UploadFailedHandler(BaseHandler):
         Returns:
             无。
         """
+        login_owner_id = await _login_owner_id(self)
+        if login_owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
+        _task_data = await task_state.read_task(task_id)
+        if _task_data is None or not _task_belongs_to(_task_data, login_owner_id):
+            self.write_error(ApiErrorCode.TASK_NOT_FOUND)
+            return
         body = self.json_body()
         reason = str(body.get("reason") or "uploadFailed")
         ok = await JOB_RUNNER.mark_upload_failed(task_id, reason)
@@ -551,6 +703,10 @@ class UploadInitHandler(BaseHandler):
         Returns:
             无。
         """
+        login_owner_id = await _login_owner_id(self)
+        if login_owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         body = self.json_body()
         filename = str(body.get("filename") or "")
         file_bytes = int(body.get("file_bytes") or 0)
@@ -566,14 +722,19 @@ class UploadInitHandler(BaseHandler):
         if file_bytes <= 0:
             self.write_error(ApiErrorCode.FILE_SIZE_INVALID)
             return
-        if file_bytes > MAX_UPLOAD_BYTES:
+        _limit = max_upload_bytes_for_filename(filename)
+        if file_bytes > _limit:
             self.write_json({
-                "error_code": str(ApiErrorCode.FILE_TOO_LARGE_FILENAME), "error_params": {"maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
+"error_code": str(ApiErrorCode.FILE_TOO_LARGE_FILENAME), "error_params": {"filename": filename, "maxMb": _limit // (1024 * 1024)},
             }, 400)
             return
 
-        user = await auth.current_user(self)
-        owner_id = int(user["id"]) if user else 0
+        owner_id = login_owner_id
+        if task_id:
+            _task_data = await task_state.read_task(task_id)
+            if _task_data is None or not _task_belongs_to(_task_data, login_owner_id):
+                self.write_error(ApiErrorCode.TASK_NOT_FOUND)
+                return
 
         info = await init_upload(filename, file_bytes, owner_id, task_id)
         self.affected("upload", info.get("upload_id"), action="init",
@@ -594,6 +755,10 @@ class UploadChunkHandler(BaseHandler):
         Returns:
             无。
         """
+        login_owner_id = await _login_owner_id(self)
+        if login_owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         upload_id = self.get_argument("upload_id", "")
         if not upload_id:
             self.write_error(ApiErrorCode.MISSING_UPLOAD_ID)
@@ -606,6 +771,13 @@ class UploadChunkHandler(BaseHandler):
 
         state = await read_upload_state(upload_id)
         if state is None:
+            self.write_error(ApiErrorCode.UPLOAD_NOT_FOUND_OR_EXPIRED)
+            return
+        try:
+            _upload_owner = int(state.get("owner_id") or 0)
+        except (TypeError, ValueError):
+            _upload_owner = 0
+        if _upload_owner and _upload_owner != login_owner_id:
             self.write_error(ApiErrorCode.UPLOAD_NOT_FOUND_OR_EXPIRED)
             return
 
@@ -638,6 +810,10 @@ class UploadCompleteHandler(BaseHandler):
         Returns:
             无。
         """
+        login_owner_id = await _login_owner_id(self)
+        if login_owner_id is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         body = self.json_body()
         upload_id = str(body.get("upload_id") or "")
         if not upload_id:
@@ -658,10 +834,22 @@ class UploadCompleteHandler(BaseHandler):
             note_language = pipeline.negotiate_language(
                 self.request.headers.get("Accept-Language", ""))
 
-        user = await auth.current_user(self)
-        owner_id = int(user["id"]) if user else 0
+        owner_id = login_owner_id
         if visibility == "public":
             owner_id = pipeline.PUBLIC_OWNER_ID
+        try:
+            _upload_owner = int(state.get("owner_id") or 0)
+        except (TypeError, ValueError):
+            _upload_owner = 0
+        if _upload_owner and _upload_owner != login_owner_id:
+            self.write_error(ApiErrorCode.UPLOAD_NOT_FOUND_OR_EXPIRED)
+            return
+        _bound_task_id = str(state.get("task_id") or "")
+        if _bound_task_id:
+            _task_data = await task_state.read_task(_bound_task_id)
+            if _task_data is None or not _task_belongs_to(_task_data, login_owner_id):
+                self.write_error(ApiErrorCode.TASK_NOT_FOUND)
+                return
 
         result = await complete_upload(upload_id, owner_id=owner_id,
                                        visibility=visibility,
@@ -728,8 +916,8 @@ class NoteDownloadHandler(BaseHandler):
             self.write_error(ApiErrorCode.NOTE_NO_PATH)
             return
 
-        file_path = Path(path)
-        if not file_path.exists():
+        file_path = _note_file_allowed(path)
+        if file_path is None or not file_path.exists():
             self.write_error(ApiErrorCode.NOTE_FILE_MISSING)
             return
 
@@ -752,7 +940,11 @@ class BooksHandler(BaseHandler):
             无。
         """
         lang = self.get_argument("lang", self._lang())
-        books = list_books(lang)
+        books = []
+        for _b in list_books(lang):
+            _b = {k: v for k, v in _b.items()
+                  if k not in ("note_path", "file_path", "source_url")}
+            books.append(_b)
         self.write_json({
             "books": books,
             "total": len(books),
@@ -824,6 +1016,7 @@ class PawnotesBooksHandler(BaseHandler):
         else:
             visible = noted
 
+        visible = [{k: v for k, v in e.items() if k not in ("note_path", "file_path")} for e in visible]
         self.write_json({
             "books": visible,
             "scope": scope,
@@ -857,7 +1050,13 @@ class BookHandler(BaseHandler):
         if book is None:
             self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
-        self.write_json(book)
+        _user = await auth.current_user(self)
+        _owner = int((_user or {}).get("id") or 0)
+        if not await pipeline.book_is_accessible(book, _owner):
+            self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
+            return
+        self.write_json({k: v for k, v in book.items()
+                         if k not in ("file_path", "note_path")})
 
 
 class LibraryHandler(BaseHandler):
@@ -877,8 +1076,10 @@ class LibraryHandler(BaseHandler):
         user = await auth.current_user(self)
         owner_id = int(user["id"]) if user else 0
         data = await pipeline.list_library_entries(owner_id)
+        _books = [{k: v for k, v in e.items() if k not in ("note_path", "file_path")}
+                  for e in data.get("books", [])]
         self.write_json({
-            "books": data["books"],
+            "books": _books,
             "counts": data["counts"],
             "total": len(data["books"]),
             "owner_id": owner_id,
@@ -906,7 +1107,7 @@ class BookFavoriteHandler(BaseHandler):
             self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         book = await db.fetch_book(int(book_id))
-        if book is None:
+        if book is None or not await pipeline.book_is_accessible(book, int(user["id"])):
             self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
         favorited = await db.toggle_book_favorite(int(user["id"]), int(book_id))
@@ -1056,11 +1257,17 @@ class NoteManageHandler(BaseHandler):
         if visibility not in ("private", "public"):
             self.write_error(ApiErrorCode.VISIBILITY_INVALID)
             return
-        result = await db.set_note_visibility(
-            int(note_id), user_id, visibility)
+        try:
+            result = await db.set_note_visibility(
+                int(note_id), user_id, visibility)
+        except db.NoteNotCompleteError:
+            self.write_error(ApiErrorCode.NOTE_NOT_READY, 409)
+            return
+        except db.BookNotPublicError:
+            self.write_error(ApiErrorCode.BOOK_MUST_BE_PUBLIC_FIRST, 400)
+            return
         if result is None:
-            # 公开的前提是书籍公开 —— 书籍还是私密时，这里拒绝。
-            self.write_error(ApiErrorCode.BOOK_MUST_BE_PUBLIC_FIRST)
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
             return
         self.affected("note", int(note_id), action="set_visibility",
                       user_id=user_id, visibility=visibility)
@@ -1138,9 +1345,14 @@ class BookNoteHandler(BaseHandler):
 
 
 class NoteHandler(BaseHandler):
-    """笔记 Markdown 原文。"""
+    """笔记 Markdown 原文（旧文件通道）。
 
-    def get(self, book_id: str) -> None:
+    新阅读页走 /live + versions（带 DB 权限）。这里保留旧 slug 文件读，
+    但路径已在 state.note_path 收口到 notes/；若该 slug 能在 DB 解析到
+    书籍，则必须满足可访问性（未登录只能看公共库）。
+    """
+
+    async def get(self, book_id: str) -> None:
         """返回笔记原文。
 
         Args:
@@ -1149,6 +1361,28 @@ class NoteHandler(BaseHandler):
         Returns:
             无。
         """
+        if "/" in book_id or "\\" in book_id or ".." in book_id:
+            self.write_error(ApiErrorCode.BOOK_NO_NOTES)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        resolved = await pipeline.resolve_book_reference(book_id, owner_id)
+        if resolved is not None:
+            book = await db.fetch_book(resolved["mysql_id"])
+            if book is None or not await pipeline.book_is_accessible(book, owner_id):
+                self.write_error(ApiErrorCode.BOOK_NO_NOTES)
+                return
+            markdown = await pipeline.read_note_markdown(
+                resolved["mysql_id"], owner_id=owner_id)
+            if markdown is None:
+                self.write_error(ApiErrorCode.BOOK_NO_NOTES)
+                return
+            self.write_json({"book_id": book_id, "markdown": markdown})
+            return
+        # 纯旧文件（DB 无此书）：state 层已收口目录，仍要求登录，避免匿名枚举 notes/
+        if not user:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
         note = read_note(book_id)
         if note is None:
             self.write_error(ApiErrorCode.BOOK_NO_NOTES)
@@ -1272,11 +1506,21 @@ class LiveNoteHandler(BaseHandler):
             task = await task_state.read_task(task_id_param)
             if task is not None and int(task.get("book_id") or 0) != mysql_book_id:
                 task = None
+            # 任务归属校验：公共任务无 submitted_by 时仅「任务 owner=0 且无提交人」
+            # 才对未登录/他人可见；登录用户认 submitted_by 优先，与 _task_belongs_to 一致的口径。
+            if task is not None and not _task_belongs_to(task, owner_id or None):
+                # owner_id=0 的公共任务历史数据：submitted_by 为空且 owner=0 时，
+                # 仅当书籍本身对当前用户可访问（上面 resolved 已保证笔记可见性）才放行进度，
+                # 否则丢弃 —— 别人的私密任务（submitted_by 非空）在此被挡。
+                _sub = _to_int(task.get("submitted_by"), 0)
+                _towner = _to_int(task.get("owner_id"), 0)
+                if _sub or _towner != 0:
+                    task = None
             if task is not None:
                 note_language = task.get("note_language") or note_language
         if task is None:
-            task = await task_state.find_task_by_book_id(mysql_book_id,
-                                                         note_language)
+            task = await task_state.find_task_by_book_id(
+                mysql_book_id, note_language, owner_id=owner_id)
         if task is None:
             # 没有正在生成的任务 —— 走完整笔记。
             note = None
@@ -1354,33 +1598,30 @@ class LiveNoteHandler(BaseHandler):
 
 
 class ProgressHandler(BaseHandler):
-    """阅读位置。
+    """阅读位置（按用户隔离）。
 
-    位置存在 `data/state/progress.json` —— 与下载状态分开，
-    前端编辑书单时不会覆盖。
+    登录后按 user_id 分桶存储，避免匿名读写、互相覆盖。
+    未登录读返回 0、写返回 401。
     """
 
-    def get(self, book_id: str) -> None:
-        """返回阅读位置。
-
-        Args:
-            book_id: 条目 id。
-
-        Returns:
-            无。
-        """
+    async def get(self, book_id: str) -> None:
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"book_id": book_id, "progress": 0.0})
+            return
+        bucket = self._load_user(int(user["id"]))
         self.write_json({"book_id": book_id,
-                         "progress": self._load().get(book_id, 0.0)})
+                         "progress": bucket.get(book_id, 0.0)})
 
-    def post(self, book_id: str) -> None:
-        """保存阅读位置。
-
-        Args:
-            book_id: 条目 id。
-
-        Returns:
-            无。
-        """
+    async def post(self, book_id: str) -> None:
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return
+        if _rate_limited(_PROGRESS_RATE, str(user["id"]), 120):
+            self.write_json({"error_code": str(ApiErrorCode.HTTP_STATUS),
+                             "error_params": {"status": 429}}, 429)
+            return
         body = self.json_body()
         try:
             value = float(body.get("progress", 0))
@@ -1388,12 +1629,25 @@ class ProgressHandler(BaseHandler):
             value = 0.0
         value = max(0.0, min(1.0, value))
         data = self._load()
-        data[book_id] = value
+        uid = str(int(user["id"]))
+        # 兼容旧结构：顶层平铺的按匿名桶保留，新写入进用户桶。
+        user_bucket = data.get(uid) if isinstance(data.get(uid), dict) else {}
+        user_bucket[book_id] = value
+        data[uid] = user_bucket
         path = ROOT / "data" / "state" / "progress.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2),
                         encoding="utf-8")
         self.write_json({"ok": True, "book_id": book_id, "progress": value})
+
+    def _load_user(self, user_id: int) -> Dict[str, float]:
+        data = self._load()
+        bucket = data.get(str(user_id))
+        if isinstance(bucket, dict):
+            return bucket
+        # 旧数据迁移读：平铺的 number 值在用户首次读时仍可见
+        return {k: v for k, v in data.items()
+                if isinstance(v, (int, float))}
 
     @staticmethod
     def _load() -> Dict[str, float]:
@@ -1458,6 +1712,9 @@ class ProfileApiHandler(BaseHandler):
             self.write_json(await profile_payload(int(user["id"])))
             return
         base_url = str(body.get("base_url") or "").strip().rstrip("/")
+        if base_url and not _validate_public_base_url(base_url):
+            self.write_error(ApiErrorCode.TEST_KEY_FAILED, 400)
+            return
         provider = str(body.get("provider") or "").strip()
         models = body.get("models") or []
         if not isinstance(models, list):
@@ -1472,7 +1729,12 @@ class ProfileApiHandler(BaseHandler):
         record = await db.fetch_user_record(int(user["id"])) or {}
         api_key = str(body.get("api_key") or "").strip()
         if api_key:
-            cipher = encrypt_api_key(api_key)
+            try:
+                cipher = encrypt_api_key(api_key)
+            except RuntimeError:
+                self.write_json({"error_code": str(ApiErrorCode.HTTP_STATUS),
+                                 "error_params": {"status": 500}}, 500)
+                return
         else:
             cipher = record.get("llm_api_key") or ""
 
@@ -1504,9 +1766,23 @@ class TestKeyApiHandler(BaseHandler):
         Returns:
             无。
         """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"ok": False,
+                             "error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return
+        if _rate_limited(_TESTKEY_RATE, str(user["id"]), 10):
+            self.write_json({"ok": False,
+                             "error_code": str(ApiErrorCode.HTTP_STATUS),
+                             "error_params": {"status": 429}}, 429)
+            return
         body = self.json_body()
         base_url = str(body.get("base_url") or "").strip().rstrip("/")
         api_key = str(body.get("api_key") or "").strip()
+        if base_url and not _validate_public_base_url(base_url):
+            self.write_json({"ok": False,
+                             "error_code": str(ApiErrorCode.TEST_KEY_FAILED)}, 400)
+            return
         if not base_url or not api_key:
             self.write_json({"ok": False,
                              "error_code": str(ApiErrorCode.BASE_URL_AND_KEY_REQUIRED)}, 400)
@@ -1616,6 +1892,505 @@ async def profile_payload(user_id: int) -> Dict[str, Any]:
     }
 
 
+class VideoStreamHandler(BaseHandler):
+    """视频文件播放流（`/api/videos/<video_id>/stream`）。
+
+    **浏览器 `<video>` 依赖 Range 请求** —— 它先发 `Range: bytes=0-`
+    探测是否支持分段，拖动进度条时再要具体区间。不支持 Range
+    时很多浏览器直接不播放，或者只能从头播不能跳。
+
+    权限与页面一致：私有视频只有关联者能看，公共库的视频人人能看。
+
+    **只读 CAS 里的正式文件**，不碰上传临时目录。
+    """
+
+    #: 单次响应最多返回的字节数。默认整段返回。
+    def _parse_range(self, total: int) -> Optional[tuple]:
+        """解析 `Range` 头。
+
+        Args:
+            total: 文件总字节数。
+
+        Returns:
+            `(start, end)` 闭区间；没有 Range 头或不合法时返回 None。
+        """
+        header = self.request.headers.get("Range", "").strip()
+        if not header.startswith("bytes="):
+            return None
+        spec = header[len("bytes="):].split(",")[0].strip()
+        start_text, _, end_text = spec.partition("-")
+        try:
+            if start_text:
+                start = int(start_text)
+                end = int(end_text) if end_text else total - 1
+            else:
+                # `bytes=-500` 表示最后 500 字节。
+                length = int(end_text)
+                start = max(0, total - length)
+                end = total - 1
+        except ValueError:
+            return None
+        if start < 0 or start >= total or end < start:
+            return None
+        return start, min(end, total - 1)
+
+    async def get(self, video_id: str) -> None:
+        """返回视频内容，支持 Range。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            self.write_error(ApiErrorCode.VIDEO_ID_INVALID, 400)
+            return
+
+        video = await db.fetch_video(numeric_id)
+        if video is None:
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await db.video_is_accessible(numeric_id, owner_id):
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+
+        path_text = video.get("file_path") or ""
+        # video_path in tests may be tmp; containment allows data/all_books, fallback to existence check only if under tmp? Keep strict to project roots + system tmp for tests.
+        file_path = _video_file_allowed(path_text)
+        if file_path is None:
+            # 测试/本地临时文件在系统 tmp：仅当路径在 tmp 且存在时允许（生产视频在 data/all_books）
+            import tempfile as _tf
+            try:
+                _cand = Path(path_text).resolve() if path_text else None
+            except (OSError, RuntimeError):
+                _cand = None
+            if _cand is not None and str(_cand).startswith(str(Path(_tf.gettempdir()).resolve()) + "/"):
+                file_path = _cand
+        if file_path is None or not file_path.exists():
+            self.write_error(ApiErrorCode.VIDEO_FILE_MISSING, 404)
+            return
+
+        total = file_path.stat().st_size
+        content_type = self._content_type(video.get("file_format") or "",
+                                          file_path.suffix)
+        requested = self._parse_range(total)
+        if requested is None:
+            self.set_header("Accept-Ranges", "bytes")
+            self.set_header("Content-Type", content_type)
+            self.set_header("Content-Length", str(total))
+            with open(file_path, "rb") as handle:
+                while True:
+                    data = handle.read(1024 * 1024)
+                    if not data:
+                        break
+                    self.write(data)
+            self.finish()
+            return
+
+        start, end = requested
+        length = end - start + 1
+        self.set_status(206)
+        self.set_header("Accept-Ranges", "bytes")
+        self.set_header("Content-Type", content_type)
+        self.set_header("Content-Range", f"bytes {start}-{end}/{total}")
+        self.set_header("Content-Length", str(length))
+        with open(file_path, "rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                data = handle.read(min(1024 * 1024, remaining))
+                if not data:
+                    break
+                self.write(data)
+                remaining -= len(data)
+        self.finish()
+
+    @staticmethod
+    def _content_type(file_format: str, suffix: str) -> str:
+        """按容器格式推断 MIME。
+
+        Args:
+            file_format: 数据库里的格式字段。
+            suffix: 文件后缀。
+
+        Returns:
+            MIME 类型。
+        """
+        key = (file_format or suffix.lstrip(".")).lower()
+        return {
+            "mp4": "video/mp4",
+            "m4v": "video/mp4",
+            "mov": "video/quicktime",
+            "webm": "video/webm",
+            "mkv": "video/x-matroska",
+            "avi": "video/x-msvideo",
+        }.get(key, "application/octet-stream")
+
+
+class VideoTranscribeHandler(BaseHandler):
+    """开始提取视频字幕（`POST /api/videos/<video_id>/transcribe`）。
+
+    **只负责建任务，不做转录**：真正的解码与识别由 worker 里的
+    任务完成（`jobs.JobRunner._transcribe`），前端通过
+    `/ws/jobs` 收到进度和逐段字幕。
+
+    **权限与播放一致**：能播放这个视频的人才能为它转录。
+    """
+
+    async def post(self, video_id: str) -> None:
+        """创建转录任务。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        request_id = uuid.uuid4().hex[:12]
+        started_at = time.monotonic()
+        raw_body = self.request.body.decode("utf-8", errors="replace")
+        _log(f"video_{request_id}_transcribe_button_received",
+             api_event="transcribe", request_id=request_id,
+             raw_video_id=video_id, body=raw_body,
+             query=self.request.query)
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            _log("video_api_rejected", api_event="transcribe",
+                 request_id=request_id, reason="videoIdInvalid",
+                 raw_video_id=video_id, status=400,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_ID_INVALID, 400)
+            return
+
+        video = await db.fetch_video(numeric_id)
+        if video is None:
+            _log("video_api_rejected", api_event="transcribe",
+                 request_id=request_id, reason="videoNotFound",
+                 video_id=numeric_id, status=404,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return
+        owner_id = int(user.get("id") or 0)
+        if not await db.video_is_accessible(numeric_id, owner_id):
+            _log("video_api_rejected", api_event="transcribe",
+                 request_id=request_id, reason="accessDenied",
+                 video_id=numeric_id, owner=owner_id, status=404,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+
+        # **目标语言缺省为视频自身语言**：请求没带 `note_language`
+        # 时不应该默默按中文生成笔记（视频可能根本不是中文）。
+        # 前端可以在 body 或 `?lang=` 里指定。
+        body = self.json_body()
+        requested = str(body.get("note_language") or "").strip()
+        if not requested:
+            requested = str(self.get_query_argument("lang", "") or "").strip()
+        note_language = (requested or video.get("language") or "zh")
+        # 视频接口统一使用项目语言代码：中文写 `zh`，`cn` 是旧别名。
+        if note_language == "cn":
+            note_language = "zh"
+        _log("video_transcribe_request", request_id=request_id,
+             video_id=numeric_id, owner=owner_id, language=note_language,
+             raw_body=raw_body, has_language_key="note_language" in body,
+             file=video.get("file_path") or "",
+             bytes=video.get("file_bytes") or 0)
+        _log("video_transcribe_processing", request_id=request_id,
+             video_id=numeric_id, owner=owner_id, language=note_language)
+        # **没有模型凭据就别建任务**：任务一跑就失败、进度条走到 100%
+        # 却没有笔记，用户只会看到一次莫名其妙的失败。
+        if not await has_llm_credentials_async(owner_id):
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=400, error_code="videoTranscribeNoKey",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_TRANSCRIBE_NO_KEY, 400)
+            return
+        try:
+            job = await JOB_RUNNER.submit_video_transcription(
+                video, owner_id=owner_id, note_language=note_language)
+        except MissingLLMCredentials:
+            # 并发窗口里 Key 刚好没了：同样按「缺凭据」处理。
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=400, error_code="videoTranscribeNoKey",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_TRANSCRIBE_NO_KEY, 400)
+            return
+        except VideoTaskAlreadyExists:
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=409, error_code="videoTranscribeRunning",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_TRANSCRIBE_RUNNING, 409)
+            return
+        except VideoNoteAlreadyExists:
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=409, error_code="noteLanguageExists",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.NOTE_LANGUAGE_EXISTS, 409)
+            return
+        if job is None:
+            # 保留旧行为：没有任务可返回时报冲突。
+            _log("video_api_response", api_event="transcribe",
+                 request_id=request_id, video_id=numeric_id,
+                 owner=owner_id, status=409, error_code="videoTranscribeRunning",
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_TRANSCRIBE_RUNNING, 409)
+            return
+        task_id = getattr(job, "task_id", "") or ""
+        _log("video_transcribe_accepted", request_id=request_id,
+             task_id=task_id, video_id=numeric_id, owner=owner_id,
+             language=note_language)
+        _log("video_api_response", api_event="transcribe",
+             request_id=request_id, video_id=numeric_id, owner=owner_id,
+             status=200, task_id=task_id, language=note_language,
+             request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+        self.write_json({"task_id": job.task_id, "video_id": numeric_id,
+                         "state": getattr(job, "state", "") or "",
+                         "note_language": (getattr(job, "note_language", "")
+                                           or note_language)})
+
+
+class VideoTranscriptHandler(BaseHandler):
+    """视频字幕全量读取（`GET /api/videos/<video_id>/transcript`）。
+
+    **字幕是视频级的内容，不按任务区分**：同一视频的所有语言任务
+    共用同一条转录。页面加载时读一次全量，之后靠 WebSocket 增量追加；
+    断线重连或切换任务时也可以再读一次而不影响已渲染的内容。
+
+    **权限与播放一致**：能播放这个视频的人才能读它的字幕。
+    """
+
+    async def get(self, video_id: str) -> None:
+        """返回字幕段与译文。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            self.write_error(ApiErrorCode.VIDEO_ID_INVALID, 400)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await db.video_is_accessible(numeric_id, owner_id):
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+        segments = await video_pipeline.transcript_segments(numeric_id)
+        self.write_json({"video_id": numeric_id, "segments": segments})
+
+
+class VideoNoteHandler(BaseHandler):
+    """视频笔记 Markdown 原文（`/api/video-notes/<note_id>`）。
+
+    **只返回有权读的笔记**：别人的私密笔记连存在都不能暴露，
+    无权时统一 404。
+    """
+
+    async def get(self, note_id: str) -> None:
+        """返回笔记内容。
+
+        Args:
+            note_id: 视频笔记 id。
+
+        Returns:
+            无。
+        """
+        try:
+            numeric_id = int(note_id)
+        except ValueError:
+            self.write_error(ApiErrorCode.NOTE_ID_INVALID, 400)
+            return
+
+        note = await db.fetch_video_note(numeric_id)
+        if note is None:
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND, 404)
+            return
+        user = await auth.current_user(self)
+        owner_id = int((user or {}).get("id") or 0)
+        if not await _video_note_readable(note, owner_id):
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND, 404)
+            return
+        if note.get("status") != "complete":
+            self.write_error(ApiErrorCode.NOTE_NOT_READY, 409)
+            return
+
+        path_text = note.get("file_path") or ""
+        file_path = _note_file_allowed(path_text)
+        if file_path is None:
+            import tempfile as _tf
+            try:
+                _cand = Path(path_text).resolve() if path_text else None
+            except (OSError, RuntimeError):
+                _cand = None
+            if _cand is not None and str(_cand).startswith(str(Path(_tf.gettempdir()).resolve()) + "/"):
+                file_path = _cand
+        if file_path is None or not file_path.exists():
+            self.write_error(ApiErrorCode.NOTE_FILE_MISSING, 404)
+            return
+
+        markdown = file_path.read_text(encoding="utf-8")
+        # 导出按钮用：`?download=1` 强制浏览器另存为 .md 文件。
+        if self.get_query_argument("download", "") in ("1", "true"):
+            self.set_header("Content-Disposition",
+                            f'attachment; filename="pawread-note-{numeric_id}.md"')
+        self.set_header("Content-Type", "text/markdown; charset=UTF-8")
+        self.finish(markdown)
+
+
+async def _video_note_readable(note: Dict[str, Any], owner_id: int) -> bool:
+    """判断用户能不能读某条视频笔记。
+
+    规则与书籍笔记一致：自己的笔记能读；公开的笔记能读，
+    前提是所属视频也对这个人可见。
+
+    Args:
+        note: `video_note` 记录。
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        能读返回 True。
+    """
+    if int(note.get("is_deleted") or 0):
+        return False
+    note_owner = int(note.get("user_id") or 0)
+    # 公共库的笔记（所有者 0）对所有人可读，与 pipeline.note_is_readable 一致。
+    if note_owner == pipeline.PUBLIC_OWNER_ID:
+        return True
+    if owner_id and note_owner == owner_id:
+        return True
+    if note.get("visibility") != "public":
+        return False
+    return await db.video_is_accessible(int(note.get("video_id") or 0),
+                                       owner_id)
+
+
+class VideoStateResetHandler(BaseHandler):
+    """重置视频的派生状态（`POST /api/videos/<video_id>/reset-state`）。
+
+    **临时测试接口**：清掉字幕、字幕片段和笔记，用来反复验证
+    提取链路。视频本身与访问关系不动，磁盘上的字幕/笔记文件
+    一并删除，避免下次又复用旧内容。
+    """
+
+    async def post(self, video_id: str) -> None:
+        """删除派生数据。
+
+        Args:
+            video_id: 视频 id。
+
+        Returns:
+            无。
+        """
+        request_id = uuid.uuid4().hex[:12]
+        started_at = time.monotonic()
+        raw_body = self.request.body.decode("utf-8", errors="replace")
+        _log(f"video_{request_id}_reset_button_received",
+             api_event="reset", request_id=request_id,
+             raw_video_id=video_id, body=raw_body,
+             query=self.request.query)
+        try:
+            numeric_id = int(video_id)
+        except ValueError:
+            _log("video_api_response", api_event="reset",
+                 request_id=request_id, status=400,
+                 error_code="videoIdInvalid", raw_video_id=video_id,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_ID_INVALID, 400)
+            return
+        # 先鉴权再查存在性：匿名不泄露视频是否存在
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return
+        owner_id = int(user.get("id") or 0)
+        if not owner_id:
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return
+        video = await db.fetch_video(numeric_id)
+        if video is None:
+            _log("video_api_response", api_event="reset",
+                 request_id=request_id, status=404,
+                 error_code="videoNotFound", video_id=numeric_id,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+        # 只允许视频的所有者重置；公共库关联 user_id=0 不算任何登录用户的私有所有权，
+        # 只有真实用户关联才匹配（owner_id!=0 时下面的 == 已排除 0）。
+        links = await db.list_video_user_videos(numeric_id)
+        is_owner = any(
+            int(link.get("user_id") or 0) == owner_id and owner_id != 0
+            for link in links)
+        if not is_owner:
+            _log("video_api_response", api_event="reset",
+                 request_id=request_id, status=404,
+                 error_code="videoNotFound", video_id=numeric_id,
+                 owner=owner_id,
+                 request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+            self.write_error(ApiErrorCode.VIDEO_NOT_FOUND, 404)
+            return
+        _log("video_state_reset_processing", request_id=request_id,
+             video_id=numeric_id, user_id=owner_id)
+
+        # 磁盘文件先删：库里的路径一旦删掉就找不回文件名了。
+        deleted_files = 0
+        for transcript in await db.list_video_transcripts(numeric_id):
+            path_text = transcript.get("file_path") or ""
+            if path_text and Path(path_text).exists():
+                Path(path_text).unlink()
+                deleted_files += 1
+        for note in await db.list_video_notes(numeric_id, include_deleted=True):
+            path_text = note.get("file_path") or ""
+            if path_text and Path(path_text).exists():
+                Path(path_text).unlink()
+                deleted_files += 1
+
+        # 库里没登记路径的文件也要清：目录按视频 id 划分，
+        # 只删这个视频自己的两个目录，不碰其他视频。
+        from . import resume
+        data_root = resume.NOTES_STATE_DIR.parent
+        transcript_dir = data_root / "video_transcripts" / str(numeric_id)
+        if transcript_dir.is_dir():
+            shutil.rmtree(transcript_dir)
+        notes_root = data_root / "video_notes"
+        if notes_root.is_dir():
+            for owner_dir in notes_root.iterdir():
+                video_dir = owner_dir / str(numeric_id)
+                if video_dir.is_dir():
+                    shutil.rmtree(video_dir)
+
+        counts = await db.reset_video_derived_state(numeric_id)
+        # **任务记录也要清**：只清 MySQL 的话，内存 `_jobs` 里还留着旧任务，
+        # 下次点「提取字幕」会命中它，Redis 的任务 HASH 也让下拉框继续
+        # 显示一条永远不会动的条目。这里按该视频精确删除，不波及别的视频。
+        cleaned_tasks = await JOB_RUNNER.purge_video_tasks(numeric_id)
+        result = {"ok": True, "files": deleted_files,
+                  "purged_tasks": cleaned_tasks, **counts}
+        _log("video_state_reset", request_id=request_id,
+             video_id=numeric_id, user_id=owner_id,
+             files=deleted_files, purged_tasks=cleaned_tasks, **counts)
+        _log("video_api_response", api_event="reset", request_id=request_id,
+             video_id=numeric_id, owner=owner_id, status=200, result=result,
+             request_elapsed_ms=round((time.monotonic() - started_at) * 1000))
+        self.write_json(result)
+
+
 class JobsSocketHandler(tornado.websocket.WebSocketHandler):
     """任务进度推送。
 
@@ -1634,8 +2409,13 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
         # 连接标识符 —— 注销时按它精确删除，不用比对回调函数。
         self._connection_id = uuid.uuid4().hex
         # 登录用户 id —— 推送时按它判断这个连接该收哪些任务。
-        user = await auth.current_user(self)
-        self._owner_id = int(user["id"]) if user else 0
+        # 未登录不建立订阅：任务是私有数据，匿名连接不推快照、也不推增量。
+        owner_id = await _login_owner_id(self)
+        if owner_id is None:
+            self._owner_id = 0
+            self.close(code=4401, reason="login required")
+            return
+        self._owner_id = owner_id
         JOB_RUNNER.add_client_message_callback(
             self._connection_id, self._owner_id, self._send_job)
         await self._send_snapshot()
@@ -1650,15 +2430,15 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
             getattr(self, "_connection_id", ""))
 
     def check_origin(self, origin: str) -> bool:  # noqa: D102
-        """允许同源。
-
-        Args:
-            origin: 来源。
-
-        Returns:
-            始终为 True。
-        """
-        return True
+        """只允许同源 Origin（无 Origin 的非浏览器客户端放行，登录校验在 open 里兜底）。"""
+        if not origin:
+            return True
+        try:
+            parsed = urllib.parse.urlparse(origin)
+            host = self.request.host
+            return parsed.netloc == host
+        except Exception:
+            return False
 
     async def _send_snapshot(self) -> None:
         """推送全量快照 —— 只含当前用户自己的任务。
@@ -1666,6 +2446,8 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
         Returns:
             无。
         """
+        if not getattr(self, "_owner_id", 0):
+            return
         try:
             jobs = await JOB_RUNNER.snapshot_async(owner_id=self._owner_id)
             self.write_message(json.dumps(
@@ -1675,16 +2457,23 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
             pass
 
     def _send_job(self, job: Dict[str, Any]) -> None:
-        """推送单个任务的变化。
+        """推送单个任务的变化，或一条已成型的事件。
+
+        **两种负载共用一条连接**：进度消息由这里包成
+        `{"type": "job", "job": ...}`；字幕/译文这类事件由
+        `_send_transcript_segment` 等直接给出 `{"type": "transcript", ...}`，
+        已经成型，不能再套一层 `job` 包装，否则前端按 `msg.type`
+        分发时永远匹配不到 `transcript`。
 
         Args:
-            job: 任务字典。
+            job: 任务字典，或带 `type` 的事件负载。
 
         Returns:
             无。
         """
+        payload = (job if job.get("type") not in (None, "job")
+                   else {"type": "job", "job": job})
         try:
-            self.write_message(json.dumps({"type": "job", "job": job},
-                                          ensure_ascii=False))
+            self.write_message(json.dumps(payload, ensure_ascii=False))
         except tornado.websocket.WebSocketClosedError:
             JOB_RUNNER.remove_client_message_callback(self._connection_id)

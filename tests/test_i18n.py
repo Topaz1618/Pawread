@@ -33,6 +33,31 @@ LANGUAGES = ("cn", "en", "es", "de", "ja", "ko", "fr")
 task_state_path = (Path(__file__).resolve().parent.parent
                    / "pawread" / "web" / "task_state.py")
 
+
+def backend_states() -> set:
+    """从 `task_state.py` 里解析出全部状态值。
+
+    **两种写法都要认**：
+    - `TaskState` 枚举成员：`    PENDING = "pending"`（当前写法）；
+    - 旧的模块级常量：`STATE_PENDING = "pending"`（兼容别名，可能被删）。
+
+    只解析枚举类体内部，避免把 `TaskStage` 的 `ACQUIRE = "acquire"`
+    之类也当成任务状态。
+
+    Returns:
+        状态字符串集合。
+    """
+    text = task_state_path.read_text(encoding="utf-8")
+    states = set(re.findall(r'^STATE_[A-Z_]+\s*=\s*"([a-z_]+)"', text, re.M))
+    # 枚举类体：从 `class TaskState(` 到第一个 `@property` 之前，
+    # 成员行是 4 空格缩进的 `NAME = "value"`。
+    match = re.search(r"class TaskState\(.*?\):(.*?)\n    @property",
+                      text, re.S)
+    if match:
+        states |= {value for _name, value in re.findall(
+            r'^    ([A-Z_]+) = "([a-z_]+)"', match.group(1), re.M)}
+    return states
+
 #: 键名格式。
 #:
 #: **值的引号有两种** —— 单引号是常规写法；双引号用于值里
@@ -165,11 +190,8 @@ class I18nStructureTest(unittest.TestCase):
         前端会拿 `STATE_STYLE[state]` 找不到的样式兜底，
         页面上的状态图标变成默认的「排队中」。
         """
-        backend = task_state_path.read_text(encoding="utf-8")
-        # 后端状态常量：STATE_XXX = "xxx"
-        backend_states = set(re.findall(r'^STATE_[A-Z_]+\s*=\s*"([a-z_]+)"',
-                                        backend, re.M))
-        self.assertTrue(backend_states, "没从后端解析出状态常量")
+        backend_state_values = backend_states()
+        self.assertTrue(backend_state_values, "没从后端解析出状态常量")
 
         label_states = {
             key.split(".", 1)[1]
@@ -177,11 +199,13 @@ class I18nStructureTest(unittest.TestCase):
             if key.startswith("state.")
         }
         self.assertEqual(
-            backend_states - label_states, set(),
-            f"后端有这些状态但前端没有文案：{sorted(backend_states - label_states)}")
+            backend_state_values - label_states, set(),
+            f"后端有这些状态但前端没有文案："
+            f"{sorted(backend_state_values - label_states)}")
         self.assertEqual(
-            label_states - backend_states, set(),
-            f"前端有这些文案但后端没有对应状态：{sorted(label_states - backend_states)}")
+            label_states - backend_state_values, set(),
+            f"前端有这些文案但后端没有对应状态："
+            f"{sorted(label_states - backend_state_values)}")
 
     def test_placeholder_variables_preserved(self):
         """插值变量在各语言下都保留。
@@ -459,20 +483,18 @@ class I18nStructureTest(unittest.TestCase):
 
         **后端加状态、前端不加** —— 那个状态的任务就显示不出说明文字。
         """
-        backend = task_state_path.read_text(encoding="utf-8")
-        backend_states = set(re.findall(r'^STATE_[A-Z_]+\s*=\s*"([a-z_]+)"',
-                                        backend, re.M))
+        backend_state_values = backend_states()
         detail_states = {
             key.split(".", 1)[1]
             for key in self.blocks["cn"]
             if key.startswith("stateDetail.")
         }
-        self.assertEqual(backend_states - detail_states, set(),
+        self.assertEqual(backend_state_values - detail_states, set(),
                          f"后端有这些状态但前端没有兜底文案："
-                         f"{sorted(backend_states - detail_states)}")
-        self.assertEqual(detail_states - backend_states, set(),
+                         f"{sorted(backend_state_values - detail_states)}")
+        self.assertEqual(detail_states - backend_state_values, set(),
                          f"前端有这些兜底文案但后端没有对应状态："
-                         f"{sorted(detail_states - backend_states)}")
+                         f"{sorted(detail_states - backend_state_values)}")
 
     def test_no_untranslated_copies_of_chinese(self):
         """非中文语言块里不能直接抄中文原文。
