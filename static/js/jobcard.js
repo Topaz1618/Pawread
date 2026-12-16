@@ -76,12 +76,26 @@
 
   /** 处于这两个状态时任务还在跑。 */
   const ACTIVE_STATES = ['uploading', 'searching', 'downloading',
-                         'verifying', 'noting'];
+                         'verifying', 'transcribing', 'noting'];
 
   /** 判断状态属于哪个阶段。 */
   function stageOf(state) {
     if (state === 'noting' || state === 'noted') return STAGE_NOTE;
     return STAGE_ACQUIRE;
+  }
+
+  const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v'];
+
+  /** 是否是视频任务 —— `video_id` 权威，扩展名兜底老任务。 */
+  function isVideoJob(job) {
+    if (job.video_id) return true;
+    const name = String(job.upload_filename || job.title || '').toLowerCase();
+    const dot = name.lastIndexOf('.');
+    return dot >= 0 && VIDEO_EXTENSIONS.indexOf(name.slice(dot)) >= 0;
+  }
+
+  function pctOf(value, fallback) {
+    return typeof value === 'number' ? value : (fallback || 0);
   }
 
   /* ------------------------------------------------------ 进度条 */
@@ -115,11 +129,30 @@
    */
   function renderProgress(job) {
     const stage = stageOf(job.state);
-    const progress = Number(job.progress) || 0;
+    const progress = Number(job.overall_progress || job.progress) || 0;
     const rows = [];
 
+    if (isVideoJob(job)) {
+      const uploadPct = pctOf(job.stage1_progress,
+        (job.state === 'uploading' || job.state === 'pending') ? progress : 100);
+      const transcribePct = pctOf(job.stage3_progress,
+        (job.state === 'transcribed' || job.state === 'noting' || job.state === 'noted') ? 100
+        : job.state === 'transcribing' ? progress : 0);
+      const notePct = pctOf(job.stage2_progress, job.state === 'noted' ? 100 : 0);
+      rows.push(progressBar(t('video.stageUpload') || t('ingest.stageAcquire'), uploadPct, {
+        active: job.state === 'uploading' || job.state === 'pending',
+      }));
+      rows.push(progressBar(t('video.stageTranscribe'), transcribePct, {
+        active: job.state === 'transcribing',
+      }));
+      rows.push(progressBar(t('video.stageNote') || t('ingest.stageNote'), notePct, {
+        active: job.state === 'noting',
+      }));
+      return `<div class="flex flex-col gap-1.5 mt-space-sm w-full xl:w-72">${rows.join('')}</div>`;
+    }
+
     // 进度条一：获取资源。
-    const acquirePercent = stage === STAGE_NOTE ? 100 : progress;
+    const acquirePercent = stage === STAGE_NOTE ? 100 : pctOf(job.stage1_progress, progress);
     const acquireDone = stage === STAGE_NOTE || job.state === 'verified'
       || job.state === 'noted' || job.state === 'available';
     rows.push(progressBar(t('ingest.stageAcquire'), acquirePercent, {
@@ -128,7 +161,7 @@
 
     // 进度条二：生成笔记。只有进入笔记阶段或已完成才显示。
     if (stage === STAGE_NOTE || job.state === 'noted') {
-      const notePercent = job.state === 'noted' ? 100 : progress;
+      const notePercent = pctOf(job.stage2_progress, job.state === 'noted' ? 100 : progress);
       rows.push(progressBar(t('ingest.stageNote'), notePercent, {
         active: job.state === 'noting',
       }));
@@ -161,15 +194,30 @@
     const buttons = [];
 
     if (job.state === 'noted') {
+      if (isVideoJob(job) && job.video_id) {
+        buttons.push(`
+          <a class="${BTN_SECONDARY}" href="/videonotes/${encodeURIComponent(job.video_id)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}">
+            <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">menu_book</span>
+            <span>${esc(t('ingest.readNote'))}</span>
+          </a>`);
+        const vnote = job.video_note_id || job.note_id;
+        if (vnote) {
+          buttons.push(`
+          <a class="${BTN_PRIMARY}" href="/api/video-notes/${encodeURIComponent(vnote)}?download=1">
+            <span class="material-symbols-outlined text-[16px]">download</span>
+            <span>${esc(t('ingest.downloadNote'))}</span>
+          </a>`);
+        }
+      }
       // 查看笔记 + 下载 —— 两个都是真动作。
-      if (job.book_id) {
+      if (job.book_id && !isVideoJob(job)) {
         buttons.push(`
           <a class="${BTN_SECONDARY}" href="/pawnotes/${encodeURIComponent(job.book_id)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}">
             <span class="material-symbols-outlined text-[16px] text-[#9d5b74]">menu_book</span>
             <span>${esc(t('ingest.readNote'))}</span>
           </a>`);
       }
-      if (job.note_id) {
+      if (job.note_id && !isVideoJob(job)) {
         buttons.push(`
           <a class="${BTN_PRIMARY}" href="/api/download/note/${encodeURIComponent(job.note_id)}">
             <span class="material-symbols-outlined text-[16px]">download</span>
@@ -327,7 +375,7 @@
     // 右侧信息：文件大小或进度。
     const amount = job.bytes
       ? `${(job.bytes / 1048576).toFixed(1)} MB`
-      : (isActive ? `${Number(job.progress) || 0}%` : t('ingest.noFile'));
+      : (isActive ? `${Number(job.overall_progress || job.progress) || 0}%` : t('ingest.noFile'));
     const sub = (detail && detail !== label) ? detail : (job.license || job.source || '');
 
     const progressHtml = renderProgress(job);
@@ -368,6 +416,7 @@
     renderProgress: renderProgress,
     renderActions: renderActions,
     stageOf: stageOf,
+    isVideoJob: isVideoJob,
     STATE_STYLE: STATE_STYLE,
     STATE_PILL: STATE_PILL,
     STATE_DOT: STATE_DOT,

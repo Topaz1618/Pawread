@@ -55,6 +55,7 @@ from ..llm import LLMClient, LLMError
 from .state import (ROOT, find_book, list_books, load_state,
                     read_note, save_state)
 from .upload import (ALLOWED_EXTENSIONS, MAX_UPLOAD_BYTES, MAX_UPLOAD_FILES,
+                     max_upload_bytes_for_filename,
                      SLICE_BYTES, complete_upload, init_upload,
                      read_upload_state, write_upload_slice)
 
@@ -427,9 +428,10 @@ class UploadTasksHandler(BaseHandler):
             if file_bytes <= 0:
                 self.write_error("invalidFileSizeFilename", 400, filename=filename)
                 return
-            if file_bytes > MAX_UPLOAD_BYTES:
+            _limit = max_upload_bytes_for_filename(filename)
+            if file_bytes > _limit:
                 self.write_json({
-                    "error_code": "fileTooLargeFilename", "error_params": {"filename": filename, "maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
+                    "error_code": "fileTooLargeFilename", "error_params": {"filename": filename, "maxMb": _limit // (1024 * 1024)},
                 }, 400)
                 return
             files.append({"filename": filename, "file_bytes": file_bytes})
@@ -481,6 +483,8 @@ class UploadTasksHandler(BaseHandler):
                 "origin": task_state.ORIGIN_UPLOAD,
                 "upload_filename": job.upload_filename,
                 "upload_bytes": job.upload_bytes,
+                "video_id": job.video_id or "",
+                "video_note_id": job.video_note_id or "",
             })
             await task_state.set_state(job.task_id, job.state,
                                        detail="等待上传", progress=0)
@@ -555,9 +559,10 @@ class UploadInitHandler(BaseHandler):
         if file_bytes <= 0:
             self.write_error("fileSizeInvalid", 400)
             return
-        if file_bytes > MAX_UPLOAD_BYTES:
+        _limit = max_upload_bytes_for_filename(filename)
+        if file_bytes > _limit:
             self.write_json({
-                "error_code": "fileTooLarge", "error_params": {"maxMb": MAX_UPLOAD_BYTES // (1024 * 1024)},
+                "error_code": "fileTooLarge", "error_params": {"maxMb": _limit // (1024 * 1024)},
             }, 400)
             return
 

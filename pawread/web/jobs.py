@@ -1056,7 +1056,8 @@ class JobRunner:
 
     async def attach_uploaded_file(self, task_id: str, file_path: str,
                                    file_bytes: int = 0,
-                                   checksum: str = "") -> bool:
+                                   checksum: str = "",
+                                   filename: str = "") -> bool:
         """把上传完成的文件挂到任务上并入队。
 
         **上传成功就直接开始生成笔记** —— 用户主动上传文件
@@ -1102,6 +1103,27 @@ class JobRunner:
         else:
             byte_count = 0
 
+        # 视频上传：先落 `video` 表并绑到任务上 —— worker 靠
+        # `job.video_id` 分写到字幕提取那条路，而不是书籍落库那条路。
+        # 文件名优先用登记时的原始名（带正确扩展名）；`file_path` 是
+        # CAS 路径，扩展名一样可用作兜底。
+        from .upload import is_video_filename
+        is_video = is_video_filename(filename or job.upload_filename or file_path)
+        if is_video:
+            video = await db.upsert_video(
+                owner_id=job.owner_id,
+                title=Path(filename or job.upload_filename or job.title).stem,
+                file_path=file_path,
+                file_bytes=byte_count,
+                file_sha256=checksum or None,
+                file_format=Path(file_path).suffix.lstrip(".").lower(),
+                uploader_id=job.owner_id,
+            )
+            await db.link_user_video(job.owner_id, int(video["id"]),
+                                     role="owner",
+                                     visibility=job.visibility or "private")
+            job.video_id = int(video["id"])
+
         await task_state.write_task(job.task_id, {
             "id": job.task_id,
             "owner_id": job.owner_id,
@@ -1118,6 +1140,8 @@ class JobRunner:
             "origin": job.origin,
             "upload_filename": job.upload_filename,
             "upload_bytes": job.upload_bytes,
+            "video_id": job.video_id or "",
+            "video_note_id": job.video_note_id or "",
         })
         # 资源信息写进 Redis —— `Job` 对象不持有这些字段。
         # **校验和一起写** —— 落库阶段直接用它，不再重读文件计算。
@@ -1129,7 +1153,9 @@ class JobRunner:
         if checksum:
             resource_fields["sha256"] = checksum
         await task_state.write_resource(job.task_id, **resource_fields)
-        await self._set_state(job, task_state.STATE_PENDING, 0,
+        # 视频任务上传完成即 100%（阶段一），书籍任务沿用 0 起步。
+        await self._set_state(job, task_state.STATE_PENDING,
+                              100 if is_video else 0,
                               "上传完成，准备生成笔记",
                               detail_key="job.detail.uploadReady")
         self._enqueue(task_id, job, "用户上传", bytes=byte_count)
@@ -1456,6 +1482,8 @@ class JobRunner:
                     record.get("stage1_progress"))
                 job.stage2_progress = _read_optional_int(
                     record.get("stage2_progress"))
+                job.stage3_progress = _read_optional_int(
+                    record.get("stage3_progress"))
                 job.stage1_detail = record.get("stage1_detail") or ""
                 job.stage2_detail = record.get("stage2_detail") or ""
                 # 翻译键与参数也从 Redis 读回来 —— 重启后
@@ -2188,9 +2216,16 @@ class JobRunner:
         if state in (task_state.STATE_FAILED, task_state.STATE_PAUSED,
                      task_state.STATE_INTERRUPTED,
                      task_state.STATE_CANCELLED):
-            stage = (task_state.STAGE_NOTE
-                     if (job.stage2_progress or 0) > 0
-                     else task_state.STAGE_ACQUIRE)
+            # 视频任务在提取字幕阶段失败/暂停时，失败段是字幕阶段，
+            # 不是上传阶段 —— 选错段会把已完成的上传进度清零。
+            if (job.video_id and (job.stage2_progress or 0) == 0
+                    and (job.stage3_progress is not None
+                         or (job.stage1_progress or 0) >= 100)):
+                stage = task_state.STAGE_TRANSCRIBE
+            else:
+                stage = (task_state.STAGE_NOTE
+                         if (job.stage2_progress or 0) > 0
+                         else task_state.STAGE_ACQUIRE)
         else:
             stage = task_state.STATE_STAGE.get(state)
 

@@ -69,8 +69,11 @@ async def _merge_running_tasks(video_id: int, owner_id: int,
         if task.get("is_deleted") or (task.get("state") or "") in terminal:
             continue
         task_owner = int(task.get("owner_id") or 0)
-        # 只列当前用户自己的任务，和笔记列表的可见性保持一致。
-        if not owner_id or task_owner != owner_id:
+        # 只列当前用户的任务，和笔记列表的可见性保持一致。
+        # 未登录时 owner_id 是 0：只放 owner 0 的任务（与任务列表
+        # 接口对匿名请求的口径一致），不能因为未登录就全跳过，
+        # 否则视频页初始条目为空、进度卡绑不到任何任务。
+        if task_owner != owner_id:
             continue
         note_id = task.get("note_id") or task.get("video_note_id") or ""
         running.append({

@@ -183,14 +183,27 @@
 
   /* ---------------------------------------------------------- 上传 */
 
-  /** 单文件大小上限。200 MB。 */
+  /** 书籍单文件大小上限。200 MB。 */
   const MAX_FILE_BYTES = 200 * 1024 * 1024;
+
+  /** 视频单文件大小上限。500 MB。 */
+  const MAX_VIDEO_FILE_BYTES = 500 * 1024 * 1024;
+
+  const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v'];
+
+  /** 按扩展名取单文件上限：视频 500 MB，书籍 200 MB。 */
+  function maxBytesForFile(file) {
+    const name = (file && file.name || '').toLowerCase();
+    const dot = name.lastIndexOf('.');
+    const suffix = dot >= 0 ? name.slice(dot) : '';
+    return VIDEO_EXTENSIONS.indexOf(suffix) >= 0 ? MAX_VIDEO_FILE_BYTES : MAX_FILE_BYTES;
+  }
 
   /** 一次最多上传的文件数。 */
   const MAX_FILES = 10;
 
   /** 允许的文件扩展名。 */
-  const ALLOWED_EXTENSIONS = ['.pdf', '.epub', '.txt', '.text', '.md'];
+  const ALLOWED_EXTENSIONS = ['.pdf', '.epub', '.txt', '.text', '.md', '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v'];
 
   /**
    * 上传队列里的一项。
@@ -272,10 +285,11 @@
     if (!file.size) {
       return t('upload.emptyFile', { name: name });
     }
-    if (file.size > MAX_FILE_BYTES) {
+    const limit = maxBytesForFile(file);
+    if (file.size > limit) {
       return t('upload.tooLarge', {
         name: name,
-        max: Math.round(MAX_FILE_BYTES / 1024 / 1024),
+        max: Math.round(limit / 1024 / 1024),
       });
     }
     return '';

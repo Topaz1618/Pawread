@@ -98,12 +98,25 @@
       background: rgba(22, 28, 39, 0.14); border-radius: 999px;
     }
     .subtitle-scroll::-webkit-scrollbar-track { background: transparent; }
+    /* 笔记卡内部滚动也要能看见滚动条：全局藏了，这里单独放回细条，
+       与字幕区同款；Firefox 用 scrollbar-width/color 兜底。 */
+    #panelNotes { scrollbar-width: thin; scrollbar-color: rgba(22, 28, 39, 0.18) transparent; }
+    #panelNotes::-webkit-scrollbar { display: block; width: 6px; }
+    #panelNotes::-webkit-scrollbar-thumb {
+      background: rgba(22, 28, 39, 0.18); border-radius: 999px;
+    }
+    #panelNotes::-webkit-scrollbar-thumb:hover { background: rgba(22, 28, 39, 0.32); }
+    #panelNotes::-webkit-scrollbar-track { background: transparent; }
     .pawrune-sanctuary-bg {
       background: radial-gradient(130% 90% at 50% -10%, #fce7f3 0%, #f3e8ff 40%, #faf5ff 75%, #ffffff 100%) fixed;
     }
-      #panelNotes .md h2.md-collapsible { cursor: pointer; user-select: none; }
-    #panelNotes .md h2.md-collapsible::before { content: '▾'; display: inline-block; margin-right: 6px; transition: transform .15s ease; color: #9d5b74; }
-    #panelNotes .md h2.md-collapsed::before { transform: rotate(-90deg); }
+      #panelNotes .md h2.md-collapsible,
+    #panelNotes .md h3.md-collapsible { cursor: pointer; user-select: none; }
+    #panelNotes .md h2.md-collapsible::before,
+    #panelNotes .md h3.md-collapsible::before { content: '▾'; display: inline-block; margin-right: 6px; transition: transform .15s ease; color: #9d5b74; }
+    #panelNotes .md h2.md-collapsed::before,
+    #panelNotes .md h3.md-collapsed::before { transform: rotate(-90deg); }
+    #panelNotes .md h3.md-collapsible::before { margin-right: 4px; font-size: 12px; }
     #panelNotes .md .md-collapsed-hidden { display: none !important; }
   </style>
 <style></style></head>

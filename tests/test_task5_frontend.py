@@ -248,7 +248,7 @@ class Task5UploadContractTest(unittest.TestCase):
         match = re.search(r"const ALLOWED_EXTENSIONS = \[(.*?)\];",
                           self.script, re.S)
         self.assertIsNotNone(match, "没找到前端 ALLOWED_EXTENSIONS")
-        frontend = set(re.findall(r"'(\.[a-z]+)'", match.group(1)))
+        frontend = set(re.findall(r"'(\.[a-z0-9]+)'", match.group(1)))
         self.assertTrue(frontend, "没解析出前端扩展名")
         self.assertEqual(frontend, set(ALLOWED_EXTENSIONS),
                          "前后端允许的扩展名不一致")

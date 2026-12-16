@@ -64,12 +64,17 @@
     return Object.keys(chunks).map(Number).sort((a, b) => a - b)
       .map((index) => chunks[index]).join('\n');
   }
-  let watchedTaskId = '';
+  // 首页任务卡跳来时 URL 带 ?task_id=；直接打开 /videonotes/<id> 时
+  // 用页面初始条目里的第一个任务。两者都没有才留空，由首个 WS
+  // 快照绑定，避免进度消息因「不是当前任务」被 onJob 丢弃。
+  const initialTaskId = new URLSearchParams(location.search).get('task_id') || '';
+  const initialNoteTask = ((info && info.notes) || []).find((entry) => entry && entry.task_id);
+  let watchedTaskId = initialTaskId || (initialNoteTask && initialNoteTask.task_id) || '';
   // 每个任务的最新 WebSocket 状态都留一份，切换下拉项时才能立刻
   // 渲染那一项自己的进度，而不是继续显示上一次选中的任务。
   const taskStates = {};
   let currentNoteId = Number(info && info.note_id) || 0;
-  let currentTaskId = '';
+  let currentTaskId = watchedTaskId;
 
   /* ---------------------------------------------------------- 顶栏账号区 */
 
@@ -1062,14 +1067,48 @@
    */
 
   /**
-   * 给 Markdown 的 h2 章节绑定收起/展开（只收 h2）。
-   * 点击 h2 折叠其后到下一个 h1/h2 之前的所有兄弟节点；再次点击展开。
+   * 按当前折叠状态重算每个节点的显隐。
+   *
+   * **为什么不逐个 toggle**：h3 在 h2 折叠区里时，若只按 h3 自己的
+   * 状态强制显隐，会把 h2 已藏的内容放出来。改成顺排一遍：
+   * h2 标题本身不被上一段 h2 藏住，h3 标题只受当前 h2 管，
+   * 正文受它前面最近的 h2 与 h3 双重管（任一折叠即隐藏）。
+   *
+   * @param {HTMLElement} container 笔记容器。
+   */
+  function refreshMarkdownCollapse(container) {
+    const md = container.querySelector('.md');
+    if (!md) return;
+    let h2Collapsed = false;
+    let h3Collapsed = false;
+    Array.from(md.children).forEach((node) => {
+      if (node.tagName === 'H1') {
+        h2Collapsed = false;
+        h3Collapsed = false;
+        node.classList.remove('md-collapsed-hidden');
+      } else if (node.tagName === 'H2') {
+        h2Collapsed = node.classList.contains('md-collapsed');
+        h3Collapsed = false;
+        node.classList.remove('md-collapsed-hidden');
+      } else if (node.tagName === 'H3') {
+        node.classList.toggle('md-collapsed-hidden', h2Collapsed);
+        h3Collapsed = node.classList.contains('md-collapsed');
+      } else {
+        node.classList.toggle('md-collapsed-hidden', h2Collapsed || h3Collapsed);
+      }
+    });
+  }
+
+  /**
+   * 给 Markdown 的 h2/h3 章节绑定收起/展开。
+   * 点击 h2 折叠到下一个 h1/h2 之前；点击 h3 折叠到下一个 h1/h2/h3
+   * 之前；再次点击展开。嵌套显隐统一走 refreshMarkdownCollapse。
    * 流式追加时重新渲染会重绑，默认展开。
    * @param {HTMLElement} container 笔记容器。
    */
   function bindMarkdownCollapse(container) {
     if (!container) return;
-    container.querySelectorAll('.md h2').forEach((heading) => {
+    container.querySelectorAll('.md h2, .md h3').forEach((heading) => {
       heading.classList.add('md-collapsible');
       heading.setAttribute('role', 'button');
       heading.setAttribute('tabindex', '0');
@@ -1077,11 +1116,7 @@
       const toggle = () => {
         const collapsed = heading.classList.toggle('md-collapsed');
         heading.setAttribute('aria-expanded', String(!collapsed));
-        let node = heading.nextElementSibling;
-        while (node && !['H1', 'H2'].includes(node.tagName)) {
-          node.classList.toggle('md-collapsed-hidden', collapsed);
-          node = node.nextElementSibling;
-        }
+        refreshMarkdownCollapse(container);
         scheduleGrowNotesPanel();
       };
       heading.addEventListener('click', toggle);
@@ -1526,15 +1561,22 @@
     // **必须处理它**：断线期间错过的进度只在快照里有，
     // 丢掉的话重连后进度条会一直停在断线前的位置。
     subscribeJobs((jobs) => {
-      const mine = (jobs || []).filter((job) => job.video_id === info.mysql_id);
+      const mine = (jobs || []).filter((job) => Number(job.video_id) === Number(info.mysql_id));
       // 全量快照里包含所有语言的任务：每条都要存下来，否则点击
       // 下拉项时没有那一项的进度可以渲染。
       mine.forEach((job) => {
         storeJobState(job);
         syncRunningLangOption(job);
       });
-      const selected = mine.find((job) => job.task_id === watchedTaskId)
-        || mine[0];
+      let selected = mine.find((job) => job.task_id === watchedTaskId);
+      if (!selected && !watchedTaskId && mine.length) {
+        // 页面刚打开、尚未选中任何任务时默认跟随首条：没有笔记、
+        // 任务正在跑时 watchedTaskId 为空，若不绑定，后续增量会
+        // 被 onJob 以「不是当前任务」丢弃，Stage 2 永停 0%。
+        watchedTaskId = mine[0].task_id;
+        currentTaskId = watchedTaskId;
+        selected = mine[0];
+      }
       if (selected) onJob(selected);
     }, onJob, onTranscript, onNoteDelta);
   }
