@@ -17,7 +17,7 @@ from typing import Any, Dict, List
 import tornado.web
 
 from ..logging_util import log as log_event
-from .errors import ApiErrorCode, DEFAULT_STATUS
+from .errors import ApiErrorCode, DEFAULT_STATUS, resolve_code
 
 #: 请求参数里不能进日志的字段名片段（不区分大小写）。
 #:
@@ -151,7 +151,7 @@ class BaseHandler(tornado.web.RequestHandler):
         self.set_header("Content-Type", "application/json; charset=UTF-8")
         self.finish(json.dumps(data, ensure_ascii=False))
 
-    def write_error(self, code: ApiErrorCode, status: int = 0,
+    def write_error(self, code: Any, status: int = 0,
                     **params: Any) -> None:
         """写带错误码的 JSON 响应。
 
@@ -159,11 +159,25 @@ class BaseHandler(tornado.web.RequestHandler):
         后端写死的中文文案曾在英文界面直接显示给用户看。
         错误码统一定义在 :mod:`pawread.web.errors`。
 
+        **同时兼容 Tornado 自己的错误路径**：路由上没有实现的方法
+        （例如对只支持 GET 的接口发 HEAD）会让 Tornado 调
+        `write_error(405, exc_info=...)`。第一个参数是整数，
+        `exc_info` 里还带着异常类 —— 直接塞进 JSON 会抛
+        `TypeError`，把原始错误盖住。所以这里：整数状态码转成
+        `HTTP_STATUS` 错误码，`exc_info` 一律丢弃。
+
         Args:
-            code: 错误码（:class:`ApiErrorCode` 成员）。
+            code: 错误码（枚举成员、数字码字符串）或 Tornado 的 HTTP 状态码。
             status: HTTP 状态码。传 0 时取该错误码的默认状态码。
             **params: 错误的参数，例如 `max`、`count`。
         """
+        params.pop("exc_info", None)
+        if isinstance(code, int):
+            status = code
+            code = ApiErrorCode.HTTP_STATUS
+            params.setdefault("status", status)
+        else:
+            code = resolve_code(code)
         payload: Dict[str, Any] = {"error_code": str(code)}
         if params:
             payload["error_params"] = params

@@ -16,6 +16,7 @@
 - `6xxx` 模型与 Key
 - `7xxx` 账号
 - `8xxx` 数据写入
+- `9xxx` 视频
 
 **数字一旦发出不要改**：前端文案表、日志、旧客户端的处理都按它对应。
 新增错误只用新数字，删除的错误把数字留空，不复用。
@@ -37,6 +38,7 @@ class ApiErrorCode(StrEnum):
     MODEL_REQUIRED = "1005"
     USERNAME_EMPTY = "1006"
     TOO_MANY_BOOKS = "1007"
+    HTTP_STATUS = "1008"
 
     # ---- 2xxx 书籍 -----------------------------------------------
     BOOK_NOT_FOUND = "2001"
@@ -70,6 +72,7 @@ class ApiErrorCode(StrEnum):
     INVALID_FILE_SIZE_FILENAME = "4012"
     FILE_TOO_LARGE_FILENAME = "4013"
     TOO_MANY_FILES = "4014"
+    FILE_TOO_LARGE = "4015"
 
     # ---- 5xxx 笔记 -----------------------------------------------
     NOTE_NOT_FOUND = "5001"
@@ -88,6 +91,13 @@ class ApiErrorCode(StrEnum):
     # ---- 8xxx 数据写入 -------------------------------------------
     DELETE_FAILED = "8001"
 
+    # ---- 9xxx 视频 -----------------------------------------------
+    VIDEO_ID_INVALID = "9001"
+    VIDEO_NOT_FOUND = "9002"
+    VIDEO_FILE_MISSING = "9003"
+    VIDEO_TRANSCRIBE_RUNNING = "9004"
+    VIDEO_TRANSCRIBE_NO_KEY = "9005"
+
 
 #: 每个错误码默认的 HTTP 状态码。`write_error` 不显式传状态码时取它。
 DEFAULT_STATUS: Dict[ApiErrorCode, int] = {
@@ -99,6 +109,7 @@ DEFAULT_STATUS: Dict[ApiErrorCode, int] = {
     ApiErrorCode.MODEL_REQUIRED: 400,
     ApiErrorCode.USERNAME_EMPTY: 400,
     ApiErrorCode.TOO_MANY_BOOKS: 400,
+    ApiErrorCode.HTTP_STATUS: 400,
 
     ApiErrorCode.BOOK_NOT_FOUND: 404,
     ApiErrorCode.BOOK_FORBIDDEN: 403,
@@ -129,6 +140,7 @@ DEFAULT_STATUS: Dict[ApiErrorCode, int] = {
     ApiErrorCode.INVALID_FILE_SIZE_FILENAME: 400,
     ApiErrorCode.FILE_TOO_LARGE_FILENAME: 400,
     ApiErrorCode.TOO_MANY_FILES: 400,
+    ApiErrorCode.FILE_TOO_LARGE: 400,
 
     ApiErrorCode.NOTE_NOT_FOUND: 404,
     ApiErrorCode.NOTE_ID_INVALID: 400,
@@ -143,6 +155,12 @@ DEFAULT_STATUS: Dict[ApiErrorCode, int] = {
     ApiErrorCode.TEST_KEY_FAILED: 400,
 
     ApiErrorCode.DELETE_FAILED: 400,
+
+    ApiErrorCode.VIDEO_ID_INVALID: 400,
+    ApiErrorCode.VIDEO_NOT_FOUND: 404,
+    ApiErrorCode.VIDEO_FILE_MISSING: 404,
+    ApiErrorCode.VIDEO_TRANSCRIBE_RUNNING: 409,
+    ApiErrorCode.VIDEO_TRANSCRIBE_NO_KEY: 400,
 }
 
 

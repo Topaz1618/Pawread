@@ -87,6 +87,15 @@ NOTE_STATUS = ("none", "partial", "complete")
 #: - `public`  —— 所有人可见，前提是所属书籍也公开
 NOTE_VISIBILITY = ("private", "public")
 
+#: 转录内容的来源。
+#: - `embedded_subtitle` —— 视频容器里自带的软字幕
+#: - `external_subtitle` —— 用户另外提供的字幕文件
+#: - `asr`               —— 用 faster-whisper 识别音轨得到的
+TRANSCRIPT_SOURCE = ("embedded_subtitle", "external_subtitle", "asr")
+
+#: 转录完成度，与 `NOTE_STATUS` 同语义。
+TRANSCRIPT_STATUS = ("none", "partial", "complete")
+
 
 class Base(DeclarativeBase):
     """所有表的基类。"""
@@ -700,6 +709,11 @@ class ReadingTask(Base):
     book_version_id: Mapped[Optional[int]] = mapped_column(Integer,
                                                           nullable=True)
     note_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    #: 视频任务的关联 id。书籍任务这两列为 NULL。
+    #: 任务表由书籍与视频共享，业务行的区分靠这两列。
+    video_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    video_note_id: Mapped[Optional[int]] = mapped_column(Integer,
+                                                        nullable=True)
     #: 任务状态，见 `task_state.STATE_*`。
     state: Mapped[str] = mapped_column(String(32), default="pending",
                                       nullable=False)
@@ -733,6 +747,8 @@ class ReadingTask(Base):
         Index("idx_reading_task_state", "state"),
         Index("idx_reading_task_book", "book_id"),
         Index("idx_reading_task_note", "note_id"),
+        Index("idx_reading_task_video", "video_id"),
+        Index("idx_reading_task_video_note", "video_note_id"),
     )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -752,6 +768,8 @@ class ReadingTask(Base):
             "book_id": self.book_id,
             "book_version_id": self.book_version_id,
             "note_id": self.note_id,
+            "video_id": self.video_id,
+            "video_note_id": self.video_note_id,
             "state": self.state,
             "stage": self.stage,
             "progress": self.progress,
@@ -830,5 +848,376 @@ class TaskChunk(Base):
             "note_sha256": self.note_sha256,
             "error": self.error,
             "created_time": str(self.created_time or ""),
+            "updated_time": str(self.updated_time or ""),
+        }
+
+
+# ===========================================================================
+# 视频侧
+# ===========================================================================
+#
+# 业务表与书籍分开：`video → user_video → video_note`，
+# 共享的是 CAS 存储、Redis 队列、`reading_task` / `task_chunk`
+# 与 LLM 笔记引擎，而不是业务行。
+#
+# **为什么不复用 `book` / `book_version`**：视频后续要长出
+# 时长、播放进度、字幕轨、说话人、OCR 等字段，塞进书籍表会让
+# 两边业务的字段互相污染，查询条件也越缠越复杂。
+
+
+class Video(Base):
+    """视频资源表。
+
+    一行 = 一个视频文件资源，**全局唯一**，由文件 SHA256 判定。
+    与 `Book` 的区别：视频不做「作品」抽象，一个物理文件就是
+    一条资源记录，时长、格式、文件信息都放在这里。
+    """
+
+    __tablename__ = "video"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    #: 创建者 id。`0` 表示系统公共库。与 `book.owner_id` 同义：
+    #: 只是创建者，所有权在 `user_video`。
+    owner_id: Mapped[int] = mapped_column(Integer, default=0,
+                                         nullable=False)
+    #: 原始标题（通常是上传的文件名去掉扩展名）。
+    title: Mapped[str] = mapped_column(String(255), default="",
+                                      nullable=False)
+    #: 文件在 CAS 存储里的路径。
+    file_path: Mapped[str] = mapped_column(String(512), default="",
+                                          nullable=False)
+    file_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 文件内容校验和。相同内容全系统只存一份、只落一行。
+    file_sha256: Mapped[Optional[str]] = mapped_column(String(64),
+                                                      nullable=True)
+    #: 容器格式：`mp4` / `mkv` / `mov` / `webm` 等。
+    file_format: Mapped[str] = mapped_column(String(16), default="",
+                                            nullable=False)
+    #: 视频本身的语言（音轨语言）。
+    language: Mapped[str] = mapped_column(String(16), default="und",
+                                         nullable=False)
+    #: 总时长，毫秒。`0` 表示未知。
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    #: 画面宽高与音轨信息，便于列表页直接展示。
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    has_audio: Mapped[bool] = mapped_column(Boolean, default=True)
+    has_subtitle: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: 上传者与上传时间。`0` 表示非上传来源。
+    uploader_id: Mapped[int] = mapped_column(Integer, default=0,
+                                            nullable=False)
+    uploaded_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        # **文件内容是全局身份** —— 同一份文件全系统只落一行。
+        # 唯一约束把并发去重交给数据库，而不是先查后插。
+        Index("idx_video_sha256", "file_sha256", unique=True),
+        Index("idx_video_owner", "owner_id"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "owner_id": self.owner_id,
+            "title": self.title,
+            "file_path": self.file_path,
+            "file_bytes": self.file_bytes,
+            "file_sha256": self.file_sha256 or "",
+            "file_format": self.file_format,
+            "language": self.language,
+            "duration_ms": self.duration_ms,
+            "width": self.width,
+            "height": self.height,
+            "has_audio": bool(self.has_audio),
+            "has_subtitle": bool(self.has_subtitle),
+            "uploader_id": self.uploader_id,
+            "uploaded_time": str(self.uploaded_time or ""),
+            "created_time": str(self.created_time or ""),
+            "updated_time": str(self.updated_time or ""),
+        }
+
+
+class UserVideo(Base):
+    """用户与视频的关联表。
+
+    与 `UserBook` 完全同构：一行 = 某个用户关联了某个视频，
+    `visibility` 只管自己这一行，`is_deleted` 是软删。
+    """
+
+    __tablename__ = "user_video"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    video_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: `creator` 建立资源记录者，`owner` 后来关联者。
+    role: Mapped[str] = mapped_column(
+        Enum(*USER_BOOK_ROLE, name="user_video_role"),
+        default="owner", nullable=False)
+    #: 这个用户自己的可见性选择。
+    visibility: Mapped[str] = mapped_column(
+        Enum(*BOOK_VISIBILITY, name="user_video_visibility"),
+        default="private", nullable=False)
+    is_deleted: Mapped[int] = mapped_column(Integer, default=0,
+                                           nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_user_video_user_video", "user_id", "video_id", unique=True),
+        Index("idx_user_video_video", "video_id"),
+        Index("idx_user_video_user_active", "user_id", "is_deleted"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "video_id": self.video_id,
+            "role": self.role,
+            "visibility": self.visibility,
+            "is_deleted": self.is_deleted,
+            "created_time": str(self.created_time or ""),
+            "updated_time": str(self.updated_time or ""),
+        }
+
+
+class VideoTranscript(Base):
+    """视频转录表。
+
+    一行 = 某个视频的一种语言转录（可能来自内嵌字幕，也可能是 ASR）。
+    与 `Note` 的区别：转录是**内容层**（字幕原文、时间戳），
+    笔记是**加工层**（LLM 总结），两者分开存。
+
+    完整转录的 JSON 落在磁盘上（`file_path`），
+    段落级数据需要播放同步时才写入 `VideoSegment`。
+    """
+
+    __tablename__ = "video_transcript"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    video_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 转录语言。
+    language: Mapped[str] = mapped_column(String(16), default="und",
+                                          nullable=False)
+    #: 来源，见 `TRANSCRIPT_SOURCE`。
+    source: Mapped[str] = mapped_column(
+        Enum(*TRANSCRIPT_SOURCE, name="transcript_source"),
+        default="asr", nullable=False)
+    #: 完成度，见 `TRANSCRIPT_STATUS`。
+    status: Mapped[str] = mapped_column(
+        Enum(*TRANSCRIPT_STATUS, name="transcript_status"),
+        default="none", nullable=False)
+    #: 转录 JSON 的磁盘路径与大小。
+    file_path: Mapped[Optional[str]] = mapped_column(String(512),
+                                                     nullable=True)
+    file_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 转录文件的 SHA256，完成时校验用。
+    file_sha256: Mapped[str] = mapped_column(String(64), default="",
+                                            nullable=False)
+    #: 总段数 / 已完成段数。断点续传按段恢复。
+    segment_total: Mapped[int] = mapped_column(Integer, default=0)
+    segment_done: Mapped[int] = mapped_column(Integer, default=0)
+    #: 使用的模型名（ASR 时），内嵌字幕时为空。
+    model_name: Mapped[str] = mapped_column(String(64), default="",
+                                           nullable=False)
+    #: 贡献者 id，与 note 的语义一致。
+    contributor_id: Mapped[Optional[int]] = mapped_column(Integer,
+                                                          nullable=True)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    completed_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        # 一个视频一种语言一条转录记录。
+        Index("idx_transcript_video_language", "video_id", "language",
+              unique=True),
+        Index("idx_transcript_status", "status"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "video_id": self.video_id,
+            "language": self.language,
+            "source": self.source,
+            "status": self.status,
+            "file_path": self.file_path or "",
+            "file_bytes": self.file_bytes,
+            "file_sha256": self.file_sha256 or "",
+            "segment_total": self.segment_total,
+            "segment_done": self.segment_done,
+            "model_name": self.model_name,
+            "contributor_id": self.contributor_id,
+            "created_time": str(self.created_time or ""),
+            "completed_time": str(self.completed_time or ""),
+            "updated_time": str(self.updated_time or ""),
+        }
+
+
+class VideoSegment(Base):
+    """视频字幕片段表（按需启用）。
+
+    一行 = 一条带时间戳的字幕。播放器靠它做字幕同步与高亮：
+    `currentTime` 落在 `[start_ms, end_ms]` 的段被高亮。
+
+    **为什么按需**：只生成笔记时，转录 JSON 文件就够了；
+    要做播放同步、可点击时间码、多字幕切换时才需要逐段落库。
+    """
+
+    __tablename__ = "video_segment"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    transcript_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 段序号，从 0 起，与 JSON 中的顺序一致。
+    segment_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 起止时间，毫秒。
+    start_ms: Mapped[int] = mapped_column(Integer, default=0)
+    end_ms: Mapped[int] = mapped_column(Integer, default=0)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: 字幕译文（双语字幕的第二行）。空串表示没有译文。
+    #: **只存译文，原文仍在 `text`**：显示时只要两行都能拿到，
+    #: 又不用为同一段建两行。
+    translated_text: Mapped[str] = mapped_column(Text, default="",
+                                                nullable=False)
+    #: 说话人标签（可选，做说话人分离时填）。
+    speaker: Mapped[str] = mapped_column(String(32), default="",
+                                        nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_segment_transcript_index", "transcript_id",
+              "segment_index", unique=True),
+        Index("idx_segment_transcript_time", "transcript_id", "start_ms"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "transcript_id": self.transcript_id,
+            "segment_index": self.segment_index,
+            "start_ms": self.start_ms,
+            "end_ms": self.end_ms,
+            "text": self.text,
+            "translated_text": self.translated_text,
+            "speaker": self.speaker,
+            "created_time": str(self.created_time or ""),
+        }
+
+
+class VideoNote(Base):
+    """视频笔记表。
+
+    一行 = 某个用户对一个视频的一种语言笔记。与 `Note` 的规则
+    一致：唯一键 `(video_id, user_id, language)`，名额由
+    `db.claim_video_note` 在事务里校验，`visibility` 公开的前提是
+    `user_video` 也公开。
+
+    **为什么不和 `note` 合并**：`note` 绑 `book_version_id`，
+    视频笔记绑 `video_id` 与转录记录。合并成多态外键
+    （`resource_type` + `resource_id`）后 MySQL 无法保证
+    `resource_id` 引用正确，拆开反而更容易保证完整性。
+    """
+
+    __tablename__ = "video_note"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                   autoincrement=True)
+    video_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 生成这份笔记所依据的转录记录。
+    transcript_id: Mapped[Optional[int]] = mapped_column(Integer,
+                                                         nullable=True)
+    user_id: Mapped[int] = mapped_column(Integer, default=0,
+                                        nullable=False)
+    visibility: Mapped[str] = mapped_column(
+        Enum(*NOTE_VISIBILITY, name="video_note_visibility"),
+        default="private", nullable=False)
+    is_deleted: Mapped[int] = mapped_column(Integer, default=0,
+                                           nullable=False)
+    deleted_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
+    language: Mapped[str] = mapped_column(String(16), default="cn",
+                                          nullable=False)
+    status: Mapped[str] = mapped_column(
+        Enum(*NOTE_STATUS, name="video_note_status"),
+        default="none", nullable=False)
+    file_path: Mapped[Optional[str]] = mapped_column(String(512),
+                                                     nullable=True)
+    file_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    chunk_total: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_done: Mapped[int] = mapped_column(Integer, default=0)
+    prompt_version: Mapped[str] = mapped_column(String(16), default="v3",
+                                               nullable=False)
+    contributor_id: Mapped[Optional[int]] = mapped_column(Integer,
+                                                          nullable=True)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+    completed_time: Mapped[Any] = mapped_column(DateTime, nullable=True)
+    updated_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_video_note_video_user_language", "video_id", "user_id",
+              "language", unique=True),
+        Index("idx_video_note_transcript", "transcript_id"),
+        Index("idx_video_note_status", "status"),
+        Index("idx_video_note_contributor", "contributor_id"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "video_id": self.video_id,
+            "transcript_id": self.transcript_id,
+            "user_id": self.user_id,
+            "visibility": self.visibility,
+            "is_deleted": self.is_deleted,
+            "deleted_time": str(self.deleted_time or ""),
+            "language": self.language,
+            "status": self.status,
+            "file_path": self.file_path or "",
+            "file_bytes": self.file_bytes,
+            "chunk_total": self.chunk_total,
+            "chunk_done": self.chunk_done,
+            "prompt_version": self.prompt_version,
+            "contributor_id": self.contributor_id,
+            "created_time": str(self.created_time or ""),
+            "completed_time": str(self.completed_time or ""),
             "updated_time": str(self.updated_time or ""),
         }

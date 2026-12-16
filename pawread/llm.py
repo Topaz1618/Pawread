@@ -74,7 +74,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import httpx
 
@@ -1767,6 +1767,255 @@ class LLMClient:
         finally:
             if reservation is not None:
                 await self.quota_gate.settle(reservation, actual_tokens)
+
+    async def complete_stream_async(self, prompt: str,
+                                    on_delta: Callable[[str], None],
+                                    model: Optional[str] = None,
+                                    search: bool = False,
+                                    json_output: bool = False,
+                                    max_tokens: int = 2048,
+                                    temperature: float = 0.3,
+                                    estimate: int = 0,
+                                    task_id: str = "") -> tuple:
+        """流式调用模型，逐段回调增量文本。**异步路径，带额度闸门。**
+
+        **与 `complete_async` 的唯一区别是拿到正文的方式**：
+        这里边收边回调 `on_delta`，返回的仍是 `(完整文本, LLMUsage)`
+        二元组，调用方收尾逻辑（清理、重试、落库）完全不用改。
+
+        **失败回退**：流式连接中断、端点不支持流式等情况下，
+        退回一次非流式的 `complete_async`，保证笔记不丢。
+
+        Args:
+            prompt: 用户提示词。
+            on_delta: 收到一段增量文本时回调。
+            model: 指定模型。缺省时按用户模型顺序或档位挑选。
+            search: 是否开启联网搜索（仅原生端点生效）。
+            json_output: 是否要求 JSON 输出。
+            max_tokens: 最大输出 token。
+            temperature: 采样温度。
+            estimate: 预估 token 消耗。额度预占也用它。
+            task_id: 任务 id。**只用于日志**。
+
+        Returns:
+            `(文本, LLMUsage)` 二元组。
+
+        Raises:
+            QuotaExhaustedError: 免费额度不足时抛出。
+            LLMError: 无可用模型或调用失败时抛出。
+        """
+        reservation = None
+        if self.quota_gate is not None and self.owner_id:
+            from .web.quota import QuotaExceeded
+            try:
+                reservation = await self.quota_gate.reserve(
+                    self.owner_id, self._estimate_tokens(prompt, max_tokens,
+                                                        estimate))
+            except QuotaExceeded as exc:
+                raise QuotaExhaustedError(exc.scope) from exc
+        actual_tokens = 0
+        try:
+            try:
+                result = await self._stream_async_impl(
+                    prompt, on_delta, model, search, json_output,
+                    max_tokens, temperature, estimate, task_id)
+            except LLMError as exc:
+                # 流式中途失败（连接断了、端点不支持）：
+                # 已经回调出去的增量收不回来，但完整结果必须保住。
+                _log("llm_stream_fallback", task_id,
+                     error=f"{type(exc).__name__}: {exc.message[:80]}")
+                result = await self._complete_async_impl(
+                    prompt, model, search, json_output, max_tokens,
+                    temperature, estimate, task_id)
+            actual_tokens = result[1].total_tokens
+            return result
+        finally:
+            if reservation is not None:
+                await self.quota_gate.settle(reservation, actual_tokens)
+
+    async def _stream_async_impl(self, prompt: str,
+                                 on_delta: Callable[[str], None],
+                                 model: Optional[str] = None,
+                                 search: bool = False,
+                                 json_output: bool = False,
+                                 max_tokens: int = 2048,
+                                 temperature: float = 0.3,
+                                 estimate: int = 0,
+                                 task_id: str = "") -> tuple:
+        """`complete_stream_async` 的实际实现，不含额度预占。
+
+        与 `_complete_async_impl` 共用模型选择、全局并发闸门
+        与额度错误处理；只把「发请求」换成 SSE 流式读取。
+
+        Args:
+            prompt: 用户提示词。
+            on_delta: 增量回调。
+            model: 指定模型。
+            search: 是否开启联网搜索。
+            json_output: 是否要求 JSON 输出。
+            max_tokens: 最大输出 token。
+            temperature: 采样温度。
+            estimate: 预估 token 消耗。
+            task_id: 任务 id。**只用于日志**。
+
+        Returns:
+            `(文本, LLMUsage)` 二元组。
+
+        Raises:
+            LLMError: 无可用模型或调用失败时抛出。
+        """
+        started = time.monotonic()
+        target, payload = self._build_payload(
+            prompt, model, search, json_output, max_tokens,
+            temperature, estimate)
+        payload["stream"] = True
+        payload.setdefault("parameters", {})["incremental_output"] = True
+
+        gate = global_gate()
+        await gate.acquire_async()
+        gate_wait_ms = int((time.monotonic() - started) * 1000)
+        try:
+            try:
+                content, raw_usage = await self._stream_text(payload, on_delta)
+            except LLMError as exc:
+                _log("llm_stream_error", task_id, model=target,
+                     error=exc.message[:120])
+                # 额度错误/端点不支持交给外层的回退与换模型逻辑。
+                raise
+        finally:
+            gate.release()
+
+        latency = int((time.monotonic() - started) * 1000)
+        usage = LLMUsage(
+            model=target,
+            prompt_tokens=int(raw_usage.get("input_tokens")
+                              or raw_usage.get("prompt_tokens") or 0),
+            completion_tokens=int(raw_usage.get("output_tokens")
+                                  or raw_usage.get("completion_tokens")
+                                  or len(content) // 2),
+            total_tokens=int(raw_usage.get("total_tokens") or 0),
+            latency_ms=latency,
+        )
+        if not usage.total_tokens:
+            usage.total_tokens = (usage.prompt_tokens
+                                  + usage.completion_tokens)
+        self._record_usage(usage)
+        _log("llm_stream_done", task_id, model=target, latency_ms=latency,
+             gate_wait_ms=gate_wait_ms,
+             prompt_tokens=usage.prompt_tokens,
+             completion_tokens=usage.completion_tokens,
+             content_chars=len(content))
+        return content, usage
+
+    async def _stream_text(self, payload: Dict[str, Any],
+                           on_delta: Callable[[str], None]) -> tuple:
+        """发流式请求并逐事件解析，返回 `(全文, 原始 usage)`。
+
+        **两个端点的 SSE 结构不同**：
+
+        - 原生端点：`{"output": {"choices": [{"message": {"content": ...}}]}}`
+          （开了 `incremental_output` 后 `content` 是增量）
+        - 兼容端点：`{"choices": [{"delta": {"content": ...}}]}`
+
+        缺凭据或端点不支持时抛 `LLMError`，由调用方回退。
+
+        Args:
+            payload: 原生端点格式的请求体（已置 `stream=True`）。
+            on_delta: 增量回调。
+
+        Returns:
+            `(累计全文, usage 字典)` 二元组。
+
+        Raises:
+            LLMError: 请求失败时抛出。
+        """
+        if self.base_url:
+            return await self._stream_lines(
+                f"{self.base_url}/chat/completions",
+                self._compat_payload(payload), on_delta, native=False)
+        if not self.api_key:
+            self._load_env()
+            self.api_key = get_str("DASHSCOPE_API_KEY")
+        if not self.api_key:
+            raise LLMError("缺少 DASHSCOPE_API_KEY，无法调用百炼模型")
+        headers = self._headers()
+        # 不加这个头，stream=true 也只返回一次性完整结果。
+        headers["X-DashScope-SSE"] = "enable"
+        return await self._stream_lines(
+            NATIVE_ENDPOINT, payload, on_delta, native=True,
+            headers=headers)
+
+    async def _stream_lines(self, url: str, payload: Dict[str, Any],
+                            on_delta: Callable[[str], None],
+                            native: bool,
+                            headers: Optional[Dict[str, str]] = None
+                            ) -> tuple:
+        """读取一条 SSE 流，边解析边回调。
+
+        Args:
+            url: 请求地址。
+            payload: 请求体。
+            on_delta: 增量回调。
+            native: 是否原生端点结构。
+            headers: 请求头；缺省用 `self._headers()`。
+
+        Returns:
+            `(累计全文, usage 字典)` 二元组。
+
+        Raises:
+            LLMError: 网络错误或服务端返回错误时抛出。
+        """
+        client = self._get_async_client()
+        pieces: List[str] = []
+        usage: Dict[str, Any] = {}
+        try:
+            async with client.stream("POST", url, json=payload,
+                                     headers=headers or self._headers()) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    self._raise_from_response(response)
+                async for line in response.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[len("data:"):].strip()
+                    if not data or data == "[DONE]":
+                        continue
+                    try:
+                        event = json.loads(data)
+                    except ValueError:
+                        continue
+                    if event.get("usage"):
+                        usage = event["usage"]
+                    delta = self._extract_delta(event, native)
+                    if delta:
+                        pieces.append(delta)
+                        on_delta(delta)
+        except httpx.HTTPError as exc:
+            raise LLMError(f"网络错误：{exc}") from exc
+        return "".join(pieces), usage
+
+    @staticmethod
+    def _extract_delta(event: Dict[str, Any], native: bool) -> str:
+        """从一条 SSE 事件里取增量正文。
+
+        Args:
+            event: 解析后的事件。
+            native: 是否原生端点结构。
+
+        Returns:
+            增量文本；没有正文时返回空串。
+        """
+        if native:
+            choices = (event.get("output") or {}).get("choices") or []
+            if choices:
+                content = (choices[0].get("message") or {}).get("content")
+                return content if isinstance(content, str) else ""
+            return ""
+        choices = event.get("choices") or []
+        if choices:
+            content = (choices[0].get("delta") or {}).get("content")
+            return content if isinstance(content, str) else ""
+        return ""
 
     def _estimate_tokens(self, prompt: str, max_tokens: int,
                          estimate: int) -> int:

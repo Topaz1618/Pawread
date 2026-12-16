@@ -112,32 +112,67 @@ def is_chinese_heavy(text: str) -> bool:
 def is_target_language(text: str, language_code: str) -> bool:
     """判断一段文本是否用了指定的目标语言。
 
-    **按目标语言自己的文字区间算** —— 拉丁字母系语言共用一套
-    文字区间，无法区分，只能判断「有没有拉丁字母」。
+    **按脚本（文字系统）判定主体，不是只数目标字母** —— 只数
+    「有没有拉丁字母」会放行中文正文：中文笔记夹带 maintainer、
+    equalizer 等英文术语就能凑满下限。故先按脚本族计数：目标
+    脚本须达到最小数，且不被另一脚本按 `detect_language` 的
+    优先规则压过（有汉字即判中文、假名出现即判日文）。拉丁语种
+    之间共用拉丁脚本，无法细分，只排除被汉字等主体脚本压过。
 
     Args:
         text: 待检查文本。
-        language_code: 目标语言代码。
+        language_code: 目标语言代码（`cn` 等别名按中文算）。
 
     Returns:
-        目标文字的数量达标时返回 True。
+        目标语言达标时返回 True。
     """
     body = text or ""
-    if language_code == "zh":
-        return len(CHINESE.findall(body)) >= MIN_TARGET_CHARS
-
-    ranges = language.SCRIPT_RANGES.get(language_code)
-    if not ranges:
-        # 不认识的语言代码 —— 不做判断，交给调用方按「通过」处理。
+    code = str(language_code or "").lower()
+    if code in ("cn", "zh-cn", "zh-hans", "zh_hans"):
+        code = "zh"
+    if code not in language.SCRIPT_RANGES:
         return True
-
-    count = 0
+    counts = {"han": 0, "kana": 0, "hangul": 0, "cyrillic": 0,
+              "arabic": 0, "devanagari": 0, "thai": 0, "latin": 0}
     for char in body:
         if not char.isalpha():
             continue
-        if any(language.in_range(char, item) for item in ranges):
-            count += 1
-    return count >= MIN_TARGET_CHARS
+        if language.in_range(char, language.HAN):
+            counts["han"] += 1
+        elif language.in_range(char, language.KANA):
+            counts["kana"] += 1
+        elif language.in_range(char, language.HANGUL):
+            counts["hangul"] += 1
+        elif language.in_range(char, language.CYRILLIC):
+            counts["cyrillic"] += 1
+        elif language.in_range(char, language.ARABIC):
+            counts["arabic"] += 1
+        elif language.in_range(char, language.DEVANAGARI):
+            counts["devanagari"] += 1
+        elif language.in_range(char, language.THAI):
+            counts["thai"] += 1
+        elif language.in_range(char, language.LATIN):
+            counts["latin"] += 1
+    if code == "zh":
+        return counts["han"] >= MIN_TARGET_CHARS and counts["kana"] == 0
+    if code == "ja":
+        return counts["kana"] >= MIN_TARGET_CHARS
+    if code == "ko":
+        return counts["hangul"] >= MIN_TARGET_CHARS
+    if code == "ru":
+        return counts["cyrillic"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    if code == "ar":
+        return counts["arabic"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    if code == "hi":
+        return counts["devanagari"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    if code == "th":
+        return counts["thai"] >= MIN_TARGET_CHARS and counts["han"] < MIN_TARGET_CHARS
+    # 拉丁字母语种（en/es/de/fr/...）：须有足够拉丁字母，
+    # 且没有被汉字主体压过（中文正文夹英文术语时汉字远超下限）。
+    return (counts["latin"] >= MIN_TARGET_CHARS
+            and counts["han"] < MIN_TARGET_CHARS
+            and counts["kana"] == 0
+            and counts["hangul"] < MIN_TARGET_CHARS)
 
 
 @dataclass
@@ -249,13 +284,15 @@ class BookNotes:
             Markdown 文本。
         """
         written = [c for c in self.chunks if not c.skipped and c.note]
+        labels = language.note_frame_labels(lang)
 
         # 按章名分组。同一章被切成多块时（长章节会二次切分），
         # 目录里应该只占一行，正文也应该合成一节 ——
         # 否则会出现三行同名「ONE. The Basics」，锚点也重复。
         groups: List[Tuple[str, List[ChunkNote]]] = []
         for chunk in written:
-            name = (chunk.chapter or "").strip() or f"片段 {chunk.chunk_index + 1}"
+            name = (chunk.chapter or "").strip() or language.segment_label(
+                lang, chunk.chunk_index + 1)
             if groups and groups[-1][0] == name:
                 groups[-1][1].append(chunk)
             else:
@@ -263,18 +300,19 @@ class BookNotes:
 
         lines = [f"# {self.title}", ""]
         if source:
-            lines.append(f"> 来源：`{source}`")
+            lines.append(f"> {labels['source']}: `{source}`")
         stats = self.stats or {}
         lines.append(
-            f"> 有效章节 {len(groups)}/{len(self.chunks)}　"
-            f"跳过 {stats.get('skipped', 0)} 块　"
-            f"token 合计 {stats.get('total_tokens', 0)}")
+            "> " + labels["stats"].format(
+                effective=len(groups), total=len(self.chunks),
+                skipped=stats.get('skipped', 0),
+                tokens=stats.get('total_tokens', 0)))
         lines.append("")
 
         if groups:
-            lines.append("## 目录")
+            lines.append(f"## {labels['contents']}")
             lines.append("")
-            lines.append("| # | 章节 | 要点预览 |")
+            lines.append(f"| # | {labels['chapter']} | {labels['highlights_preview']} |")
             lines.append("|---|---|---|")
             for i, (name, group) in enumerate(groups, 1):
                 anchor = _anchor(name)
@@ -283,7 +321,7 @@ class BookNotes:
             lines.append("")
 
         if self.merged:
-            lines.append("## 全书整合")
+            lines.append(f"## {labels['merged_notes']}")
             lines.append("")
             lines.append(demote_headings(self.merged))
             lines.append("")
@@ -775,6 +813,9 @@ def read_chunks(client: LLMClient,
         prompt_version: 生成笔记的提示词版本。
         judge_version: 判断提示词的版本。
         judge: 是否先判断是否值得记。
+        accept_skip: 是否认模型在生成阶段输出的 SKIP 标记。
+            **视频字幕传 False**：字幕已经过判断，模型偶尔会对口语内容
+            误判 SKIP，认了就会整块没有产出。
         skip_insufficient: 是否跳过内容不足的块。
         chapter_titles: 块序号 → `(标题, 译名)`。来自配置文件的章节表。
         note_language: 笔记输出语言代码。用户选定的目标语言。
@@ -934,9 +975,11 @@ async def read_chunks_resumable(client: LLMClient,
                                 prompt_version: str = "generate_note",
                                 judge_version: str = "judge-v1",
                                 judge: bool = True,
+                                accept_skip: bool = True,
                                 skip_insufficient: bool = True,
                                 chapter_titles: Optional[Dict[int, Tuple[str, str]]] = None,
                                 on_progress: Optional[Callable[[int, int], None]] = None,
+                                on_chunk_delta: Optional[Callable[[int, str], None]] = None,
                                 note_language: str = "zh",
                                 source_language: Optional[str] = None
                                 ) -> List[ChunkNote]:
@@ -974,6 +1017,7 @@ async def read_chunks_resumable(client: LLMClient,
         prompt_version: 生成笔记的提示词版本。
         judge_version: 判断提示词的版本。
         judge: 是否先判断是否值得记。
+        accept_skip: 是否认生成阶段的 SKIP 标记。
         skip_insufficient: 是否跳过内容不足的块。
         chapter_titles: 块序号 → `(标题, 译名)`。
         on_progress: 每处理完一块调用一次，参数是 `(已完成块数, 总块数)`。
@@ -1110,7 +1154,12 @@ async def read_chunks_resumable(client: LLMClient,
                                          judge_version, judge,
                                          skip_insufficient, titles,
                                          note_language, source_language,
-                                         task_id=task_id)
+                                         task_id=task_id,
+                                         accept_skip=accept_skip,
+                                         on_delta=(
+                                             (lambda delta, _index=chunk.index:
+                                              on_chunk_delta(_index, delta))
+                                             if on_chunk_delta else None))
 
             # ★ LLM 调用回来了 —— 这一块耗时多少。
             chunk_ms = int((time.monotonic() - chunk_started) * 1000)
@@ -1237,7 +1286,10 @@ async def _read_one_chunk(client: LLMClient,
                            titles: Dict[int, Tuple[str, str]],
                            note_language: str = "zh",
                            source_language: Optional[str] = None,
-                           task_id: str = "") -> ChunkNote:
+                           task_id: str = "",
+                           accept_skip: bool = True,
+                           on_delta: Optional[Callable[[str], None]] = None
+                           ) -> ChunkNote:
     """处理单个文本块。
 
     逻辑与 `read_chunks()` 的循环体一致，单独拆出来是为了让
@@ -1250,6 +1302,7 @@ async def _read_one_chunk(client: LLMClient,
         prompt_version: 生成笔记的提示词版本。
         judge_version: 判断提示词的版本。
         judge: 是否先判断是否值得记。
+        accept_skip: 是否认生成阶段的 SKIP 标记。
         skip_insufficient: 是否跳过内容不足的块。
         titles: 块序号 → `(标题, 译名)`。
         note_language: 笔记输出语言代码。
@@ -1344,9 +1397,15 @@ async def _read_one_chunk(client: LLMClient,
     # 第二步：生成笔记
     prompt = loader.render("reader", prompt_version, **fields)
     try:
-        content, usage = await _complete_async(
-            client, prompt, task_id=task_id,
-            max_tokens=4000, temperature=0.2)
+        if on_delta is not None and hasattr(client, "complete_stream_async"):
+            # 流式：增量边到边回调，最终仍返回完整文本与用量。
+            content, usage = await client.complete_stream_async(
+                prompt, on_delta, task_id=task_id,
+                max_tokens=4000, temperature=0.2)
+        else:
+            content, usage = await _complete_async(
+                client, prompt, task_id=task_id,
+                max_tokens=4000, temperature=0.2)
     except QuotaExhaustedError:
         raise
     except Exception as exc:  # noqa: BLE001 - 单块失败不应中断整本
@@ -1365,7 +1424,7 @@ async def _read_one_chunk(client: LLMClient,
     # 「判断这段是否值得记」，模型会跳过它认为装饰的内容。
     # 不认这个标记的话，这一块会被记成「已完成但正文为空」，
     # 进度条走满了却什么都没产出。
-    if _is_skip(content):
+    if accept_skip and _is_skip(content):
         return ChunkNote(
             chunk_index=chunk.index,
             start_page=chunk.start_page,

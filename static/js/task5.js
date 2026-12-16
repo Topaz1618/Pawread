@@ -22,10 +22,24 @@
 
   /** 允许的文件扩展名 —— 与后端 pawread/web/upload.py 的
    * `ALLOWED_EXTENSIONS` 一致。 */
-  const ALLOWED_EXTENSIONS = ['.pdf', '.epub', '.txt', '.text', '.md'];
+  const ALLOWED_EXTENSIONS = ['.pdf', '.epub', '.txt', '.text', '.md', '.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v'];
 
-  /** 单个文件大小上限。200 MB —— 与后端 `MAX_UPLOAD_BYTES` 一致。 */
+  /** 视频扩展名 —— 与后端 `VIDEO_EXTENSIONS` 一致，任务卡据此分流三段进度。 */
+  const VIDEO_EXTENSIONS = ['.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v'];
+
+  /** 书籍单文件大小上限。200 MB —— 与后端 `MAX_UPLOAD_BYTES` 一致。 */
   const MAX_FILE_BYTES = 200 * 1024 * 1024;
+
+  /** 视频单文件大小上限。500 MB —— 与后端 `MAX_VIDEO_UPLOAD_BYTES` 一致。 */
+  const MAX_VIDEO_FILE_BYTES = 500 * 1024 * 1024;
+
+  /** 按扩展名取单文件上限：视频 500 MB，书籍 200 MB。 */
+  function maxBytesForFile(file) {
+    const name = (file && file.name || '').toLowerCase();
+    const dot = name.lastIndexOf('.');
+    const suffix = dot >= 0 ? name.slice(dot) : '';
+    return VIDEO_EXTENSIONS.indexOf(suffix) >= 0 ? MAX_VIDEO_FILE_BYTES : MAX_FILE_BYTES;
+  }
 
   /** 一次最多上传的文件数 —— 与后端 `MAX_UPLOAD_FILES` 一致。 */
   const MAX_FILES = 10;
@@ -65,6 +79,14 @@
     },
     verified: {
       icon: 'verified', group: 'active',
+      pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
+    },
+    transcribing: {
+      icon: 'subtitles', group: 'active',
+      pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
+    },
+    transcribed: {
+      icon: 'subtitles', group: 'active',
       pill: 'bg-[#fdf2f8] border-pink-200 text-[#9d5b74]', dot: 'bg-[#9d5b74]',
     },
     noting: {
@@ -327,9 +349,10 @@
     if (!file.size) {
       return t('t5.toastEmptyFile', { name: name });
     }
-    if (file.size > MAX_FILE_BYTES) {
+    const limit = maxBytesForFile(file);
+    if (file.size > limit) {
       return t('t5.toastTooLarge', {
-        name: name, max: Math.round(MAX_FILE_BYTES / 1024 / 1024),
+        name: name, max: Math.round(limit / 1024 / 1024),
       });
     }
     return '';
@@ -639,6 +662,39 @@
     return 0;
   }
 
+  /** 是否是视频任务 —— `video_id` 是权威信号；老任务没有它时看扩展名兜底。 */
+  function isVideoJob(job) {
+    if (job.video_id) return true;
+    const name = String(job.upload_filename || job.title || '').toLowerCase();
+    const dot = name.lastIndexOf('.');
+    return dot >= 0 && VIDEO_EXTENSIONS.indexOf(name.slice(dot)) >= 0;
+  }
+
+  /** 字幕阶段（视频任务中间段，内部 `stage3_progress`）的百分比。 */
+  function stage3Percent(job) {
+    if (typeof job.stage3_progress === 'number') return job.stage3_progress;
+    if (job.state === 'transcribed' || job.state === 'noting' || job.state === 'noted') return 100;
+    if (job.state === 'transcribing') return Number(job.overall_progress || job.progress) || 0;
+    return 0;
+  }
+
+  /** 字幕阶段说明文字。 */
+  function stage3Text(job) {
+    if (job.stage3_detail_key) {
+      return resolveDetail(job.stage3_detail_key, job.stage3_detail_params,
+                           job.stage3_detail || '', job.state);
+    }
+    return '';
+  }
+
+  /** 笔记下载地址 —— 视频笔记与书籍笔记是两张表、两个接口。 */
+  function noteDownloadHref(job) {
+    if (isVideoJob(job) && (job.video_note_id || job.note_id)) {
+      return `/api/video-notes/${encodeURIComponent(job.video_note_id || job.note_id)}?download=1`;
+    }
+    return job.note_id ? `/api/download/note/${encodeURIComponent(job.note_id)}` : '';
+  }
+
   /** 状态胶囊。 */
   function renderPill(state) {
     const s = STATE_STYLE[state] || STATE_STYLE.pending;
@@ -662,7 +718,7 @@
     const title = esc(displayTitle(job.title));
     const btns = [];
 
-    if (['uploading', 'searching', 'downloading', 'verifying', 'noting'].indexOf(s) >= 0) {
+    if (['uploading', 'searching', 'downloading', 'verifying', 'transcribing', 'noting'].indexOf(s) >= 0) {
       // ★ 上传中断待续传的任务 —— 给「继续上传」。
       // ★ 浏览器刷新后拿不到 `File` 对象（它不跨页面存活），
       // ★ 所以还是要用户重新选一次文件；但服务端按 `task_id`
@@ -684,18 +740,23 @@
       }
       btns.push(`<button type="button" data-action="retry" data-id="${id}" data-title="${title}" class="px-3.5 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">${esc(t('t5.actionRetry'))}</button>`);
     } else if (s === 'noted') {
+      if (isVideoJob(job) && job.video_id) {
+        const vhref = `/videonotes/${encodeURIComponent(job.video_id)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}`;
+        btns.push(`<a href="${vhref}" class="px-4 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all flex items-center gap-1 cursor-pointer"><span>${esc(t('t5.actionViewNote'))}</span><span class="material-symbols-outlined text-[14px]">north_east</span></a>`);
+      }
       // **优先用 `book_id`** —— `book_slug` 是旧字段，书名不同写法
       // 会生成同一个 slug，两条 book 的链接无法区分，打开的是
       // 哪一本要靠后端打分猜。`book_id` 是主键，指向确定。
       const slug = job.book_id ? String(job.book_id) : (job.book_slug || '');
-      if (slug) {
+      if (slug && !isVideoJob(job)) {
         // 带上 task_id —— 阅读页据此直接显示这条任务的版本，
         // 而不是按语言猜一个。
         const href = `/pawnotes/${encodeURIComponent(slug)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}`;
         btns.push(`<a href="${href}" class="px-4 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all flex items-center gap-1 cursor-pointer"><span>${esc(t('t5.actionViewNote'))}</span><span class="material-symbols-outlined text-[14px]">north_east</span></a>`);
       }
-      if (job.note_id) {
-        btns.push(`<a href="/api/download/note/${encodeURIComponent(job.note_id)}" class="px-3 py-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low text-[12px] font-semibold transition-all cursor-pointer">${esc(t('t5.actionDownloadNote'))}</a>`);
+      const dlHref = noteDownloadHref(job);
+      if (dlHref) {
+        btns.push(`<a href="${dlHref}" class="px-3 py-1.5 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low text-[12px] font-semibold transition-all cursor-pointer">${esc(t('t5.actionDownloadNote'))}</a>`);
       }
     }
 
@@ -714,6 +775,16 @@
    * @returns {string} 按钮 HTML；没有 `book_id` 时返回空字符串。
    */
   function renderViewNoteButton(job) {
+    if (isVideoJob(job) && job.video_id) {
+      const vhref = `/videonotes/${encodeURIComponent(job.video_id)}${job.task_id ? `?task_id=${encodeURIComponent(job.task_id)}` : ''}`;
+      return `
+      <div class="flex justify-end pt-1">
+        <a href="${vhref}" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-obsidian text-white hover:bg-[#1f2937] text-[12px] font-semibold shadow-sm transition-all cursor-pointer">
+          <span>${esc(t('t5.actionViewNote'))}</span>
+          <span class="material-symbols-outlined text-[14px]">north_east</span>
+        </a>
+      </div>`;
+    }
     // 优先 `book_id` —— slug 不唯一，两条 book 可能生成同一个链接。
     const slug = job.book_id ? String(job.book_id) : (job.book_slug || '');
     if (!slug) return '';
@@ -738,11 +809,25 @@
       : '';
     const noteLang = job.note_language || '';
     const open = job.isOpen ? ' is-open' : '';
-    const percent = Number(job.progress) || 0;
+    const percent = Number(job.overall_progress || job.progress) || 0;
     const stage1 = stage1Percent(job);
     const stage2 = stage2Percent(job);
+    const stage3 = stage3Percent(job);
     const s1 = stage1Text(job);
     const s2 = stage2Text(job);
+    const s3 = stage3Text(job);
+    const isVideo = isVideoJob(job);
+    const stageBar = (label, val, text, barClass, pctClass) => `
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[13px] font-semibold text-on-surface">${esc(label)}</span>
+                <span class="text-[12px] font-semibold ${pctClass} tabular-nums">${val}%</span>
+              </div>
+              <div class="w-full h-1 rounded-full bg-surface-container-low overflow-hidden">
+                <div class="h-full rounded-full ${barClass} transition-all" style="width:${val}%"></div>
+              </div>
+              ${text ? `<p class="text-[13px] text-on-surface-variant leading-relaxed mt-0.5">${esc(text)}</p>` : ''}
+            </div>`;
 
     return `
     <div class="task-card order-card rounded-lg bg-surface-container-lowest/80 backdrop-blur-2xl border border-pink-100/80 shadow-[0_12px_32px_-8px_rgba(244,162,140,0.08)] hover:shadow-[0_18px_40px_-10px_rgba(244,162,140,0.16)] transition-all flex flex-col group${open}" data-task-id="${esc(job.task_id)}">
@@ -775,26 +860,13 @@
       <div class="task-drawer">
         <div>
           <div class="px-5 pb-5 pt-3 border-t border-pink-100/50 flex flex-col gap-4">
-            <div class="flex flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[13px] font-semibold text-on-surface">${esc(t('t5.stageAcquire'))}</span>
-                <span class="text-[12px] font-semibold text-rose-accent tabular-nums">${stage1}%</span>
-              </div>
-              <div class="w-full h-1 rounded-full bg-surface-container-low overflow-hidden">
-                <div class="h-full rounded-full bg-gradient-to-r from-[#f472b6] to-[#c084fc] transition-all" style="width:${stage1}%"></div>
-              </div>
-              ${s1 ? `<p class="text-[13px] text-on-surface-variant leading-relaxed mt-0.5">${esc(s1)}</p>` : ''}
-            </div>
+            ${isVideo ? stageBar(t('video.stageUpload'), stage1, s1, 'bg-gradient-to-r from-[#f472b6] to-[#c084fc]', 'text-rose-accent')
+              : stageBar(t('t5.stageAcquire'), stage1, s1, 'bg-gradient-to-r from-[#f472b6] to-[#c084fc]', 'text-rose-accent')}
 
-            <div class="pt-3 border-t border-purple-100/50 flex flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-[13px] font-semibold text-on-surface">${esc(t('t5.stageNote'))}</span>
-                <span class="text-[12px] font-semibold text-violet-accent tabular-nums">${stage2}%</span>
-              </div>
-              <div class="w-full h-1 rounded-full bg-surface-container-low overflow-hidden">
-                <div class="h-full rounded-full bg-obsidian transition-all" style="width:${stage2}%"></div>
-              </div>
-              ${s2 ? `<p class="text-[13px] text-on-surface-variant leading-relaxed mt-0.5">${esc(s2)}</p>` : ''}
+            ${isVideo ? `<div class="pt-3 border-t border-purple-100/50">${stageBar(t('video.stageTranscribe'), stage3, s3, 'bg-gradient-to-r from-[#c084fc] to-[#818cf8]', 'text-violet-accent')}</div>` : ''}
+
+            <div class="pt-3 border-t border-purple-100/50">
+              ${stageBar(isVideo ? t('video.stageNote') : t('t5.stageNote'), stage2, s2, 'bg-obsidian', 'text-violet-accent')}
             </div>
 
             ${renderViewNoteButton(job)}
@@ -912,7 +984,9 @@
     // ★ 靠这条日志能看出前端收到的最后一个状态是什么。
     if (!previous || previous.state !== job.state
         || previous.stage2_progress !== job.stage2_progress
-        || previous.progress !== job.progress) {
+        || previous.stage3_progress !== job.stage3_progress
+        || previous.progress !== job.progress
+        || previous.overall_progress !== job.overall_progress) {
       pawreadLog('task_upsert', {
         task: job.task_id,
         state: job.state,

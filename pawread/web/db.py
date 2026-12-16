@@ -11,7 +11,7 @@
 Pawrune 用的是同一个驱动。
 
 **依赖**：`sqlalchemy` 2.x 与 `asyncmy`。
-    10|**上游**：`pawread/web/auth.py`、`pawread/web/api.py`、
+**上游**：`pawread/web/auth.py`、`pawread/web/api.py`、
 `pawread/web/orm.py`。
 **下游**：MySQL 的 `pawread` 库。
 """
@@ -46,6 +46,11 @@ from .orm import (
     User,
     UserBook,
     UserUsage,
+    UserVideo,
+    Video,
+    VideoNote,
+    VideoSegment,
+    VideoTranscript,
 )
 
 #: 项目根目录。
@@ -2027,6 +2032,39 @@ async def list_unfinished_reading_tasks() -> List[Dict[str, Any]]:
     return [r.to_dict() for r in records]
 
 
+async def find_running_video_task(video_id: int, note_language: str,
+                                  owner_id: int) -> Optional[Dict[str, Any]]:
+    """找一个同视频同语言、仍在跑的任务。
+
+    **去重不能只看内存**：`JobRunner._jobs` 在进程重启后就空了，
+    重启后同一个按钮能再建一串一模一样的任务。MySQL 的
+    `reading_task` 是持久化事实，按它查才可靠。
+
+    Args:
+        video_id: 视频 id。
+        note_language: 笔记语言。
+        owner_id: 发起者 id。
+
+    Returns:
+        未终结的任务记录；没有时返回 None。
+    """
+    # 只有取消/删除释放名额。已完成、暂停、失败、中断都仍然占用，
+    # 否则同一语言会重新建出一个并行任务。
+    terminal = ("cancelled",)
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask)
+            .where(ReadingTask.video_id == video_id,
+                   ReadingTask.owner_id == owner_id,
+                   ReadingTask.note_language == note_language,
+                   ReadingTask.is_deleted == 0,
+                   ReadingTask.state.notin_(terminal))
+            .order_by(ReadingTask.created_time.desc())
+            .limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record is not None else None
+
+
 async def soft_delete_reading_task(task_id: str) -> Optional[Dict[str, Any]]:
     """软删一个任务。
 
@@ -2116,3 +2154,628 @@ async def count_finished_task_chunks(task_id: str) -> int:
             ))
         total = result.scalar() or 0
     return int(total)
+
+
+# ------------------------------------------------------------------- video
+#
+# 视频业务与书籍业务分开建模，但共享 `reading_task` / `task_chunk`、
+# CAS 存储与 LLM 笔记引擎。这里的函数与书籍侧一一对应：
+#   upsert_video            ↔ upsert_book
+#   link_user_video         ↔ link_user_book
+#   claim_video_note        ↔ claim_note
+#   upsert_video_transcript ↔ ensure_note 之外的转录管理
+
+async def upsert_video(owner_id: int, title: str,
+                        file_path: str = "", file_bytes: int = 0,
+                        file_sha256: Optional[str] = None,
+                        file_format: str = "", language: str = "und",
+                        duration_ms: int = 0, width: int = 0, height: int = 0,
+                        has_audio: bool = True, has_subtitle: bool = False,
+                        uploader_id: int = 0) -> Dict[str, Any]:
+    """写入或复用一条视频资源记录。
+
+    **判重依据是文件 SHA256**，与书籍一致：同一份文件全系统只落
+    一行。校验和为 NULL 时（旧数据）按新行插入，唯一索引不约束 NULL。
+
+    Args:
+        owner_id: 建立这条记录的创建者 id。`0` 表示公共库。
+        title: 视频标题，通常是去掉扩展名的文件名。
+        file_path: CAS 存储里的路径。
+        file_bytes: 文件字节数。
+        file_sha256: 文件校验和。
+        file_format: 容器格式，例如 `mp4`。
+        language: 音轨语言，未知为 `und`。
+        duration_ms: 总时长，毫秒。
+        width: 画面宽度。
+        height: 画面高度。
+        has_audio: 是否含音轨。
+        has_subtitle: 是否含内嵌字幕。
+        uploader_id: 上传者 id。
+
+    Returns:
+        视频记录字典。
+    """
+    async with db_session() as session:
+        record = None
+        if file_sha256:
+            row = await session.execute(
+                select(Video).where(Video.file_sha256 == file_sha256)
+                .limit(1))
+            record = row.scalars().first()
+        if record is None:
+            record = Video(
+                owner_id=owner_id,
+                title=title,
+                file_path=file_path,
+                file_bytes=file_bytes,
+                file_sha256=file_sha256,
+                file_format=file_format,
+                language=language or "und",
+                duration_ms=duration_ms,
+                width=width,
+                height=height,
+                has_audio=has_audio,
+                has_subtitle=has_subtitle,
+                uploader_id=uploader_id or owner_id,
+            )
+            session.add(record)
+        else:
+            # 同一份文件被再次上传：只补全缺失的探测信息。
+            record.title = title or record.title
+            record.file_path = file_path or record.file_path
+            record.duration_ms = duration_ms or record.duration_ms
+            record.width = width or record.width
+            record.height = height or record.height
+            record.has_audio = has_audio or record.has_audio
+            record.has_subtitle = has_subtitle or record.has_subtitle
+            record.file_format = file_format or record.file_format
+        await session.flush()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def fetch_video(video_id: int) -> Optional[Dict[str, Any]]:
+    """按 id 查视频。
+
+    Args:
+        video_id: 视频 id。
+
+    Returns:
+        视频记录字典；查不到时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Video).where(Video.id == video_id).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def find_video_by_sha256(file_sha256: str
+                               ) -> Optional[Dict[str, Any]]:
+    """按文件校验和查视频。
+
+    Args:
+        file_sha256: 文件校验和。
+
+    Returns:
+        视频记录字典；查不到时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(Video).where(Video.file_sha256 == file_sha256).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def link_user_video(user_id: int, video_id: int, role: str = "owner",
+                          visibility: str = "private"
+                          ) -> Dict[str, Any]:
+    """把视频放进某个用户的书架（幂等）。
+
+    与 `link_user_book` 同构：同一用户对同一视频只有一行，
+    已有就更新可见性并清掉软删标记。
+
+    Args:
+        user_id: 用户 id。`0` 表示公共库条目。
+        video_id: 视频 id。
+        role: `creator` 或 `owner`。已有行时不改角色。
+        visibility: 这个用户自己的可见性设置。
+
+    Returns:
+        `user_video` 记录字典。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserVideo).where(
+                UserVideo.user_id == user_id,
+                UserVideo.video_id == video_id,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            record = UserVideo(user_id=user_id, video_id=video_id,
+                               role=role, visibility=visibility,
+                               is_deleted=0)
+            session.add(record)
+        else:
+            record.visibility = visibility or record.visibility
+            record.is_deleted = 0
+            if role == "creator":
+                record.role = "creator"
+        await session.flush()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def fetch_user_video(user_id: int, video_id: int
+                           ) -> Optional[Dict[str, Any]]:
+    """查某个用户对某个视频的关联条目。
+
+    Args:
+        user_id: 用户 id。
+        video_id: 视频 id。
+
+    Returns:
+        `user_video` 记录字典；没有关联时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserVideo).where(
+                UserVideo.user_id == user_id,
+                UserVideo.video_id == video_id,
+            ).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def video_is_accessible(video_id: int, user_id: int) -> bool:
+    """判断某个用户能否访问某个视频。
+
+    规则与 `book_is_accessible` 一致：公共库条目（`user_id = 0`）
+    人人可见；否则需要该用户自己有未删除的关联，或有关联者把视频
+    设为公开。
+
+    Args:
+        video_id: 视频 id。
+        user_id: 访问者 id。
+
+    Returns:
+        可访问返回 True。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserVideo).where(
+                UserVideo.video_id == video_id,
+                UserVideo.is_deleted == 0,
+            ))
+        links = row.scalars().all()
+    for link in links:
+        if link.user_id == user_id or link.user_id == 0:
+            return True
+        if link.visibility == "public":
+            return True
+    return False
+
+
+async def upsert_video_transcript(video_id: int, language: str = "und",
+                                 source: str = "asr",
+                                 model_name: str = "",
+                                 contributor_id: Optional[int] = None,
+                                 **fields: Any) -> Dict[str, Any]:
+    """写入或更新一条转录记录。
+
+    Args:
+        video_id: 视频 id。
+        language: 转录语言。
+        source: `embedded_subtitle` / `external_subtitle` / `asr`。
+        model_name: ASR 使用的模型名。
+        contributor_id: 转录贡献者 id。
+        **fields: 其他列，例如 `status`、`file_path`、
+            `segment_total`、`segment_done`。
+
+    Returns:
+        转录记录字典。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoTranscript).where(
+                VideoTranscript.video_id == video_id,
+                VideoTranscript.language == language,
+            ).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            record = VideoTranscript(video_id=video_id, language=language,
+                                     source=source,
+                                     model_name=model_name,
+                                     contributor_id=contributor_id)
+            session.add(record)
+        else:
+            record.source = source or record.source
+            record.model_name = model_name or record.model_name
+            if contributor_id is not None:
+                record.contributor_id = contributor_id
+        for key, value in fields.items():
+            if value is not None and hasattr(record, key):
+                setattr(record, key, value)
+        await session.flush()
+        await session.refresh(record)
+        result = record.to_dict()
+    return result
+
+
+async def list_video_transcripts(video_id: int) -> List[Dict[str, Any]]:
+    """列出一个视频的全部转录记录（多字幕进度）。
+
+    Args:
+        video_id: 视频 id。
+
+    Returns:
+        转录记录列表，按创建时间升序。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoTranscript)
+            .where(VideoTranscript.video_id == video_id)
+            .order_by(VideoTranscript.created_time,
+                      VideoTranscript.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def count_video_segments(transcript_id: int) -> int:
+    """数一个转录在数据库里还有多少段字幕。
+
+    **用于判断旧数据**：新链路只写磁盘 JSONL，这个计数为 0 而
+    `video_transcript.file_path` 有值，说明字幕在文件里。
+
+    Args:
+        transcript_id: 转录 id。
+
+    Returns:
+        段数。
+    """
+    from sqlalchemy import func
+
+    async with db_session() as session:
+        row = await session.execute(
+            select(func.count()).select_from(VideoSegment)
+            .where(VideoSegment.transcript_id == transcript_id))
+        return int(row.scalar() or 0)
+
+
+async def replace_video_segments(transcript_id: int,
+                                 segments: List[Dict[str, Any]],
+                                 append: bool = False) -> int:
+    """写入一个转录的字幕片段。
+
+    **默认先删后插，在同一事务里** —— 片段是转录的派生物，
+    重跑转录时整体覆盖比逐段比对简单，也不会留下旧段。
+
+    **`append=True` 时只插入不删除** —— 边提取边落库的增量路径
+    用它：已经写进去的段不能因为下一批写入而被删掉。
+
+    Args:
+        transcript_id: 转录 id。
+        segments: 每项含 `segment_index`、`start_ms`、`end_ms`、
+            `text`，可选 `speaker`。
+        append: 是否增量追加而不是整体替换。
+
+    Returns:
+        写入的段数。
+    """
+    from sqlalchemy import delete
+
+    async with db_session() as session:
+        if not append:
+            await session.execute(
+                delete(VideoSegment).where(
+                    VideoSegment.transcript_id == transcript_id))
+        for item in segments:
+            session.add(VideoSegment(
+                transcript_id=transcript_id,
+                segment_index=int(item["segment_index"]),
+                start_ms=int(item.get("start_ms", 0)),
+                end_ms=int(item.get("end_ms", 0)),
+                text=item.get("text", ""),
+                translated_text=item.get("translated_text", ""),
+                speaker=item.get("speaker", ""),
+            ))
+        await session.flush()
+    return len(segments)
+
+
+async def update_video_segment_translation(segment_id: int,
+                                           translated_text: str) -> None:
+    """给一条字幕片段写入译文。
+
+    **只改译文列**：原文、时间戳、说话人都不动，重复执行也安全。
+
+    Args:
+        segment_id: 片段 id。
+        translated_text: 译文；空串表示清除译文。
+    """
+    from sqlalchemy import update
+
+    async with db_session() as session:
+        await session.execute(
+            update(VideoSegment)
+            .where(VideoSegment.id == segment_id)
+            .values(translated_text=translated_text))
+
+
+async def list_video_segments(transcript_id: int) -> List[Dict[str, Any]]:
+    """列出一个转录的全部字幕片段。
+
+    Args:
+        transcript_id: 转录 id。
+
+    Returns:
+        片段记录列表，按段序号升序。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoSegment)
+            .where(VideoSegment.transcript_id == transcript_id)
+            .order_by(VideoSegment.segment_index))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def claim_video_note(video_id: int, user_id: int,
+                           transcript_id: Optional[int] = None,
+                           language: str = "cn",
+                           prompt_version: str = "v3",
+                           ) -> Dict[str, Any]:
+    """按名额规则取得一份视频笔记记录。
+
+    规则与 `claim_note` 完全一致（见 docs/book-ownership-business-logic.md
+    第四节）：
+
+    1. 当前用户该语言已有未删除笔记 → 复用，重置状态。
+    2. 全局已有该语言未删除的公开笔记 → 拒绝，抛 `NoteQuotaError`。
+    3. 否则新建；存在自己已软删的旧行时复用它。
+
+    **名额校验在同一事务内**，先 `SELECT ... FOR UPDATE` 锁住该视频
+    该语言的全部笔记行，避免并发「查到没有 → 插入」。
+
+    Args:
+        video_id: 视频 id。
+        user_id: 笔记所有者 id。
+        transcript_id: 依据的转录 id。
+        language: 笔记输出语言。
+        prompt_version: 提示词版本。
+
+    Returns:
+        视频笔记记录字典。
+
+    Raises:
+        NoteQuotaError: 名额已被自己或他人的公开笔记占用。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoNote)
+            .where(VideoNote.video_id == video_id,
+                   VideoNote.language == language)
+            .with_for_update())
+        existing = row.scalars().all()
+
+        mine = next((n for n in existing
+                     if n.user_id == user_id and not n.is_deleted), None)
+        if mine is not None:
+            if transcript_id is not None:
+                mine.transcript_id = transcript_id
+            mine.prompt_version = prompt_version or mine.prompt_version
+            await session.flush()
+            await session.refresh(mine)
+            return mine.to_dict()
+
+        public = next((n for n in existing
+                       if n.visibility == "public" and not n.is_deleted),
+                      None)
+        if public is not None:
+            raise NoteQuotaError("public", public.to_dict())
+
+        record = next((n for n in existing
+                       if n.user_id == user_id and n.is_deleted), None)
+        if record is None:
+            record = VideoNote(video_id=video_id, user_id=user_id,
+                               language=language)
+            session.add(record)
+        record.transcript_id = transcript_id
+        record.status = "none"
+        record.is_deleted = 0
+        record.deleted_time = None
+        record.chunk_done = 0
+        record.prompt_version = prompt_version
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
+async def fetch_video_note(note_id: int) -> Optional[Dict[str, Any]]:
+    """按 id 查视频笔记。
+
+    Args:
+        note_id: 视频笔记 id。
+
+    Returns:
+        笔记记录字典；查不到时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoNote).where(VideoNote.id == note_id).limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record else None
+
+
+async def find_completed_video_note(video_id: int, language: str,
+                                    user_id: int
+                                    ) -> Optional[Dict[str, Any]]:
+    """找一个用户已有的、已完成的某语言视频笔记。
+
+    **换语言重做笔记前先查它**：同一用户同一视频同一语言只有一行
+    （唯一键 `(video_id, user_id, language)`），已完成的笔记重跑会
+    复用这一行，不需要再占名额，也不必让用户先删再建。
+
+    Args:
+        video_id: 视频 id。
+        language: 笔记语言。
+        user_id: 笔记所有者 id。
+
+    Returns:
+        笔记记录；没有时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoNote)
+            .where(VideoNote.video_id == video_id,
+                   VideoNote.language == language,
+                   VideoNote.user_id == user_id,
+                   VideoNote.is_deleted == 0,
+                   VideoNote.status == "complete")
+            .order_by(VideoNote.id.desc())
+            .limit(1))
+        record = row.scalars().first()
+    return record.to_dict() if record is not None else None
+
+
+async def update_video_note(note_id: int, **fields: Any
+                            ) -> Optional[Dict[str, Any]]:
+    """更新一条视频笔记。
+
+    Args:
+        note_id: 视频笔记 id。
+        **fields: 要更新的列。
+
+    Returns:
+        更新后的记录；笔记不存在时返回 None。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(VideoNote).where(VideoNote.id == note_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            return None
+        for key, value in fields.items():
+            if value is not None and hasattr(record, key):
+                setattr(record, key, value)
+        await session.flush()
+        await session.refresh(record)
+        return record.to_dict()
+
+
+async def reset_video_derived_state(video_id: int) -> Dict[str, int]:
+    """清掉一个视频派生的字幕、笔记和任务（测试辅助）。
+
+    **只删派生物，不删视频本身**：`video` 与 `user_video` 保持不动。
+    重置后这个视频的所有 `reading_task` 都被软删，取消、失败、
+    中断、完成的任务也不再占同视频同语言的创建名额。
+
+    Args:
+        video_id: 视频 id。
+
+    Returns:
+        每张表影响的行数。
+    """
+    from sqlalchemy import delete, update
+
+    counts: Dict[str, int] = {}
+    async with db_session() as session:
+        result = await session.execute(
+            update(ReadingTask)
+            .where(ReadingTask.video_id == video_id,
+                   ReadingTask.is_deleted == 0)
+            .values(is_deleted=1, state="cancelled"))
+        counts["tasks"] = result.rowcount or 0
+        transcript_ids = (await session.execute(
+            select(VideoTranscript.id)
+            .where(VideoTranscript.video_id == video_id))).scalars().all()
+        if transcript_ids:
+            result = await session.execute(
+                delete(VideoSegment)
+                .where(VideoSegment.transcript_id.in_(transcript_ids)))
+            counts["segments"] = result.rowcount or 0
+        else:
+            counts["segments"] = 0
+        result = await session.execute(
+            delete(VideoTranscript)
+            .where(VideoTranscript.video_id == video_id))
+        counts["transcripts"] = result.rowcount or 0
+        result = await session.execute(
+            delete(VideoNote).where(VideoNote.video_id == video_id))
+        counts["notes"] = result.rowcount or 0
+    return counts
+
+async def list_video_notes(video_id: int, include_deleted: bool = False
+                           ) -> List[Dict[str, Any]]:
+    """列出一个视频的全部笔记。
+
+    Args:
+        video_id: 视频 id。
+        include_deleted: 是否包含已软删的笔记。
+
+    Returns:
+        笔记记录列表，按创建时间升序。
+    """
+    async with db_session() as session:
+        query = select(VideoNote).where(VideoNote.video_id == video_id)
+        if not include_deleted:
+            query = query.where(VideoNote.is_deleted == 0)
+        row = await session.execute(query.order_by(VideoNote.created_time,
+                                                   VideoNote.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def list_video_user_videos(video_id: int) -> List[Dict[str, Any]]:
+    """列出一个视频的全部用户关联。
+
+    Args:
+        video_id: 视频 id。
+
+    Returns:
+        `user_video` 记录列表，按 id 升序。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(UserVideo)
+            .where(UserVideo.video_id == video_id)
+            .order_by(UserVideo.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
+
+
+async def list_accessible_videos(owner_id: int) -> List[Dict[str, Any]]:
+    """列出当前用户书架上的视频。
+
+    **数据源是 `user_video`**，规则与 `list_accessible_books` 一致：
+
+    - `user_id = 当前用户` 且未软删；
+    - `user_id = 公共库` 且未软删；
+    - `visibility = public` 且未软删。
+
+    Args:
+        owner_id: 当前用户 id。未登录时传 `0`。
+
+    Returns:
+        视频记录列表，按 id 升序。
+    """
+    async with db_session() as session:
+        shared = select(UserVideo.video_id).where(
+            UserVideo.user_id == PUBLIC_OWNER_ID,
+            UserVideo.is_deleted == 0)
+        if owner_id and owner_id != PUBLIC_OWNER_ID:
+            shared = select(UserVideo.video_id).where(
+                or_(
+                    UserVideo.user_id == PUBLIC_OWNER_ID,
+                    UserVideo.user_id == owner_id,
+                    UserVideo.visibility == "public",
+                ),
+                UserVideo.is_deleted == 0)
+        row = await session.execute(
+            select(Video)
+            .where(Video.id.in_(shared))
+            .order_by(Video.id))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]

@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional
 import tornado.web
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, db, pipeline
+from . import auth, db, pipeline, video_pipeline
 
 
 class PageHandler(tornado.web.RequestHandler):
@@ -204,6 +204,90 @@ class PawnotesHandler(PageHandler):
                     book=book, book_id=book["reference"], note=note)
 
 
+class VideonotesHandler(PageHandler):
+    """视频笔记页（`/videonotes/<video>`）。
+
+    页面主体是 `templates/video.html` 的设计稿，**原文件不改**：
+    这里读出 HTML，在 `</body>` 前注入一段
+    `window.PAWREAD_VIDEO = {...}`，供页面脚本做视频播放、
+    字幕高亮与多语言进度绑定。样式与结构完全由原文件决定。
+
+    **数据来源是 MySQL** —— `video` / `video_transcript` /
+    `video_note`，与书籍笔记页读 `book` / `note` 对称。
+
+    **私有视频只有主人能看** —— 公共库的视频任何人都能看。
+    """
+
+    page = "videonotes"
+
+    async def get(self, reference: str = "") -> None:
+        """渲染页面。
+
+        Args:
+            reference: 视频标识，即 `video.id`。空串表示只打开页面。
+
+        Returns:
+            无。
+        """
+        owner_id = int((self.current_user or {}).get("id") or 0)
+
+        video = None
+        if reference.strip():
+            video = await video_pipeline.resolve_accessible_video(
+                reference, owner_id)
+            if video is None:
+                self.set_status(404)
+                self._render_video_page(None, not_found=True)
+                return
+
+        self._render_video_page(video, not_found=False)
+
+    def _render_video_page(self, video: Optional[Dict[str, Any]],
+                           not_found: bool) -> None:
+        """读出设计稿并注入页面数据。
+
+        Args:
+            video: 视频条目；没有指定视频时为 None。
+            not_found: 视频不存在或无权查看。
+
+        Returns:
+            无。
+        """
+        import json
+
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))
+        path = os.path.join(root, "templates", "video.html")
+        with open(path, "r", encoding="utf-8") as handle:
+            html = handle.read()
+
+        payload = {
+            "video": video,
+            "segments": (video or {}).get("segments") or [],
+            "notFound": not_found,
+            "user": self.current_user,
+            # 顶栏的账号与语言下拉框需要的数据，与 base.html 的上下文一致。
+            "avatar": auth.avatar_style(
+                (self.current_user or {}).get("name")
+                or (self.current_user or {}).get("email", "")),
+        }
+        # 页面需要的公共脚本与模板页一致：i18n 提供多语言与错误文案，
+        # common.js 提供 WebSocket 订阅，header.js 绑定顶栏语言下拉框。
+        script = (
+            "<script>window.PAWREAD_VIDEO = "
+            + json.dumps(payload, ensure_ascii=False)
+            + ";</script>\n"
+            + '<script src="/static/vendor/marked.min.js"></script>\n'
+            + '<script src="/static/js/common.js"></script>\n'
+            + '<script src="/static/js/i18n.js"></script>\n'
+            + '<script src="/static/js/header.js"></script>\n'
+            + '<script src="/static/js/video.js"></script>\n</body>'
+        )
+        html = html.replace("</body>", script, 1)
+        self.set_header("Content-Type", "text/html; charset=UTF-8")
+        self.finish(html)
+
+
 class LoginHandler(PageHandler):
     """发起 Google 授权。
 
@@ -318,6 +402,9 @@ class DesignPageHandler(tornado.web.RequestHandler):
     ALLOWED = {
         "task4": "task4.html",
         "task5": "task5.html",
+        # 视频笔记工作台的页面原型。产品页 `/videonotes` 用它做外壳，
+        # 这里保留原样访问，方便对照设计稿。
+        "video": "video.html",
     }
 
     def get(self, page: str) -> None:

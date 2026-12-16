@@ -201,6 +201,198 @@ def self_name(language_code: str) -> str:
     return LANGUAGE_SELF_NAMES.get(language_code, language_code)
 
 
+def normalize_language_code(language_code: str) -> str:
+    """把语言代码归一成项目内部键：`cn`/带地区后缀的统一收成主代码。
+
+    Args:
+        language_code: 任意形态的语言代码，如 `cn`、`zh-CN`、`EN`。
+
+    Returns:
+        主语言代码；空输入返回空串。
+    """
+    code = str(language_code or "").strip().lower().replace("_", "-")
+    if code in ("cn", "zh-cn", "zh-hans", "zh-hans-cn"):
+        return "zh"
+    return code.split("-")[0] if code else ""
+
+
+#: 笔记 Markdown 框架文案（抬头、目录表头、合并章标题、分块默认名）。
+#: **按笔记语言取** —— 框架是渲染时拼的，不随模型正文语言走；
+#: 不本地化的话英文笔记抬头会是「来源 / 有效章节 / 目录」一串中文。
+NOTE_FRAME_LABELS = {
+    "zh": {
+        "source": "来源",
+        "stats": "有效章节 {effective}/{total}　跳过 {skipped} 块　token 合计 {tokens}",
+        "contents": "目录",
+        "chapter": "章节",
+        "highlights_preview": "要点预览",
+        "merged_notes": "全书整合",
+        "segment": "片段",
+    },
+    "en": {
+        "source": "Source",
+        "stats": "Effective sections {effective}/{total} · skipped {skipped} blocks · {tokens} tokens in total",
+        "contents": "Contents",
+        "chapter": "Chapter",
+        "highlights_preview": "Key points preview",
+        "merged_notes": "Merged notes",
+        "segment": "Segment",
+    },
+    "es": {
+        "source": "Fuente",
+        "stats": "Secciones válidas {effective}/{total} · omitidos {skipped} bloques · {tokens} tokens en total",
+        "contents": "Contenido",
+        "chapter": "Capítulo",
+        "highlights_preview": "Vista previa de ideas clave",
+        "merged_notes": "Notas combinadas",
+        "segment": "Segmento",
+    },
+    "it": {
+        "source": "Fonte",
+        "stats": "Sezioni valide {effective}/{total} · blocchi ignorati {skipped} · {tokens} token in totale",
+        "contents": "Indice",
+        "chapter": "Capitolo",
+        "highlights_preview": "Anteprima dei punti chiave",
+        "merged_notes": "Note unite",
+        "segment": "Segmento",
+    },
+    "de": {
+        "source": "Quelle",
+        "stats": "Wirksame Abschnitte {effective}/{total} · {skipped} Blöcke übersprungen · insgesamt {tokens} Token",
+        "contents": "Inhalt",
+        "chapter": "Kapitel",
+        "highlights_preview": "Vorschau der Kernaussagen",
+        "merged_notes": "Zusammengeführte Notizen",
+        "segment": "Abschnitt",
+    },
+    "fr": {
+        "source": "Source",
+        "stats": "Sections efficaces {effective}/{total} · {skipped} blocs ignorés · {tokens} tokens au total",
+        "contents": "Sommaire",
+        "chapter": "Chapitre",
+        "highlights_preview": "Aperçu des points clés",
+        "merged_notes": "Notes fusionnées",
+        "segment": "Segment",
+    },
+    "pt": {
+        "source": "Fonte",
+        "stats": "Seções válidas {effective}/{total} · blocos ignorados {skipped} · {tokens} tokens no total",
+        "contents": "Índice",
+        "chapter": "Capítulo",
+        "highlights_preview": "Prévia dos pontos-chave",
+        "merged_notes": "Notas mescladas",
+        "segment": "Segmento",
+    },
+    "nl": {
+        "source": "Bron",
+        "stats": "Effectieve secties {effective}/{total} · {skipped} blokken overgeslagen · {tokens} tokens in totaal",
+        "contents": "Inhoud",
+        "chapter": "Hoofdstuk",
+        "highlights_preview": "Voorbeeld van kernpunten",
+        "merged_notes": "Samengevoegde aantekeningen",
+        "segment": "Segment",
+    },
+    "tr": {
+        "source": "Kaynak",
+        "stats": "Etkili bölümler {effective}/{total} · atlanan blok sayısı {skipped} · toplam {tokens} token",
+        "contents": "İçindekiler",
+        "chapter": "Bölüm",
+        "highlights_preview": "Önemli noktalar önizlemesi",
+        "merged_notes": "Birleştirilmiş notlar",
+        "segment": "Segment",
+    },
+    "vi": {
+        "source": "Nguồn",
+        "stats": "Phần hiệu lực {effective}/{total} · bỏ qua {skipped} khối · tổng {tokens} token",
+        "contents": "Mục lục",
+        "chapter": "Chương",
+        "highlights_preview": "Xem trước ý chính",
+        "merged_notes": "Ghi chú hợp nhất",
+        "segment": "Đoạn",
+    },
+    "ru": {
+        "source": "Источник",
+        "stats": "Действующие разделы {effective}/{total} · пропущено блоков: {skipped} · всего токенов: {tokens}",
+        "contents": "Оглавление",
+        "chapter": "Глава",
+        "highlights_preview": "Предпросмотр ключевых пунктов",
+        "merged_notes": "Объединённые заметки",
+        "segment": "Сегмент",
+    },
+    "ja": {
+        "source": "出典",
+        "stats": "有効なセクション {effective}/{total} · スキップしたブロック {skipped} · トークン合計 {tokens}",
+        "contents": "目次",
+        "chapter": "章",
+        "highlights_preview": "要点プレビュー",
+        "merged_notes": "統合ノート",
+        "segment": "セグメント",
+    },
+    "ko": {
+        "source": "출처",
+        "stats": "유효한 섹션 {effective}/{total} · 건너뜀 블록 {skipped} · 토큰 합계 {tokens}",
+        "contents": "목차",
+        "chapter": "장",
+        "highlights_preview": "핵심 요점 미리보기",
+        "merged_notes": "병합된 노트",
+        "segment": "세그먼트",
+    },
+    "ar": {
+        "source": "المصدر",
+        "stats": "الأقسام الفعالة {effective}/{total} · كتل متخطاة {skipped} · إجمالي الرموز {tokens}",
+        "contents": "المحتويات",
+        "chapter": "الفصل",
+        "highlights_preview": "معاينة النقاط الرئيسية",
+        "merged_notes": "ملاحظات مدمجة",
+        "segment": "مقطع",
+    },
+    "hi": {
+        "source": "स्रोत",
+        "stats": "प्रभावी खंड {effective}/{total} · छोड़े गए ब्लॉक {skipped} · कुल टोकन {tokens}",
+        "contents": "विषय-सूची",
+        "chapter": "अध्याय",
+        "highlights_preview": "मुख्य बिंदुओं का पूर्वावलोकन",
+        "merged_notes": "संयुक्त नोट्स",
+        "segment": "खंड",
+    },
+    "th": {
+        "source": "แหล่งที่มา",
+        "stats": "ส่วนที่มีประสิทธิภาพ {effective}/{total} · ข้ามบล็อก {skipped} · โทเค็นทั้งหมด {tokens}",
+        "contents": "สารบัญ",
+        "chapter": "บท",
+        "highlights_preview": "ตัวอย่างประเด็นสำคัญ",
+        "merged_notes": "บันทึกที่รวมแล้ว",
+        "segment": "ส่วน",
+    },
+}
+
+
+def note_frame_labels(language_code: str) -> dict:
+    """取某语言笔记的框架文案表；不支持的语言回退英文表。
+
+    Args:
+        language_code: 笔记语言代码，如 `en`、`zh`、`cn`。
+
+    Returns:
+        框架文案字典（键见 `NOTE_FRAME_LABELS`）。
+    """
+    code = normalize_language_code(language_code)
+    return NOTE_FRAME_LABELS.get(code) or NOTE_FRAME_LABELS["en"]
+
+
+def segment_label(language_code: str, segment_number: int) -> str:
+    """取某语言的视频分块默认章节名，如 `Segment 2` / `片段 2`。
+
+    Args:
+        language_code: 笔记语言代码。
+        segment_number: 从 1 起的分块序号。
+
+    Returns:
+        章节名。
+    """
+    return f"{note_frame_labels(language_code)['segment']} {segment_number}"
+
+
 def english_name(language_code: str) -> str:
     """取语言的英文名。
 
