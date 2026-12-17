@@ -23,6 +23,7 @@ from .extract import TextChunk
 from .language import detect_language, self_name
 from .llm import LLMClient, LLMUsage, QuotaExhaustedError
 from .logging_util import log as _log
+from .note_budget import inject_note_budget
 from .prompt_loader import get_prompt_loader
 
 #: 每块送入 LLM 的最大输出 token 上限。超出部分截断，避免单次请求过大。
@@ -298,16 +299,9 @@ class BookNotes:
             else:
                 groups.append((name, [chunk]))
 
+        # 来源路径是服务器内部信息；有效章节、跳过块数和 token 合计
+        # 是生成过程统计，都不写进笔记正文，避免对用户暴露。
         lines = [f"# {self.title}", ""]
-        if source:
-            lines.append(f"> {labels['source']}: `{source}`")
-        stats = self.stats or {}
-        lines.append(
-            "> " + labels["stats"].format(
-                effective=len(groups), total=len(self.chunks),
-                skipped=stats.get('skipped', 0),
-                tokens=stats.get('total_tokens', 0)))
-        lines.append("")
 
         if groups:
             lines.append(f"## {labels['contents']}")
@@ -914,7 +908,9 @@ def read_chunks(client: LLMClient,
                 continue
 
         # 第二步：生成笔记
-        prompt = loader.render("reader", prompt_version, **fields)
+        prompt_fields = inject_note_budget(
+            fields, chunk_source, note_language)
+        prompt = loader.render("reader", prompt_version, **prompt_fields)
         try:
             content, usage = client.complete(
                 prompt, max_tokens=4000, temperature=0.2)
@@ -1414,7 +1410,9 @@ async def _read_one_chunk(client: LLMClient,
             )
 
     # 第二步：生成笔记
-    prompt = loader.render("reader", prompt_version, **fields)
+    prompt_fields = inject_note_budget(
+        fields, chunk_source, note_language)
+    prompt = loader.render("reader", prompt_version, **prompt_fields)
     try:
         if on_delta is not None and hasattr(client, "complete_stream_async"):
             # 流式：增量边到边回调，最终仍返回完整文本与用量。
