@@ -88,6 +88,30 @@
   font-size: 13px;
 }
 .user-dropdown-item:hover { background: rgba(244, 114, 182, 0.08); }
+/* 自定义 API Key 配置卡片当前只读：整块禁止点击、聚焦和选中。 */
+.config-locked {
+  position: relative;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.config-locked > :not(.config-lock-overlay) {
+  pointer-events: none !important;
+}
+.config-locked input,
+.config-locked button,
+.config-locked select,
+.config-locked textarea {
+  pointer-events: none !important;
+  cursor: not-allowed !important;
+}
+.config-lock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  background: transparent;
+  cursor: not-allowed !important;
+}
 .user-dropdown-divider {
   height: 1px;
   margin: 0.5rem 0;
@@ -343,7 +367,7 @@
           <section id="api-config" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
             <!-- 左侧 (5列)：用户填入自己的 API Key -->
-            <div class="lg:col-span-5 bg-white/88 backdrop-blur-2xl rounded-2xl p-6 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.14)] flex flex-col gap-5">
+            <div class="lg:col-span-5 config-locked bg-white/88 backdrop-blur-2xl rounded-2xl p-6 shadow-[0_20px_50px_-15px_rgba(244,114,182,0.14)] flex flex-col gap-5">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-3">
                   <div class="w-9 h-9 rounded-full bg-rose-soft flex items-center justify-center text-rose-accent">
@@ -353,13 +377,14 @@
                     <h2 class="text-[16px] font-medium text-on-surface" data-i18n="profile.keyTitle">自定义 API Key</h2>
                     <p class="text-[12px] text-on-surface-variant" data-i18n="profile.keyDesc">密钥仅加密保存于你的个人工作区</p>
                   </div>
+                  <span class="inline-flex items-center rounded-full bg-rose-soft px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-rose-accent">Coming soon</span>
                 </div>
               </div>
 
               <!-- 服务商选择 -->
               <div class="flex flex-col gap-2">
                 <label class="text-[12px] text-on-surface-variant" data-i18n="profile.provider">模型服务商</label>
-                <div class="grid grid-cols-2 gap-2" id="providerGrid">
+                <div class="grid grid-cols-2 gap-2 pointer-events-none" id="providerGrid">
                   <button type="button" data-provider="openai" data-model="gpt-4o-mini" data-url="https://api.openai.com/v1" class="provider-btn px-3 py-2 rounded-xl bg-rose-soft/80 border border-pink-200/80 text-on-surface text-[12.5px] font-medium text-left transition-all">
                     OpenAI
                   </button>
@@ -382,8 +407,8 @@
                   <span class="text-[11px] font-mono text-on-surface-variant/75" id="apiKeyMasked"></span>
                 </div>
                 <div class="relative flex items-center">
-                  <input id="apiKeyInput" type="password" placeholder="输入 sk-... 或平台密钥" data-i18n-ph="profile.keyPlaceholder" class="w-full h-10 pl-3.5 pr-10 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12.5px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
-                  <button id="toggleKeyVis" type="button" class="absolute right-2.5 w-7 h-7 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="显示/隐藏密钥">
+                  <input id="apiKeyInput" type="password" readonly tabindex="-1" placeholder="输入 sk-... 或平台密钥" data-i18n-ph="profile.keyPlaceholder" class="w-full h-10 pl-3.5 pr-10 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12.5px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+                  <button id="toggleKeyVis" type="button" disabled tabindex="-1" class="absolute right-2.5 w-7 h-7 flex items-center justify-center text-on-surface-variant hover:text-on-surface" title="显示/隐藏密钥">
                     <span id="toggleKeyIcon" class="material-symbols-outlined text-[17px]">visibility</span>
                   </button>
                 </div>
@@ -393,8 +418,8 @@
               <div class="flex flex-col gap-1.5">
                 <label for="baseUrlInput" class="text-[12px] text-on-surface-variant" data-i18n="profile.baseUrlOptional">接口地址 (可选)</label>
                 <div class="flex items-center gap-2">
-                  <input id="baseUrlInput" type="text" class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
-                  <button id="testKeyBtn" type="button" class="h-9 px-3.5 rounded-xl bg-white hover:bg-rose-soft/60 text-on-surface text-[12px] font-normal border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shrink-0">
+                  <input id="baseUrlInput" type="text" readonly tabindex="-1" class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+                  <button id="testKeyBtn" type="button" disabled tabindex="-1" class="h-9 px-3.5 rounded-xl bg-white hover:bg-rose-soft/60 text-on-surface text-[12px] font-normal border border-black/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shrink-0">
                     <span id="testKeyIcon" class="material-symbols-outlined text-[15px] text-rose-accent">sync</span>
                     <span id="testKeyLabel" data-i18n="profile.testKey">测试并获取模型</span>
                   </button>
@@ -429,14 +454,14 @@
                 </div>
 
                 <!-- 简洁模型列表 -->
-                <div id="modelList" class="rounded-xl bg-[#f8fafc] divide-y divide-black/[0.04] overflow-hidden">
+                <div id="modelList" class="rounded-xl bg-[#f8fafc] divide-y divide-black/[0.04] overflow-hidden pointer-events-none">
                   <!-- Populated & managed by JS -->
                 </div>
 
                 <!-- 添加自定义模型 -->
                 <div class="flex items-center gap-2 pt-0.5">
-                  <input id="customModelInput" type="text" placeholder="手动补充模型名，如 gpt-4.1" data-i18n-ph="profile.customModelPh" class="flex-1 h-8 px-3 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
-                  <button id="addCustomModelBtn" type="button" data-i18n="profile.addModel" class="h-8 px-3 rounded-xl bg-white hover:bg-rose-soft/50 text-on-surface-variant hover:text-on-surface text-[12px] border border-black/[0.06] transition-all whitespace-nowrap cursor-pointer">
+                  <input id="customModelInput" type="text" readonly tabindex="-1" placeholder="手动补充模型名，如 gpt-4.1" data-i18n-ph="profile.customModelPh" class="flex-1 h-8 px-3 rounded-xl bg-[#f8fafc] border border-black/[0.05] text-[12px] font-mono text-on-surface focus:outline-none focus:bg-white focus:border-pink-200 transition-all">
+                  <button id="addCustomModelBtn" type="button" disabled tabindex="-1" data-i18n="profile.addModel" class="h-8 px-3 rounded-xl bg-white hover:bg-rose-soft/50 text-on-surface-variant hover:text-on-surface text-[12px] border border-black/[0.06] transition-all whitespace-nowrap cursor-pointer">
                     + 添加
                   </button>
                 </div>
@@ -452,10 +477,11 @@
 
               <!-- 按钮区 -->
               <div class="flex items-center gap-2.5 pt-1">
-                <button id="saveKeyBtn" type="button" class="w-full h-10 rounded-full bg-[#161c27] hover:bg-[#2d3040] text-white text-[12.5px] font-medium transition-all shadow-[0_6px_16px_rgba(22,28,39,0.14)] cursor-pointer">
+                <button id="saveKeyBtn" type="button" disabled tabindex="-1" class="w-full h-10 rounded-full bg-[#161c27] hover:bg-[#2d3040] text-white text-[12.5px] font-medium transition-all shadow-[0_6px_16px_rgba(22,28,39,0.14)] cursor-pointer">
                   <span data-i18n="profile.save">保存并启用配置</span>
                 </button>
               </div>
+              <div class="config-lock-overlay" aria-hidden="true"></div>
             </div>
 
             <!-- 右侧 (7列)：Token 使用与时间明细 -->
