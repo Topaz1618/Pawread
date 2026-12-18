@@ -174,6 +174,10 @@
   /** 处理单个任务更新。 */
   function upsert(job) {
     if (!job || !job.task_id) return;
+    if (job.detail_key === 'job.detail.freeQuotaExhausted'
+        && window.PawreadWelcome && typeof window.PawreadWelcome.showOutOfTokenModal === 'function') {
+      window.PawreadWelcome.showOutOfTokenModal();
+    }
     jobs.set(job.task_id, job);
     renderFilters();
     render();
@@ -486,6 +490,12 @@
    */
   async function startUploads() {
     if (!isLoggedIn()) {
+      if (window.PawreadWelcome && typeof window.PawreadWelcome.handleLoginRequired === 'function') {
+        window.PawreadWelcome.handleLoginRequired({
+          kind: 'upload_book', source: 'ingest_upload'
+        });
+        return;
+      }
       toast(t('error.1001'), true);
       return;
     }

@@ -278,6 +278,7 @@
 {% end %}
               <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
             </a>
+            <div class="user-dropdown-item" id="headerTokenBalance">Tokens</div>
             <div class="user-dropdown-divider"></div>
             <a class="user-dropdown-item" href="/user/logout">
               <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
@@ -298,9 +299,10 @@
 
 <div class="fixed top-6 right-6 z-[100] flex flex-col items-end gap-2 max-w-[calc(100vw-3rem)]" id="toastHost"></div>
 
-<script src="/static/js/common.js"></script>
-<script src="/static/js/i18n.js"></script>
-<script src="/static/js/header.js"></script>
+<script src="/static/js/common.js?v=20261218-debug2"></script>
+<script src="/static/js/i18n.js?v=20261218-debug2"></script>
+<script src="/static/js/header.js?v=20261218-debug2"></script>
+<script src="/static/js/welcome.js?v=20261218-debug2"></script>
 {% block scripts %}{% end %}
 </body>
 </html>

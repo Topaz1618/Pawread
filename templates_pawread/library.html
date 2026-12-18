@@ -11,6 +11,15 @@
 main .rounded-lg { border-radius: 0.5rem; }
 main .rounded-xl { border-radius: 0.75rem; }
 .font-headline-xl { font-family: 'Syne', 'Plus Jakarta Sans', 'PingFang SC', sans-serif; }
+.library-target-highlight {
+  border-color: #be185d !important;
+  box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.16), 0 14px 36px rgba(157, 91, 116, 0.22) !important;
+  animation: libraryTargetPulse 1.5s ease-in-out 2;
+}
+@keyframes libraryTargetPulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(244, 114, 182, 0.16), 0 14px 36px rgba(157, 91, 116, 0.22); }
+  50% { box-shadow: 0 0 0 9px rgba(244, 114, 182, 0.22), 0 18px 44px rgba(157, 91, 116, 0.28); }
+}
 </style>
 <main class="w-full pt-24 lg:pt-28 pb-20">
   <div class="max-w-[1280px] mx-auto px-6 lg:px-10 flex flex-col gap-8">
@@ -124,5 +133,6 @@ main .rounded-xl { border-radius: 0.75rem; }
 {% end %}
 
 {% block scripts %}
-<script src="/static/js/library.js"></script>
+<script src="/static/js/library.js?v=20261218-debug2"></script>
+<script src="/static/js/welcome.js?v=20261218-debug2"></script>
 {% end %}

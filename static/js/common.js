@@ -86,6 +86,9 @@ async function api(url, opts = {}) {
     err.errorCode = (data && data.error_code) || '';
     err.errorParams = (data && data.error_params) || {};
     err.status = res.status;
+    if (err.errorCode === '7002' && window.PawreadWelcome && typeof window.PawreadWelcome.showOutOfTokenModal === 'function') {
+      window.PawreadWelcome.showOutOfTokenModal();
+    }
     throw err;
   }
   pawreadLog('api_done', { method, url, ms, status: res.status });

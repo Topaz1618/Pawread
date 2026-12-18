@@ -203,6 +203,40 @@ class QuotaGate:
     多进程部署也共享同一份账。
     """
 
+    async def initialize(self, owner_id: Any, token_amount: int) -> bool:
+        """只在用户额度键不存在时写入初始额度。
+
+        **不覆盖已有余额**：登录绑定时调用，保证老用户不会因为重新
+        领取欢迎礼包而丢失剩余额度。Redis 用 SET NX 保证并发安全。
+
+        Args:
+            owner_id: 用户 id。
+            token_amount: 初始 token 数。
+
+        Returns:
+            本次是否真的初始化了额度键。
+        """
+        amount = max(0, int(token_amount))
+        try:
+            return bool(await get_redis().set(
+                user_key(owner_id), amount, nx=True))
+        except RedisError:
+            return False
+
+    async def set_user_tokens(self, owner_id: Any, token_amount: int) -> int:
+        """直接设置用户余额，仅用于测试模式。
+
+        Args:
+            owner_id: 用户 id。
+            token_amount: 要设置的 token 数。
+
+        Returns:
+            实际写入的余额。
+        """
+        amount = max(0, int(token_amount))
+        await get_redis().set(user_key(owner_id), amount)
+        return amount
+
     async def reserve(self, owner_id: Any, estimated_tokens: int) -> Reservation:
         """检查并预占额度。
 

@@ -148,6 +148,13 @@ def make_app() -> tornado.web.Application:
         # 临时测试接口：清空视频的字幕与笔记，见 resetVideoStateBtn。
         (r"/api/videos/([^/]+)/reset-state", api.VideoStateResetHandler),
         (r"/api/video-notes/([^/]+)", api.VideoNoteHandler),
+        (r"/api/welcome/offer", api.WelcomeOfferHandler),
+        (r"/api/welcome/claim", api.WelcomeClaimHandler),
+        (r"/api/welcome/state", api.WelcomeStateHandler),
+        (r"/api/welcome/pending-action", api.WelcomePendingActionHandler),
+        (r"/api/welcome/consumable", api.WelcomeConsumableHandler),
+        (r"/api/quota", api.QuotaHandler),
+        (r"/api/test/grant-quota", api.TestGrantQuotaHandler),
         (r"/api/profile", api.ProfileApiHandler),
         (r"/api/profile/test-key", api.TestKeyApiHandler),
         (r"/api/profile/usage", api.UsageApiHandler),

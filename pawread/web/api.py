@@ -51,6 +51,7 @@ from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
                    VideoNoteAlreadyExists, VideoTaskAlreadyExists,
                    has_llm_credentials_async)
 from .quota import quota_gate
+from . import welcome as welcome_service
 from .security import encrypt_api_key, mask_api_key
 from ..llm import LLMClient, LLMError
 from .state import (ROOT, find_book, list_books, load_state,
@@ -175,6 +176,137 @@ def _rate_limited(store: dict, key: str, limit: int, window_s: float = 60.0) -> 
         return True
     store[key] = hits + [now]
     return False
+
+
+class WelcomeOfferHandler(BaseHandler):
+    """领取页展示数据。未登录可访问。"""
+
+    async def get(self) -> None:
+        self.write_json({
+            "ok": True,
+            "token_amount": welcome_service.welcome_token_amount(),
+            "countdown_seconds": welcome_service.countdown_seconds(),
+            "usable_days": welcome_service.usable_days(),
+        })
+
+
+class WelcomeClaimHandler(BaseHandler):
+    """匿名领取欢迎额度凭证。"""
+
+    async def post(self) -> None:
+        claim_id = self.get_secure_cookie(
+            welcome_service.CLAIM_COOKIE)
+        claim_id = claim_id.decode("utf-8") if claim_id else ""
+        claim = await welcome_service.create_or_get_claim(claim_id)
+        if not claim_id or claim.get("claim_id") != claim_id:
+            self.set_secure_cookie(
+                welcome_service.CLAIM_COOKIE, claim["claim_id"],
+                expires_days=welcome_service.usable_days(),
+                httponly=True, samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        self.affected("welcome_claim", claim["claim_id"], action="claimed")
+        self.request.query_arguments  # 请求上下文保持可观测；不记录 claim 值。
+        self.write_json({
+            "ok": True,
+            "claim_id": claim["claim_id"],
+            "token_amount": claim["token_amount"],
+            "expires_at": claim["expires_at"],
+            "usable_days": claim["usable_days"],
+        })
+
+
+class WelcomeStateHandler(BaseHandler):
+    """读取当前匿名领取状态。"""
+
+    async def get(self) -> None:
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        claim = await welcome_service.read_claim(claim_id)
+        self.write_json({
+            "ok": True,
+            "claim_state": "claimed" if claim else "unclaimed",
+            "token_amount": (claim or {}).get(
+                "token_amount", welcome_service.welcome_token_amount()),
+            "expires_at": (claim or {}).get("expires_at", 0),
+            "bound": bool((claim or {}).get("bound_user_id")),
+        })
+
+
+class WelcomePendingActionHandler(BaseHandler):
+    """保存未登录用户准备执行的生成动作。"""
+
+    async def post(self) -> None:
+        body = self.json_body()
+        allowed_keys = (
+            "kind", "book_title", "book_id", "note_language",
+            "source", "task_id",
+        )
+        action = {key: body[key] for key in allowed_keys if key in body}
+        if not action.get("kind"):
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID)
+            return
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        if not claim_id:
+            claim = await welcome_service.create_or_get_claim("")
+            claim_id = claim["claim_id"]
+            self.set_secure_cookie(
+                welcome_service.CLAIM_COOKIE, claim_id,
+                expires_days=welcome_service.usable_days(),
+                httponly=True, samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        await welcome_service.save_pending_action(claim_id, action)
+        self.write_json({"ok": True, "action_id": claim_id})
+
+
+class WelcomeConsumableHandler(BaseHandler):
+    """登录后取回并消费待执行动作。"""
+
+    async def get(self) -> None:
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        action = await welcome_service.consume_pending_action(claim_id)
+        self.write_json({"ok": True, "action": action})
+
+
+class QuotaHandler(BaseHandler):
+    """返回当前登录用户的 token 余额。"""
+
+    async def get(self) -> None:
+        user = await _login_owner_id(self)
+        if user is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
+        remaining = await quota_gate().remaining(user)
+        self.write_json({
+            "ok": True,
+            "user_tokens": remaining.get("user_tokens", 0),
+            "user_limit_tokens": remaining.get("user_limit_tokens", 0),
+        })
+
+
+class TestGrantQuotaHandler(BaseHandler):
+    """测试模式：直接设置指定用户的 token 余额。"""
+
+    async def post(self) -> None:
+        if not welcome_service.test_mode_enabled():
+            self.set_status(404)
+            self.finish('{"error": "not found"}')
+            return
+        body = self.json_body()
+        try:
+            user_id = int(body.get("user_id") or 0)
+            user_tokens = int(body.get("user_tokens") or 0)
+        except (TypeError, ValueError):
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID)
+            return
+        if user_id <= 0 or user_tokens < 0:
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID)
+            return
+        actual = await quota_gate().set_user_tokens(user_id, user_tokens)
+        self.affected("user", user_id, action="quota_test_grant")
+        self.write_json({"ok": True, "user_id": user_id,
+                         "user_tokens": actual})
 
 
 class IngestHandler(BaseHandler):

@@ -18,7 +18,8 @@ from typing import Any, Dict, Optional
 import tornado.web
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, db, pipeline, video_pipeline
+from . import auth, db, pipeline, video_pipeline, welcome as welcome_service
+from .quota import quota_gate
 
 
 class PageHandler(tornado.web.RequestHandler):
@@ -373,7 +374,18 @@ class CallbackHandler(PageHandler):
             self.redirect(f"/?login=failed&reason=db_error:{exc.__class__.__name__}")
             return
 
+        raw_claim = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw_claim.decode("utf-8") if raw_claim else ""
         auth.sign_in(self, record)
+        self.clear_cookie(welcome_service.CLAIM_COOKIE)
+        if claim_id:
+            try:
+                await welcome_service.bind_claim_to_user(
+                    claim_id, int(record["id"]), quota_gate())
+            except Exception as exc:  # noqa: BLE001 - 绑定失败不能阻断登录
+                from ..logging_util import log as log_event
+                log_event("welcome_bind_failed", user_id=record["id"],
+                          error=f"{type(exc).__name__}: {exc}")
         next_url = self.get_secure_cookie("pawread_oauth_next")
         self.clear_cookie("pawread_oauth_next")
         target = next_url.decode("utf-8") if next_url else "/"
@@ -413,6 +425,8 @@ class DesignPageHandler(tornado.web.RequestHandler):
     ALLOWED = {
         "task4": "task4.html",
         "task5": "task5.html",
+        "token": "token.html",
+        "outoftoken1": "outoftoken1.html",
         # 视频笔记工作台的页面原型。产品页 `/videonotes` 用它做外壳，
         # 这里保留原样访问，方便对照设计稿。
         "video": "video.html",
