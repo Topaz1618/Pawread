@@ -70,6 +70,28 @@
     return String(value).padStart(2, '0');
   }
 
+  function switchWelcomeState(state) {
+    const before = document.getElementById('claimBeforeState');
+    const after = document.getElementById('claimAfterState');
+    const expired = document.getElementById('claimExpiredState');
+    if (!before || !after || !expired) return false;
+    const isAfter = state === 'after';
+    const isExpired = state === 'expired';
+    before.classList.toggle('hidden', isAfter || isExpired);
+    before.classList.toggle('flex', !isAfter && !isExpired);
+    after.classList.toggle('hidden', !isAfter || isExpired);
+    after.classList.toggle('flex', isAfter);
+    expired.classList.toggle('hidden', !isExpired);
+    expired.classList.toggle('flex', isExpired);
+    if (isAfter || isExpired) {
+      const target = isExpired ? expired : after;
+      target.classList.remove('animate-claim-in');
+      void target.offsetWidth;
+      target.classList.add('animate-claim-in');
+    }
+    return true;
+  }
+
   function trackEvent(eventName, extra) {
     if (window.PawreadExperiment && typeof window.PawreadExperiment.trackWithAssignment === 'function') {
       window.PawreadExperiment.trackWithAssignment(eventName, extra);
@@ -78,9 +100,15 @@
 
   function restoreClaimState() {
     let state = readLocalClaimState();
-    if (!state || state.claim_state !== 'claimed') return;
-    if (state.usable_until && Number(state.usable_until) <= Date.now()) return;
-    if (window.showState) window.showState('after');
+    if (!state) return;
+    if (state.usable_until && Number(state.usable_until) <= Date.now()) {
+      state.claim_state = 'expired';
+      writeLocalClaimState(state);
+      switchWelcomeState('expired');
+      return;
+    }
+    if (state.claim_state !== 'claimed') return;
+    switchWelcomeState('after');
     const amount = document.getElementById('claimedTokenAmount');
     if (amount && state.token_amount) amount.textContent = Number(state.token_amount).toLocaleString();
   }
@@ -261,7 +289,7 @@
           trackEvent('claim_success', {
             experiment: 'AB1', variant: assignment.countdown
           });
-          if (typeof window.showState === 'function') window.showState('after');
+          switchWelcomeState('after');
         }).catch(() => {});
       });
     }
@@ -294,6 +322,14 @@
     const homeBtn = document.getElementById('goBackHomeBtn');
     if (homeBtn) {
       homeBtn.addEventListener('click', () => { window.location.href = '/'; });
+    }
+    const browseBtn = document.getElementById('browsePublicLibraryBtn');
+    if (browseBtn) {
+      browseBtn.addEventListener('click', () => { window.location.href = '/library'; });
+    }
+    const plansBtn = document.getElementById('getTokensViewPlansBtn');
+    if (plansBtn) {
+      plansBtn.addEventListener('click', () => { window.location.href = '/profile'; });
     }
     document.querySelectorAll('.book-item').forEach(item => {
       item.addEventListener('click', () => {
