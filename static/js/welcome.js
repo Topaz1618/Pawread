@@ -261,6 +261,7 @@
           trackEvent('claim_success', {
             experiment: 'AB1', variant: assignment.countdown
           });
+          if (typeof window.showState === 'function') window.showState('after');
         }).catch(() => {});
       });
     }
