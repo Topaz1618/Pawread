@@ -98,19 +98,48 @@
     }
   }
 
-  function restoreClaimState() {
-    let state = readLocalClaimState();
-    if (!state) return;
-    if (state.usable_until && Number(state.usable_until) <= Date.now()) {
+  function applyWelcomeState(serverState) {
+    if (!serverState) return;
+    const state = readLocalClaimState() || {};
+    if (serverState.claim_state === 'expired') {
       state.claim_state = 'expired';
+      state.usable_until = 0;
       writeLocalClaimState(state);
       switchWelcomeState('expired');
       return;
     }
-    if (state.claim_state !== 'claimed') return;
-    switchWelcomeState('after');
-    const amount = document.getElementById('claimedTokenAmount');
-    if (amount && state.token_amount) amount.textContent = Number(state.token_amount).toLocaleString();
+    if (serverState.claim_state === 'claimed') {
+      state.claim_state = 'claimed';
+      if (serverState.expires_at) {
+        const expiresMs = Number(serverState.expires_at) * 1000;
+        state.usable_until = expiresMs;
+        if (expiresMs <= Date.now()) {
+          applyWelcomeState({ claim_state: 'expired' });
+          return;
+        }
+      }
+      if (serverState.token_amount) state.token_amount = serverState.token_amount;
+      writeLocalClaimState(state);
+      switchWelcomeState('after');
+      const amount = document.getElementById('claimedTokenAmount');
+      if (amount && state.token_amount) amount.textContent = Number(state.token_amount).toLocaleString();
+    }
+  }
+
+  function restoreClaimState() {
+    getJson('/api/welcome/state').then(applyWelcomeState).catch(() => {
+      const state = readLocalClaimState();
+      if (!state) return;
+      if (state.usable_until && Number(state.usable_until) <= Date.now()) {
+        state.claim_state = 'expired';
+        writeLocalClaimState(state);
+        switchWelcomeState('expired');
+      } else if (state.claim_state === 'claimed') {
+        switchWelcomeState('after');
+        const amount = document.getElementById('claimedTokenAmount');
+        if (amount && state.token_amount) amount.textContent = Number(state.token_amount).toLocaleString();
+      }
+    });
   }
 
   function initCountdownVariantB() {

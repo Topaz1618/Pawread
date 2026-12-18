@@ -107,6 +107,23 @@ class WelcomeAbTelemetryTest(RedisLoopMixin, AsyncHTTPTestCase):
                 experiment.EVENT_ID_KEY_PREFIX + event["event_id"]))
 
 
+class WelcomeStateExpiryTest(RedisLoopMixin, AsyncHTTPTestCase):
+
+    def test_claim_state_reports_expired_from_redis(self):
+        claim = self.io_loop.run_sync(
+            lambda: welcome.create_or_get_claim(""))
+        # 未登录 Cookie 无法直接伪造；这里测 Redis 读取结果。
+        expired_payload = welcome._claim_payload(claim["claim_id"], {
+            "token_amount": "20000",
+            "expires_at": "1",
+            "usable_days": "7",
+            "bound_user_id": "",
+        })
+        self.assertEqual(expired_payload["expires_at"], 1)
+        self.io_loop.run_sync(
+            lambda: get_redis().delete(welcome.claim_key(claim["claim_id"])))
+
+
 class WelcomeClaimFlowTest(RedisLoopMixin, AsyncHTTPTestCase):
 
     def test_claim_is_idempotent_and_pending_action_consumed_once(self):

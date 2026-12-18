@@ -222,12 +222,20 @@ class WelcomeStateHandler(BaseHandler):
         raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
         claim_id = raw.decode("utf-8") if raw else ""
         claim = await welcome_service.read_claim(claim_id)
+        expires_at = int((claim or {}).get("expires_at") or 0)
+        is_expired = bool(claim and expires_at and expires_at <= int(time.time()))
+        if claim and is_expired:
+            claim_state = "expired"
+        elif claim:
+            claim_state = "claimed"
+        else:
+            claim_state = "unclaimed"
         self.write_json({
             "ok": True,
-            "claim_state": "claimed" if claim else "unclaimed",
+            "claim_state": claim_state,
             "token_amount": (claim or {}).get(
                 "token_amount", welcome_service.welcome_token_amount()),
-            "expires_at": (claim or {}).get("expires_at", 0),
+            "expires_at": expires_at,
             "bound": bool((claim or {}).get("bound_user_id")),
         })
 
