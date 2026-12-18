@@ -572,6 +572,49 @@
     }
   });
 
+  function trackEvent(eventName, extra) {
+    if (window.PawreadExperiment && typeof window.PawreadExperiment.trackWithAssignment === 'function') {
+      window.PawreadExperiment.trackWithAssignment(eventName, extra);
+    }
+  }
+
+  function loginError(error) {
+    const code = error && (error.data && error.data.error_code || error.errorCode || error.code);
+    const status = error && error.status;
+    return String(code) === '1001' || status === 401;
+  }
+
+  function toastLoginRequired() {
+    showToast(t('error.1001'), 'danger');
+  }
+
+  async function handleGenerateLoginRequired(book, language) {
+    trackEvent('login_required_seen', {
+      experiment: 'AB3', variant: 'AUTO',
+      book_id: book.id, book_title: book.title, language
+    });
+    const assignment = window.PawreadExperiment && typeof window.PawreadExperiment.getAssignment === 'function'
+      ? await window.PawreadExperiment.getAssignment()
+      : { login: 'A' };
+    if (assignment.login === 'A') {
+      toastLoginRequired();
+      return;
+    }
+    trackEvent('login_redirect', {
+      experiment: 'AB3', variant: assignment.login,
+      book_id: book.id, book_title: book.title, language
+    });
+    await postJson('/api/welcome/pending-action', {
+      kind: 'book_generate',
+      book_id: book.id,
+      book_title: book.title,
+      note_language: language,
+      source: 'library_generate',
+      variant: assignment.login
+    }).catch(() => {});
+    window.location.href = '/login?next=' + encodeURIComponent('/library');
+  }
+
   function bindBookActions() {
     booksContainer.querySelectorAll('button[data-action]').forEach(btn => {
       btn.addEventListener('click', async (e) => {
@@ -602,11 +645,19 @@
           book.generatingLang = langCode;
           state.openDropdown = null;
           renderBooks();
+          trackEvent('generate_click', {
+            experiment: 'AB3', variant: 'AUTO',
+            book_id: id, book_title: book.title, language: langCode
+          });
           try {
             await postJson(`/api/books/${id}/notes`, { language: langCode });
             showToast(t('library.toastGenerateStarted', { lang: LANG_LABEL_MAP[langCode] || langCode }));
           } catch (err) {
-            showToast(err.message, 'danger');
+            if (loginError(err)) {
+              await handleGenerateLoginRequired(book, langCode);
+            } else {
+              showToast(err.message, 'danger');
+            }
           } finally {
             book.generatingLang = null;
             await reload();
@@ -765,11 +816,19 @@
     } : null);
     if (!card) {
       console.warn('[pawread][library] reveal:no-card');
+      trackEvent('library_target_match_failed', {
+        experiment: 'AB2', variant: 'AUTO',
+        target_book_title: targetTitle || '', reason: 'no_card'
+      });
       return;
     }
     cards.forEach(el => el.classList.remove('library-target-highlight'));
     card.classList.add('library-target-highlight');
     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    trackEvent('library_target_highlighted', {
+      experiment: 'AB2', variant: 'AUTO',
+      book_id: card.dataset.bookId, book_title: targetTitle || target.title, matched: true
+    });
     console.log('[pawread][library] reveal:highlighted', {
       id: card.dataset.bookId,
       title: card.querySelector('h3')?.textContent?.trim() || ''
@@ -777,7 +836,10 @@
   }
 
   T.applyDom();
-  reload().catch(e => {
+  trackEvent('library_page_view', { experiment: 'AB2', variant: 'AUTO' });
+  reload().then(() => trackEvent('library_books_loaded', {
+    experiment: 'AB2', variant: 'AUTO', count: books.length
+  })).catch(e => {
     booksContainer.className = 'min-h-[280px] flex items-center justify-center';
     booksContainer.innerHTML = `
       <div class="text-center py-12 px-6 rounded-2xl bg-white/75 backdrop-blur-xl max-w-md w-full">

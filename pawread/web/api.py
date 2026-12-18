@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Optional
 import tornado.web
 import tornado.websocket
 
-from . import auth, db, pipeline, task_state, video_pipeline
+from . import auth, db, experiment, pipeline, task_state, video_pipeline
 from . import user_llm
 from ..logging_util import log as _log
 from .base import BaseHandler
@@ -1472,6 +1472,12 @@ class BookNoteHandler(BaseHandler):
             return
         self.affected("task", job.task_id, action="created",
                       book_id=int(book_id), language=language)
+        visitor_id = str(self.get_cookie(experiment.VISITOR_COOKIE, "") or "")
+        await experiment.record_server_event(
+            "job_created", visitor_id=visitor_id,
+            user_id=int(user["id"]),
+            extra={"book_id": int(book_id), "book_title": book.get("title") or "",
+                   "language": language, "task_id": job.task_id})
         self.write_json({"ok": True, "task_id": job.task_id,
                          "language": language})
 
@@ -2609,3 +2615,80 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
             self.write_message(json.dumps(payload, ensure_ascii=False))
         except tornado.websocket.WebSocketClosedError:
             JOB_RUNNER.remove_client_message_callback(self._connection_id)
+
+class WelcomeAbAssignHandler(BaseHandler):
+    """返回当前匿名访客的 A/B 分组。"""
+
+    async def post(self) -> None:
+        raw = self.get_cookie(experiment.VISITOR_COOKIE, "")
+        visitor_id = str(raw or "")
+        if not visitor_id:
+            visitor_id = experiment.new_visitor_id()
+            self.set_cookie(
+                experiment.VISITOR_COOKIE, visitor_id,
+                expires_days=experiment.RETENTION_SECONDS / 86400,
+                samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        assignment = await experiment.ensure_assignment(visitor_id)
+        self.write_json({
+            "ok": True,
+            "visitor_id": visitor_id,
+            "assignment": assignment,
+        })
+
+
+class WelcomeAbEventHandler(BaseHandler):
+    """接收前端埋点事件并写入 Redis Stream。"""
+
+    async def post(self) -> None:
+        body = self.json_body()
+        if len(self.request.body) > 4096:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        event_name = str(body.get("event_name") or "")
+        if event_name not in experiment.ALLOWED_EVENTS:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        event_id = str(body.get("event_id") or "")
+        if not event_id or len(event_id) > 128:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        raw = self.get_cookie(experiment.VISITOR_COOKIE, "")
+        visitor_id = str(raw or "")
+        if not visitor_id:
+            visitor_id = experiment.new_visitor_id()
+            self.set_cookie(
+                experiment.VISITOR_COOKIE, visitor_id,
+                expires_days=experiment.RETENTION_SECONDS / 86400,
+                samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        extra = body.get("extra") or {}
+        if not isinstance(extra, dict):
+            extra = {}
+        allowed_extra_keys = (
+            "experiment", "variant", "source", "book_id", "book_title",
+            "language", "copied", "copy_method", "provider_name",
+            "search_term", "target_book_title", "matched", "reason",
+            "remaining_tokens", "invite_reward_tokens", "duration_ms",
+            "count", "task_id",
+        )
+        extra = {key: extra[key] for key in allowed_extra_keys
+                 if key in extra}
+        user = await auth.current_user(self)
+        user_id = int((user or {}).get("id") or 0)
+        assignment = await experiment.read_assignment(visitor_id)
+        payload = {
+            "event_id": event_id,
+            "event_name": event_name,
+            "visitor_id": visitor_id,
+            "user_id": user_id,
+            "assignment": assignment,
+            "page_path": str(body.get("page_path") or "")[:255],
+            "client_time": str(body.get("client_time") or "")[:64],
+            "server_time": int(time.time()),
+            "elapsed_ms": int(body.get("elapsed_ms") or 0),
+            "extra": extra,
+        }
+        await experiment.record_event(payload)
+        self.write_json({"ok": True})
+

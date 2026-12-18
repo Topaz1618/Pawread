@@ -47,26 +47,90 @@
     return heading ? heading.textContent.trim() : '';
   }
 
-  function initCountdown() {
+  const LOCAL_CLAIM_KEY = 'pawread:welcome:claim';
+
+  function readLocalClaimState() {
+    try {
+      const raw = localStorage.getItem(LOCAL_CLAIM_KEY);
+      if (!raw) return null;
+      const value = JSON.parse(raw);
+      return value && typeof value === 'object' ? value : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeLocalClaimState(state) {
+    try {
+      localStorage.setItem(LOCAL_CLAIM_KEY, JSON.stringify(state));
+    } catch (e) { /* localStorage 不可用时只保留服务端流程 */ }
+  }
+
+  function padNumber(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function trackEvent(eventName, extra) {
+    if (window.PawreadExperiment && typeof window.PawreadExperiment.trackWithAssignment === 'function') {
+      window.PawreadExperiment.trackWithAssignment(eventName, extra);
+    }
+  }
+
+  function restoreClaimState() {
+    let state = readLocalClaimState();
+    if (!state || state.claim_state !== 'claimed') return;
+    if (state.usable_until && Number(state.usable_until) <= Date.now()) return;
+    if (window.showState) window.showState('after');
+    const amount = document.getElementById('claimedTokenAmount');
+    if (amount && state.token_amount) amount.textContent = Number(state.token_amount).toLocaleString();
+  }
+
+  function initCountdownVariantB() {
     const hours = document.getElementById('cdHours');
     const minutes = document.getElementById('cdMinutes');
     const seconds = document.getElementById('cdSeconds');
     if (!hours || !minutes || !seconds) return;
-    getJson(API.offer).then(data => {
-      let remaining = Number(data.countdown_seconds || 0);
-      function render() {
-        const h = Math.floor(remaining / 3600);
-        const m = Math.floor((remaining % 3600) / 60);
-        const s = remaining % 60;
-        hours.textContent = String(h).padStart(2, '0');
-        minutes.textContent = String(m).padStart(2, '0');
-        seconds.textContent = String(s).padStart(2, '0');
-      }
-      render();
-      setInterval(() => {
-        if (remaining > 0) { remaining -= 1; render(); }
-      }, 1000);
-    }).catch(() => {});
+    const state = readLocalClaimState();
+    if (!state || !state.countdown_expires_at) {
+      const expiresAt = Date.now() + 20 * 60 * 1000;
+      writeLocalClaimState(Object.assign({}, state || {}, {
+        claim_state: (state && state.claim_state) || 'unclaimed',
+        countdown_expires_at: expiresAt
+      }));
+      state = readLocalClaimState();
+    }
+    const hourColon = document.getElementById('cdHourColon');
+    hours.remove();
+    if (hourColon) hourColon.remove();
+    const colon = document.createElement('span');
+    colon.className = 'text-[17px] font-semibold text-rose-accent';
+    colon.textContent = ':';
+    seconds.insertAdjacentElement('afterend', colon);
+    const fast = document.createElement('span');
+    fast.id = 'cdFast';
+    fast.className = 'font-headline-xl text-[22px] font-bold text-obsidian tabular-nums';
+    fast.textContent = '99';
+    colon.insertAdjacentElement('afterend', fast);
+    const expiresAt = Number(state.countdown_expires_at);
+    function render() {
+      const remainingMs = Math.max(0, expiresAt - Date.now());
+      minutes.textContent = padNumber(Math.floor(remainingMs / 60000));
+      seconds.textContent = padNumber(Math.floor(remainingMs % 60000 / 1000));
+    }
+    render();
+    setInterval(render, 1000);
+    // 第三位是装饰数字，每 100ms 更新、每次减 6，不参与真实倒计时。
+    let fastValue = 100;
+    setInterval(() => {
+      fastValue -= 6;
+      if (fastValue < 1) fastValue = 99;
+      fast.textContent = padNumber(fastValue);
+    }, 100);
+  }
+
+  function initCountdown() {
+    // A 组保持当前内联倒计时；这里只负责恢复本地领取状态和埋点。
+    restoreClaimState();
   }
 
   function claimWelcomeTokens() {
@@ -128,9 +192,15 @@
     }).catch(() => { target.textContent = ''; });
   }
 
-  function showOutOfTokenModal() {
+  function showOutOfTokenModal(source) {
     let overlay = document.getElementById('outOfTokenModalOverlay');
-    if (overlay) { overlay.hidden = false; return; }
+    if (overlay) {
+      overlay.hidden = false;
+      trackEvent('out_of_token_modal_view', { source: source || 'quota' });
+      return;
+    }
+    trackEvent('quota_exhausted', { source: source || 'quota' });
+    trackEvent('out_of_token_modal_view', { source: source || 'quota' });
     return fetch(API.outOfTokenTemplate, { credentials: 'same-origin' })
       .then(response => response.text())
       .then(html => {
@@ -151,7 +221,10 @@
         close.style.position = 'absolute';
         close.style.top = '16px';
         close.style.right = '16px';
-        close.addEventListener('click', () => { overlay.hidden = true; });
+        close.addEventListener('click', () => {
+          overlay.hidden = true;
+          trackEvent('out_of_token_modal_close', { source: source || 'quota' });
+        });
         overlay.appendChild(close);
         document.body.appendChild(overlay);
         if (window.PawreadI18n && typeof window.PawreadI18n.applyDom === 'function') {
@@ -161,36 +234,65 @@
       .catch(() => {});
   }
 
-  function bindTokenPage() {
+  function bindTokenPage(assignment) {
     const claimBtn = document.getElementById('claimBtn');
     if (claimBtn && !claimBtn.dataset.welcomeBound) {
       claimBtn.dataset.welcomeBound = '1';
-      claimBtn.addEventListener('click', () => {
-        claimWelcomeTokens().catch(() => {});
+      trackEvent('welcome_page_view', {
+        experiment: 'AB2', variant: assignment.cta
       });
-      getJson('/api/welcome/state').then(data => {
-        if (data.claim_state === 'claimed' && typeof window.showState === 'function') {
-          window.showState('after');
-        }
-      }).catch(() => {});
+      trackEvent('welcome_page_view', {
+        experiment: 'AB1', variant: assignment.countdown
+      });
+      claimBtn.addEventListener('click', () => {
+        trackEvent('claim_click', {
+          experiment: 'AB1', variant: assignment.countdown
+        });
+        claimWelcomeTokens().then(data => {
+          const current = readLocalClaimState() || {};
+          const expiresAt = current.countdown_expires_at || (Date.now() + 20 * 60 * 1000);
+          writeLocalClaimState({
+            claim_state: 'claimed',
+            token_amount: data.token_amount || 20000,
+            usable_until: Date.now() + 7 * 24 * 60 * 60 * 1000,
+            claimed_at: Date.now(),
+            countdown_expires_at: expiresAt
+          });
+          trackEvent('claim_success', {
+            experiment: 'AB1', variant: assignment.countdown
+          });
+        }).catch(() => {});
+      });
     }
     const startBtn = document.getElementById('startCreatingNotesBtn');
     if (startBtn) {
-      startBtn.addEventListener('click', () => goToLibrary({
-        kind: 'book_generate', book_title: 'Public library selection'
-      }));
+      startBtn.addEventListener('click', () => {
+        trackEvent('start_creating_notes_click', {
+          experiment: 'AB2', variant: assignment.cta
+        });
+        if (assignment.cta === 'B') {
+          goToLibrary({ kind: 'welcome_start_cta' });
+          return;
+        }
+        const bookSection = document.getElementById('bookSelectionSection');
+        if (bookSection) {
+          bookSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
     }
     const exploreBtn = document.getElementById('explorePublicBooksBtn');
     if (exploreBtn) {
-      exploreBtn.addEventListener('click', () => goToLibrary({
-        kind: 'explore_public_books'
-      }));
+      exploreBtn.addEventListener('click', () => {
+        trackEvent('book_card_click', {
+          experiment: 'AB2', variant: assignment.cta,
+          book_title: 'Explore public books'
+        });
+        goToLibrary({ kind: 'explore_public_books' });
+      });
     }
-    const uploadBtn = document.getElementById('uploadOwnBookBtn');
-    if (uploadBtn) {
-      uploadBtn.addEventListener('click', () => goToLibrary({
-        kind: 'upload_book'
-      }));
+    const homeBtn = document.getElementById('goBackHomeBtn');
+    if (homeBtn) {
+      homeBtn.addEventListener('click', () => { window.location.href = '/'; });
     }
     document.querySelectorAll('.book-item').forEach(item => {
       item.addEventListener('click', () => {
@@ -199,6 +301,10 @@
           title,
           datasetTitle: item.dataset.bookTitle || '',
           heading: item.querySelector('h3')?.textContent?.trim() || ''
+        });
+        trackEvent('book_card_click', {
+          experiment: 'AB2', variant: assignment.cta,
+          book_title: title
         });
         goToLibrary({
           kind: 'book_generate',
@@ -211,6 +317,8 @@
 
   window.PawreadWelcome = {
     initCountdown,
+    initCountdownVariantB,
+    trackEvent,
     claimWelcomeTokens,
     capturePendingAction,
     handleLoginRequired,
@@ -221,7 +329,48 @@
 
   if (document.getElementById('claimBtn')) {
     initCountdown();
-    bindTokenPage();
+    const experiment = window.PawreadExperiment;
+    if (experiment && typeof experiment.getAssignment === 'function') {
+      experiment.getAssignment().then(assignment => {
+        bindTokenPage(assignment);
+        if (assignment.countdown === 'B') initCountdownVariantB();
+      });
+    } else {
+      const fallback = { countdown: 'A', cta: 'A', login: 'A' };
+      bindTokenPage(fallback);
+    }
   }
   if (document.getElementById('headerTokenBalance')) renderHeaderQuota();
+
+  (function restoreAfterLogin() {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('welcome_pending')) return;
+    if (window.location.pathname !== '/library') return;
+    if (window.PawreadWelcome && typeof window.PawreadWelcome.restorePendingAction === 'function') {
+      window.PawreadWelcome.restorePendingAction(action => {
+        if (!action || action.kind !== 'book_generate' || !action.book_id) return;
+        const language = action.note_language || 'en';
+        postJson(`/api/books/${action.book_id}/notes`, { language })
+          .then(data => {
+            const code = data && data.error_code;
+            if (code) {
+              const err = new Error(String(code));
+              err.data = data;
+              throw err;
+            }
+            if (window.PawreadExperiment) {
+              window.PawreadExperiment.track('job_created', {
+                experiment: 'AB3',
+                variant: action.variant || 'B',
+                book_id: action.book_id,
+                book_title: action.book_title || '',
+                language,
+                source: 'login_callback'
+              });
+            }
+          })
+          .catch(() => {});
+      });
+    }
+  })();
 })();

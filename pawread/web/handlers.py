@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional
 import tornado.web
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, db, pipeline, video_pipeline, welcome as welcome_service
+from . import auth, db, experiment, pipeline, video_pipeline, welcome as welcome_service
 from .quota import quota_gate
 
 
@@ -376,7 +376,12 @@ class CallbackHandler(PageHandler):
 
         raw_claim = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
         claim_id = raw_claim.decode("utf-8") if raw_claim else ""
+        visitor_id = str(self.get_cookie(experiment.VISITOR_COOKIE, "") or "")
         auth.sign_in(self, record)
+        await experiment.record_server_event(
+            "login_success", visitor_id=visitor_id,
+            user_id=int(record["id"]),
+            extra={"source": "oauth_callback"})
         self.clear_cookie(welcome_service.CLAIM_COOKIE)
         if claim_id:
             try:
@@ -391,6 +396,9 @@ class CallbackHandler(PageHandler):
         target = next_url.decode("utf-8") if next_url else "/"
         if not target.startswith("/") or target.startswith("//"):
             target = "/"
+        if "welcome_pending=1" not in target:
+            separator = "&" if "?" in target else "?"
+            target = target + separator + "welcome_pending=1"
         self.redirect(target)
 
 

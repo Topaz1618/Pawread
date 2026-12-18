@@ -153,6 +153,8 @@ def make_app() -> tornado.web.Application:
         (r"/api/welcome/state", api.WelcomeStateHandler),
         (r"/api/welcome/pending-action", api.WelcomePendingActionHandler),
         (r"/api/welcome/consumable", api.WelcomeConsumableHandler),
+        (r"/api/welcome/ab/assign", api.WelcomeAbAssignHandler),
+        (r"/api/welcome/ab/event", api.WelcomeAbEventHandler),
         (r"/api/quota", api.QuotaHandler),
         (r"/api/test/grant-quota", api.TestGrantQuotaHandler),
         (r"/api/profile", api.ProfileApiHandler),

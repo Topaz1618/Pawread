@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from tornado.testing import AsyncHTTPTestCase
 
-from pawread.web import welcome
+from pawread.web import experiment, welcome
 from pawread.web import app as web_app
 from pawread.web.errors import ApiErrorCode
 from pawread.web.quota import quota_gate, user_key
@@ -51,6 +51,60 @@ class WelcomeOfferApiTest(RedisLoopMixin, AsyncHTTPTestCase):
         for path in ("/design/token", "/design/outoftoken1"):
             page = self.fetch(path)
             self.assertEqual(page.code, 200, path)
+
+
+class WelcomeAbTelemetryTest(RedisLoopMixin, AsyncHTTPTestCase):
+
+    def test_assignment_is_stable_and_event_recorded(self):
+        assign1 = self.fetch("/api/welcome/ab/assign", method="POST", body="{}")
+        self.assertEqual(assign1.code, 200)
+        first = json.loads(assign1.body)
+        cookie = cookies_from(assign1)
+        visitor_id = first["visitor_id"]
+        for field in experiment.EXPERIMENT_FIELDS:
+            self.assertIn(first["assignment"][field], ("A", "B"))
+
+        assign2 = self.fetch("/api/welcome/ab/assign", method="POST",
+                             body="{}", headers={"Cookie": cookie})
+        second = json.loads(assign2.body)
+        self.assertEqual(second["visitor_id"], visitor_id)
+        self.assertEqual(second["assignment"], first["assignment"])
+
+        event = {
+            "event_id": "test-" + visitor_id,
+            "event_name": "welcome_page_view",
+            "page_path": "/design/token",
+            "client_time": "2026-12-18T00:00:00.000Z",
+            "elapsed_ms": 1,
+            "extra": {"experiment": "AB1", "variant": "A"},
+        }
+        posted = self.fetch("/api/welcome/ab/event", method="POST",
+                            body=json.dumps(event),
+                            headers={"Cookie": cookie,
+                                     "Content-Type": "application/json"})
+        self.assertEqual(posted.code, 200)
+
+        # 重复事件不发第二份（用随机 event_id 的 hash 去重）。
+        posted_again = self.fetch("/api/welcome/ab/event", method="POST",
+                                  body=json.dumps(event),
+                                  headers={"Cookie": cookie,
+                                           "Content-Type": "application/json"})
+        self.assertEqual(posted_again.code, 200)
+
+        redis = get_redis()
+        events = self.io_loop.run_sync(
+            lambda: redis.xrange(experiment.EVENTS_KEY))
+        matching = [fields for _, fields in events
+                    if fields.get("event_id") == event["event_id"]]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]["event_name"], "welcome_page_view")
+        self.assertEqual(matching[0]["visitor_id"], visitor_id)
+
+        self.io_loop.run_sync(lambda: redis.hdel(
+            experiment.ASSIGNMENTS_KEY, visitor_id))
+        self.io_loop.run_sync(
+            lambda: redis.delete(
+                experiment.EVENT_ID_KEY_PREFIX + event["event_id"]))
 
 
 class WelcomeClaimFlowTest(RedisLoopMixin, AsyncHTTPTestCase):
