@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. 自己コントロールと認知負荷の関係\n\n- **自己コントロールの低下**：認知的に忙しい状態（例：数字を暗唱する）では、自己コントロールが弱まる傾向がある。\n- **システム1の影響増大**：システム2（注意・思考）が忙しいとき、システム1（直感・自動反応）が行動に大きな影響を与える。\n- **甘いものへの欲求**：数字を処理していると、甘いチョコレートケーキを選ぶ可能性が高い。\n- **社会的判断への影響**：認知的負荷が高いと、自己中心的な選択や性差別的言語、浅い社会的判断をしやすくなる。\n\n### 2. 自己コントロールの影響因子\n\n- **飲酒**：数杯の飲酒は自己コントロールを低下させる。\n- **睡眠不足**：眠れなかった夜には、朝の人々の自己コントロールは低下し、逆に夜更かしの人は夜の自己コントロールが低下する。\n- **不安な思考**：タスクでのパフォーマンスを気にしすぎると、短期記憶が無駄な不安の思考で埋まり、パフォーマンスが悪化する。\n- **結論**：自己コントロールには注意と努力が必要であり、これはシステム2が行うタスクの一つである。\n\n### 3. ロイ・バームリスタの実験と「エゴデプレーション」\n\n- **エゴデプレーション（ego depletion）**：意志の力や自己コントロールの努力は疲労を伴い、次の課題に対しては自己コントロールが弱る現象。\n- **実験の構成**：同時ではなく連続的なタスクを用いることで確認された。\n- **感情抑制実験**：感情的な映画に対して感情的反応を抑える指示をした被験者は、その後の筋力テストで劣化する。\n- **筋力テストの結果**：感情的努力により、持続的な筋肉収縮に対する痛みの耐えられる能力が低下し、やる気を失いやすくなる。\n- **食事制限実験**：良質な食材（レタスやセロリなど）を食べながら、チョコレートやクッキーの誘惑を我慢するタスクをした被験者は、後に難しい認知タスクを早く諦める。\n\n### 4. エゴデプレーションに関連する状況の一覧\n\n- **思考の抑制**：白熊（white bear）の考えを避けること。\n- **感情の抑制**：感動的な映画に対する感情的反応を抑えること。\n- **自然な傾向の抑制**：これらのタスクはすべて「対立」や「自然な傾向を抑える必要」がある。\n- **共通点**：すべての状況は、意識的な抑制や衝動のコントロールを必要とする。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash-2025-07-28",
+      "prompt_tokens": 1715,
+      "completion_tokens": 692,
+      "total_tokens": 2407,
+      "search_count": 0,
+      "latency_ms": 6202,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash-1017",
+      "prompt_tokens": 1579,
+      "completion_tokens": 4001,
+      "total_tokens": 5580,
+      "search_count": 0,
+      "latency_ms": 24783,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. グルコース補給と自我消耗の実験（lemonade task）\n\n- **実験条件**：レモネードは、参加者の半数には **glucose（ブドウ糖）** で甘味づけし、残り半数には **Splenda（スプレンダ）** で甘味づけした。\n- **課題の順序**：この後、すべての参加者に、**intuitive response（直感的反応）** を克服して正答を導く必要がある課題が与えられた。\n- **自我消耗と直感的誤り**：\n  - **ego-depleted（自我消耗した）人**では、通常、**intuitive errors（直感的誤り）** がはるかに多い。\n  - **Splenda** を飲んだ参加者は、予想された **depletion effect（消耗効果）** を示した。\n- **glucose 群の結果**：\n  - **glucose** を飲んだ参加者は、消耗しなかった。\n  - 脳内の利用可能な糖のレベルを回復させることが、パフォーマンスの悪化を防いだ。\n- **未確定の点**：\n  - **glucose-depletion（糖の枯渇）** を引き起こす課題が、同時に **momentary arousal（瞬間的な覚醒）** も引き起こすかどうかは、まだ確定していない。\n  - この覚醒は、**pupil size（瞳孔径）** と **heart rate（心拍数）** の増加として反映される。\n  - これを確定するには、しばらく時間と、さらなる多くの研究が必要である。\n\n| 飲料条件 | 甘味づけ | 結果 |\n| --- | --- | --- |\n| **Splenda** | Splenda で甘味づけしたレモネード | 予想された自我消耗効果を示した。直感的誤りが増えた。 |\n| **glucose** | glucose で甘味づけしたレモネード | 自我消耗が見られなかった。脳内の利用可能な糖の回復により、パフォーマンス悪化が防がれた。 |\n\n### 2. 判断における消耗効果の実証：イスラエルの仮釈放裁判官\n\n- **発表媒体**：判断における消耗効果の、心をかき乱すような実証が、最近 **Proceedings of the National Academy of Sciences** に報告された。\n- **参加者**：\n  - 研究の意図を知らなかった無自覚な参加者は、**Israel（イスラエル）** の **parole judges（仮釈放裁判官）** 8人であった。\n  - 彼らは一日中、**applications for parole（仮釈放申請）** を審査する。\n- **案件の提示順**：\n  - 案件は **random order（ランダム順）** で提示された。\n  - 裁判官は各案件にあまり時間をかけず、平均 **6 minutes（6分）** で審査した。\n- **判断の基準と承認率**：\n  - デフォルトの決定は **denial of parole（仮釈放の却下）** であった。\n  - 申請のうち、承認されたのはわずか **35%** であった。\n- **記録された情報**：\n  - 各決定の正確な時間が記録された。\n  - 裁判官の一日中の3回の食事休憩、すなわち **morning break（午前休憩）**、**lunch（昼食）**、**afternoon break（午後休憩）** の時間も記録された。\n- **分析**：\n  - 研究の著者は、**approved requests（承認された申請）** の割合を、**time since the last food break（前回の食事休憩からの経過時間）** に対してプロットした。\n- **結果**：\n  - 承認割合は、各食事後に急上昇し、その時点では約 **65%** の申請が承認された。\n  - 裁判官の次の食事までの約 **2 hours（2時間）** の間、承認率は着実に低下した。\n  - 食事の直前には、承認率はほぼ **zero（ゼロ）** にまで下がった。\n- **結果の評価と検証**：\n  - 予想されるように、これは歓迎されない結果であった。\n  - 著者たちは、多くの **alternative explanations（代替説明）** を慎重に確認した。\n- **最善の説明**：\n  - データに対する最善の説明は、悪い知らせを提供する。\n  - **tired and hungry judges（疲れ、空腹の裁判官）** は、仮釈放請求を却下するという、より容易なデフォルトの立場に退行しやすい。\n  - **fatigue（疲労）** と **hunger（飢餓）** の両方が、おそらく役割を果たしている。\n\n| 時点 | 承認率 |\n| --- | --- |\n| 食事後 | 約 **65%** が承認された。 |\n| 次の食事までの約2時間 | 承認率が着実に低下した。 |\n| 食事の直前 | 承認率はほぼ **0%** にまで下がった。 |\n| 全体 | 申請の **35%** のみが承認された。 |\n\n### 3. 怠惰なシステム2（The Lazy System 2）\n\n- **システム2の主要な機能**：\n  - **System 2（システム2）** の主要な機能の一つは、**System 1（システム1）** が「提案した」思考と行動を監視し、制御することである。\n  - その際、あるものはそのまま行動に表現されることを許し、他は抑制したり修正したりする。\n- **例として示された単純なパズル**：\n  - 原文では、このパズルを解こうとせず、**intuition（直感）** に耳を傾けることが指示されている。\n\n| 問題文 | 内容 |\n| --- | --- |\n| **合計金額** | A bat and ball cost **$1.10**.（バットとボールの合計は **$1.10** である。） |\n| **価格差** | The bat costs one dollar more than the ball.（バットはボールより **1ドル** 高い。） |\n| **問い** | How much does the ball cost?（ボールはいくらか？） |",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.8-flash",
+      "prompt_tokens": 1667,
+      "completion_tokens": 5056,
+      "total_tokens": 6723,
+      "search_count": 0,
+      "latency_ms": 48191,
+      "error": ""
+    }
+  }
+]

@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "Charge S1/S2 : Surcharge active S1 (impulsif), favorise tentations (chocolat vs fruits). Affaiblit S2, augmente égoïsme/jugements superficiels.\n\nFacteurs : Alcool, insomnie, décalage circadien (matinaux la nuit) altèrent autocontrôle. Anxiété surcharge mémoire courte. Autocontrôle = effort (S2).\n\nEgo Depletion (Roy Baumeister) : Efforts cognitifs, émotionnels, physiques puisent dans un réservoir mental unique. Tâches successives = épuisement.\n\nPreuves : Réprimer émotions (film) ↓ endurance physique (dynamomètre). Résister aux biscuits → abandon tâches cognitives.\n\nÉviter « ours blanc », inhiber réponses films. Conflit + suppression tendance naturelle.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash",
+      "prompt_tokens": 878,
+      "completion_tokens": 10921,
+      "total_tokens": 11799,
+      "search_count": 0,
+      "latency_ms": 100542,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "L'épuisement de l'ego (ego depletion) suit un contrôle de soi exigeant pour le Système 2. Il diminue la motivation, non la capacité. Contrairement à la charge cognitive, il cède face à une forte incitation.\n\nSignes : déviation alimentaire, achats impulsifs, agressivité, baisse de persistance et erreurs logiques. Ce phénomène diffère de la surcharge mentale.\n\nBaumeister montre que l'effort mental consomme du glucose, faisant chuter la glycémie. Ingérer du glucose restaure les performances, confirmé expérimentalement.\n\nIgnorer des mots distracteurs pendant un film épuise l'attention.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash-2026-07-15",
+      "prompt_tokens": 820,
+      "completion_tokens": 5932,
+      "total_tokens": 6752,
+      "search_count": 0,
+      "latency_ms": 52054,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "**Dépense cognitive et sucre**\n\nLes participants ont bu du limonade sucrée à base de glucose ou de Splenda. Ensuite, ils ont fait une tâche exigeant de contrôler une réponse intuitive. Les personnes ayant bu Splenda montraient un effet de déplétion, tandis que celles ayant bu du glucose ne l’ont pas. Le sucre rétablit la performance cérébrale. Il reste à vérifier si cette déplétion implique aussi une montée de l’excitation physiologique.\n\n**Jugement et fatigue**\n\nDes juges israéliens ont examiné des dossiers de libération conditionnelle. Leur décision dépendait du temps écoulé depuis leur dernier repas. Après chaque repas, 65 % des demandes étaient approuvées. Puis, pendant deux heures, le taux chutait à zéro avant le prochain repas. La fatigue et la faim influencent les décisions. Les juges privilégient la décision par défaut : refus.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash-2025-07-28",
+      "prompt_tokens": 824,
+      "completion_tokens": 236,
+      "total_tokens": 1060,
+      "search_count": 0,
+      "latency_ms": 2222,
+      "error": ""
+    }
+  }
+]

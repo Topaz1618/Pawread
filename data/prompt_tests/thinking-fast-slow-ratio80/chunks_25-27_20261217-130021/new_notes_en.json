@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. Cognitive Load and System 2 Suppression\n\n* **Cognitive load effect**：Memorizing and repeating digits increases the likelihood of choosing indulgent options (e.g., chocolate cake) because it impairs System 2’s control over behavior.\n* **System 1 dominance under load**：When System 2 is occupied, System 1 exerts greater influence, including a preference for immediate gratification (\"sweet tooth\").\n* **Behavioral consequences of mental busyness**：\n  * Increased selfishness\n  * Use of sexist language\n  * Superficial social judgments\n\n### 2. Ego Depletion: Shared Mental Energy Pool\n\n* **Ego depletion concept**：Voluntary effort—cognitive, emotional, or physical—draws from a shared pool of mental energy; performance in one domain reduces capacity in another.\n* **Experimental evidence**：\n  * Participants suppressing emotions during an emotional film show reduced physical stamina (shorter grip duration on dynamometer).\n  * Individuals resisting temptation (e.g., eating radishes instead of cookies) perform worse on subsequent cognitive tasks.\n\n### 3. Tasks That Deplete Self-Control\n\n| Task Type | Description |\n| --- | --- |\n| **Emotional inhibition** | Suppressing emotional reactions to distressing stimuli |\n| **Cognitive suppression** | Avoiding thoughts of white bears (a classic thought suppression task) |\n| **Impulse resistance** | Refraining from tempting foods (e.g., chocolate, cookies) while consuming healthy alternatives |\n\n* **Common mechanism**：All involve internal conflict and the need to suppress natural impulses.\n* **Core conclusion**：Self-control requires attention and effort, which are limited resources managed by System 2.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1455,
+      "completion_tokens": 357,
+      "total_tokens": 1812,
+      "search_count": 0,
+      "latency_ms": 3329,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. Ego Depletion and Self-Control Demands\n\n* **Ego depletion**：The state of reduced self-control capacity after exerting effort in demanding tasks, leading to diminished motivation to engage in further effortful activities.\n* **System 2 demands**：Activities requiring sustained attention and self-regulation (e.g., resisting impulses, managing emotions) deplete mental resources and are unpleasant.\n* **Contrast with cognitive load**：Unlike cognitive busyness (e.g., holding digits in memory), ego depletion involves a loss of motivation rather than mere mental workload.\n\n### 2. Manifestations of Ego Depletion\n\n| Behavior | Description |\n|--------|-------------|\n| Deviating from diet | Increased likelihood of breaking dietary rules |\n| Overspending | Impulsive purchases despite financial constraints |\n| Aggressive reaction | Heightened response to provocation |\n| Reduced grip endurance | Shorter persistence in handgrip task |\n| Poor cognitive performance | Decline in logical reasoning and decision-making |\n\n### 3. Physiological Basis: Glucose and Mental Energy\n\n* **Glucose consumption**：The brain uses more glucose than most organs; effortful thinking and self-control significantly increase glucose demand.\n* **Blood glucose drop**：Active engagement in difficult cognitive or self-regulatory tasks leads to measurable decreases in blood glucose levels.\n* **Analogy to physical exertion**：Similar to a runner depleting muscle glucose during sprinting, mental effort draws down neural glucose reserves.\n\n### 4. Reversal of Ego Depletion via Glucose\n\n* **Hypothesis**：Ingesting glucose can restore depleted self-control capacity.\n* **Experimental confirmation**：Baumeister’s group demonstrated that consuming glucose mitigates the effects of ego depletion.\n* **Study example**：Participants interpreted body language while ignoring distracting words—this self-control task induced depletion. All drank lemonade before continuing, testing whether glucose intake reversed depletion effects.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1396,
+      "completion_tokens": 400,
+      "total_tokens": 1796,
+      "search_count": 0,
+      "latency_ms": 3365,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1408,
+      "completion_tokens": 1,
+      "total_tokens": 1409,
+      "search_count": 0,
+      "latency_ms": 373,
+      "error": ""
+    }
+  }
+]

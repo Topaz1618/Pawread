@@ -1,0 +1,55 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. Cognitive Load and System 2 Depletion\n\n* **Cognitive Load Effect**：When the mind is occupied with tasks like memorizing digits, System 2’s capacity is reduced, allowing System 1 to exert greater influence on behavior.\n* **Behavioral Consequences of High Load**：\n  * Increased likelihood of choosing indulgent options (e.g., chocolate cake over fruit salad).\n  * Greater tendency toward selfishness, sexist language, and superficial social judgments.\n  * Reduced self-control due to weakened executive oversight by System 2.\n\n### 2. Ego Depletion: Shared Mental Energy Pool\n\n* **Core Finding**：Voluntary effort—cognitive, emotional, or physical—draws from a shared pool of mental energy, as demonstrated by Roy Baumeister and colleagues.\n* **Ego Depletion Phenomenon**：Exerting self-control in one task reduces the ability to resist temptation or persist in subsequent tasks.\n* **Experimental Evidence**：\n  * Participants who suppress emotional reactions to a distressing film show reduced physical stamina in a grip-strength test.\n  * Individuals who resist eating tempting foods (e.g., chocolate, cookies) during a prior task give up earlier on a difficult cognitive challenge.\n\n### 3. Tasks That Trigger Ego Depletion\n\n| Task Type | Description |\n| --- | --- |\n| **Emotional Inhibition** | Suppressing emotional responses to emotionally charged stimuli (e.g., films). |\n| **Thought Suppression** | Avoiding thoughts of white bears (a classic example from cognitive psychology). |\n| **Impulse Resistance** | Resisting temptation (e.g., eating virtuous foods while avoiding sweets). |\n| **Performance Anxiety** | Excessive focus on task performance leading to intrusive anxious thoughts. |\n\n### 4. Key Implications\n\n* **Self-Control Requires Attention and Effort**：Controlling thoughts and behaviors is a core function of System 2.\n* **Temporary Nature of Depletion**：Reduced self-control is not permanent; recovery occurs after rest or time.\n* **Individual Differences**：Morning people experience impaired self-control at night; night people show the opposite pattern.\n* **External Factors**：Alcohol consumption and sleep deprivation also impair self-control similarly to cognitive load.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1550,
+      "completion_tokens": 468,
+      "total_tokens": 2018,
+      "search_count": 0,
+      "latency_ms": 3430,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+    "skip_code": "service_unavailable",
+    "skip_chars": 0,
+    "error": "LLMError: 429 Requests rate limit exceeded, please try again later. For details, see: https://help.aliyun.com/zh/model-studio/error-code#rate-limit",
+    "usage": ""
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+    "skip_code": "service_unavailable",
+    "skip_chars": 0,
+    "error": "LLMError: 429 Requests rate limit exceeded, please try again later. For details, see: https://help.aliyun.com/zh/model-studio/error-code#rate-limit",
+    "usage": ""
+  }
+]

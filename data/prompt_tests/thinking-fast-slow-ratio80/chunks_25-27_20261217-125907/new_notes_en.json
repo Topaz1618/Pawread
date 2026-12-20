@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. Cognitive Load and System 1 Dominance\n\n* **Cognitive load effect**：When mental resources are occupied (e.g., memorizing digits), System 1 exerts greater influence on behavior, leading to impulsive choices such as selecting the chocolate cake over healthier options.\n* **System 2 depletion**：Cognitive busyness reduces System 2’s ability to regulate behavior, resulting in increased selfishness, use of sexist language, and superficial social judgments.\n* **Mechanism**：Tasks like repeating digits weaken System 2’s control, but other factors also impair self-control—such as alcohol consumption, sleep deprivation, and time-of-day effects (morning people impaired at night, vice versa).\n\n### 2. Self-Control as an Attention-Dependent Process\n\n* **Self-control requires attention and effort**：The capacity to regulate thoughts and behaviors is a core function of System 2; it depends on available mental resources.\n* **Task interference**：Excessive focus on performance quality can disrupt task execution by overloading short-term memory with anxiety-related thoughts.\n\n### 3. Ego Depletion: Shared Mental Energy Pool\n\n* **Ego depletion theory**：Voluntary effort across cognitive, emotional, and physical domains draws from a shared pool of mental energy.\n* **Sequential task design**：Experiments test successive tasks, not simultaneous ones, to isolate resource depletion effects.\n* **Empirical evidence**：\n  * Participants who suppress emotions during a distressing film show reduced physical stamina (shorter grip endurance).\n  * Those who resist eating tempting foods (e.g., chocolate) while consuming virtuous ones (e.g., radishes) perform worse on subsequent difficult cognitive tasks.\n\n### 4. Conditions That Deplete Self-Control\n\n| Condition | Description |\n|---------|-------------|\n| **Emotional suppression** | Inhibiting reactions to emotionally charged stimuli |\n| **Thought suppression** | Avoiding the thought of white bears (a classic example) |\n| **Resistance to temptation** | Choosing healthy food while resisting indulgent options |\n| **Cognitive demand** | Performing mentally taxing tasks requiring sustained focus |\n\n* **Common thread**：All involve internal conflict and the need to suppress natural impulses.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1454,
+      "completion_tokens": 457,
+      "total_tokens": 1911,
+      "search_count": 0,
+      "latency_ms": 4541,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. Ego Depletion and Self-Control Demands\n\n* **Ego Depletion**：The state of reduced self-control capacity following effortful mental tasks, characterized by decreased motivation to exert further control despite remaining ability.\n* **System 2 Demands**：Activities requiring sustained attention and self-regulation (e.g., resisting impulses, maintaining focus) deplete mental resources and are unpleasant to sustain.\n* **Contrast with Cognitive Load**：Unlike cognitive busyness (e.g., holding six digits in memory), ego depletion involves a loss of motivation rather than mere processing overload; effort can be restored with strong incentives.\n\n### 2. Behavioral Indicators of Ego Depletion\n\n| Behavior | Description |\n|--------|-------------|\n| Deviating from diet | Increased likelihood of breaking dietary rules after prior self-control effort |\n| Overspending | Impulsive purchases rise when self-control is taxed |\n| Aggressive reaction | Heightened reactivity to provocation post-depletion |\n| Reduced handgrip endurance | Shorter persistence time in physical endurance tasks |\n| Poor cognitive performance | Decline in logical reasoning and decision-making accuracy |\n\n### 3. Physiological Basis: Glucose and Mental Energy\n\n* **Glucose Consumption**：The brain consumes more glucose than most organs; effortful cognition and self-control significantly increase glucose demand.\n* **Blood Glucose Drop**：Active engagement in difficult reasoning or self-control tasks leads to measurable decreases in blood glucose levels—similar to muscle glucose depletion during sprinting.\n* **Mental Energy as Metaphor**：The concept of \"mental energy\" is not figurative; it reflects real physiological cost tied to glucose use.\n\n### 4. Reversal of Ego Depletion via Glucose\n\n* **Intervention Hypothesis**：Ingesting glucose can reverse the effects of ego depletion by replenishing neural fuel.\n* **Experimental Confirmation**：Baumeister’s group demonstrated this effect across multiple studies; participants who consumed glucose showed improved performance on subsequent self-control tasks.\n* **Task Example**：Volunteers interpreting body language while ignoring distracting words experienced ego depletion; their performance was restored when given glucose (lemonade).",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1395,
+      "completion_tokens": 448,
+      "total_tokens": 1843,
+      "search_count": 0,
+      "latency_ms": 3519,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1407,
+      "completion_tokens": 1,
+      "total_tokens": 1408,
+      "search_count": 0,
+      "latency_ms": 371,
+      "error": ""
+    }
+  }
+]

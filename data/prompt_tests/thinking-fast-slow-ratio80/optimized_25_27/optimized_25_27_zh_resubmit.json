@@ -1,0 +1,32 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "note": "### 1. 认知负荷对行为控制的影响\n\n* **认知负荷（Cognitive Load）**：当心智处于高负荷状态（如记忆并重复数字）时，System 2 的控制力减弱，导致 System 1 更具主导性，从而更易选择诱惑性选项（如巧克力蛋糕）。\n* **自我控制依赖注意力与努力**：自控能力的维持需要持续的注意力和心理资源，是 System 2 的核心功能之一。\n* **情境影响**：\n  * 睡眠不足、少量饮酒、过度关注任务表现等均会削弱自控力。\n  * 早起型人夜间自控力下降，夜猫子则相反。\n\n### 2. 自我控制的有限性：自我耗竭理论（Ego Depletion）\n\n* **共享能量池（Shared Mental Energy Pool）**：心理学家 Roy Baumeister 及其团队通过系列实验发现，认知、情绪与体力上的自愿努力均部分依赖同一心理能量池。\n* **自我耗竭（Ego Depletion）**：完成一项需意志力的任务后，个体在后续任务中表现出更低的自控意愿或能力。\n* **典型实验验证**：\n  * **情绪抑制 → 身体耐力下降**：要求参与者压抑对情绪化影片的反应后，其在握力测试中坚持时间显著缩短。\n  * **抵制诱惑 → 认知任务放弃率上升**：先被迫食用健康食物（如萝卜、芹菜）以抵抗巧克力诱惑，随后面对困难认知任务时更早放弃。\n\n### 3. 导致自我耗竭的共性任务特征\n\n| 任务类型 | 具体示例 |\n| --- | --- |\n| **抑制自然倾向** | 避免想到“白熊” |\n| **情绪调节** | 抑制对感人影片的情绪反应 |\n| **抵制诱惑** | 在健康饮食中拒绝巧克力与甜点 |\n\n> 注：所有耗竭情境均涉及内在冲突与对本能反应的压制。",
+    "skipped": false,
+    "attempts": 1,
+    "elapsed_sec": 3.7,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1569, completion_tokens=436, total_tokens=2005, search_count=0, latency_ms=3703, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+    "model_skipped": false
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "note": "### 1. 葡萄糖补充对认知耗竭的影响\n\n* **葡萄糖组（Glucose group）**：饮用含葡萄糖的柠檬水的参与者，在需要克服直觉反应的任务中未表现出认知耗竭效应，表现正常。\n* **蔗糖替代品组（Splenda group）**：饮用含蔗糖替代品的柠檬水的参与者表现出典型的认知耗竭现象，错误率显著上升。\n* **关键结论**：大脑可用葡萄糖水平的恢复可防止因认知任务导致的表现下降，表明葡萄糖在维持 System 2 功能中起关键作用。\n\n### 2. 判决疲劳与饥饿对司法决策的影响\n\n| 变量 | 数据与观察结果 |\n|------|----------------|\n| **研究对象** | 8 名以色列假释法官 |\n| **任务性质** | 审核假释申请，每案平均用时 6 分钟 |\n| **默认决策** | 否决（仅 35% 的申请获批） |\n| **时间记录** | 记录每次判决时间及三次用餐时间（早、午、下午） |\n| **批准率趋势** | 每次进食后批准率骤升至约 65%，随后持续下降，临近下一次进食前降至接近 0% |\n| **解释** | 疲劳与饥饿使法官更倾向采用默认的否决策略，而非深入评估个案 |\n\n### 3. 系统 2 的监控功能\n\n* **系统 2（System 2）功能**：监控并控制由系统 1（System 1）“建议”的思维与行为，决定是否直接表达、抑制或修改这些反应。\n* **示例问题（直觉陷阱）**：  \n  一个球拍和一个球共 1.10 美元，球拍比球贵 1 美元。问：球多少钱？  \n  （正确答案为 0.05 美元，但多数人直觉回答为 0.10 美元）",
+    "skipped": false,
+    "attempts": 1,
+    "elapsed_sec": 3.25,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1522, completion_tokens=448, total_tokens=1970, search_count=0, latency_ms=3250, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+    "model_skipped": false
+  }
+]

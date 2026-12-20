@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. 认知负荷对行为控制的影响\n\n* **认知负荷（Cognitive Load）**：当心智处于高负荷状态（如记忆和重复数字）时，System 2 的控制力减弱，导致 System 1 更具主导性，从而更易选择诱惑性选项（如巧克力蛋糕）。\n* **自我控制依赖注意力与努力**：自控能力需要消耗注意力资源，是 System 2 的核心功能之一。任何削弱 System 2 能力的因素都会降低自控力。\n* **影响自控的多种因素**：\n  * 饮酒\n  * 失眠\n  * 任务表现焦虑（过度关注表现会占用短期记忆）\n  * 个体节律差异（晨型人夜间自控力下降，夜型人反之）\n\n### 2. 自我控制的有限能量模型（Ego Depletion）\n\n* **共享心理能量池**：心理学家 Roy Baumeister 及其团队通过系列实验发现，认知、情绪与身体层面的自愿努力均部分依赖同一心理能量池。\n* **自我耗竭（Ego Depletion）**：完成一项需要意志力的任务后，后续面对另一挑战时，自控能力会显著下降。\n* **典型实验验证**：\n  * **情绪抑制 → 身体耐力下降**：要求参与者压抑对情绪化影片的反应后，在握力测试中坚持时间更短，表明情绪努力消耗了后续耐痛能力。\n  * **抵制诱惑 → 认知任务放弃更快**：先通过吃健康食物（如萝卜、芹菜）抵抗巧克力等诱惑，再进行困难认知任务时，更容易提前放弃。\n\n### 3. 导致自我耗竭的共同特征\n\n| 任务类型 | 共同机制 |\n| --- | --- |\n| 抑制自然冲动（如避免想白熊） | 需要主动压制本能反应 |\n| 情绪调节（如压抑对感人影片的情绪） | 控制情感表达 |\n| 抵抗诱惑（如不吃甜点） | 抑制即时满足欲望 |\n| 完成困难认知任务 | 保持专注并克服干扰 |\n\n> 所有情境均涉及内在冲突与对自然倾向的抑制。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1472,
+      "completion_tokens": 481,
+      "total_tokens": 1953,
+      "search_count": 0,
+      "latency_ms": 4142,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. 自我控制的消耗效应（Ego Depletion）\n\n* **自我控制需求**：高要求于系统二（System 2）的活动需要自我控制，其 exertion 是消耗性的且令人不快。\n* **动机损失本质**：与认知负荷不同，自我控制消耗（ego depletion）至少部分表现为动机下降——完成一项任务后，个体虽有能力继续努力，但缺乏意愿。\n* **激励可逆转消耗**：在强激励下，个体可克服自我控制消耗的影响；而认知负荷（如记忆六位数字）无法通过动机提升来缓解。\n\n### 2. 自我控制消耗的表现形式\n\n| 表现类型 | 具体行为 |\n| --- | --- |\n| **行为偏离** | 偏离饮食计划、冲动购物超支 |\n| **情绪反应** | 对挑衅反应更激烈 |\n| **耐力下降** | 手握力任务坚持时间缩短 |\n| **认知表现下降** | 在逻辑决策和认知任务中表现变差 |\n\n### 3. 精神能量的生理基础\n\n* **葡萄糖消耗机制**：大脑是全身耗糖最旺盛的器官，努力的认知活动（尤其是需自我控制的任务）会显著增加葡萄糖消耗。\n* **类比跑步**：类似短跑运动员消耗肌肉中葡萄糖，精神活动中的自我控制也导致血糖水平下降。\n* **生理货币假设**：自我控制的消耗可被视作“精神能量”的耗尽，其核心是葡萄糖供给不足。\n\n### 4. 葡萄糖补充的干预效果\n\n* **实验设计**：志愿者观看无声访谈视频，需解读女性肢体语言，同时忽略屏幕上缓慢出现的词语，需不断重聚焦注意力（自我控制任务）。\n* **干预措施**：所有参与者饮用柠檬水（含葡萄糖），以测试血糖补充是否能缓解自我控制消耗。\n* **结论验证**：多项实验证实，摄入葡萄糖可有效逆转 ego depletion 的负面影响，支持“精神能量”为真实生理过程的观点。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1413,
+      "completion_tokens": 439,
+      "total_tokens": 1852,
+      "search_count": 0,
+      "latency_ms": 3420,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. 葡萄糖对认知资源耗竭的影响\n\n* **葡萄糖补充实验**：将参与者分为两组，分别饮用含葡萄糖或**Splenda（人工甜味剂）**的柠檬水。随后进行需克服直觉反应的任务。\n* **认知耗竭效应**：饮用 Splenda 的参与者表现出典型的认知耗竭特征——错误率显著升高。\n* **葡萄糖的保护作用**：饮用葡萄糖的参与者未出现耗竭现象，表现稳定，表明脑内血糖水平恢复可防止绩效下降。\n* **生理唤醒与血糖关系**：尚需进一步研究确认导致血糖耗竭的任务是否同时引发瞳孔扩大、心率升高等即时生理唤醒反应。\n\n### 2. 判断中的自我控制耗竭：以色列假释法官研究\n\n| 变量 | 数据与发现 |\n| --- | --- |\n| **研究对象** | 8 名以色列假释法官 |\n| **任务性质** | 每日审查假释申请，平均每人每案处理时间约 6 分钟 |\n| **默认决策** | 否决（仅 35% 的请求被批准） |\n| **关键时间点记录** | 三次进食时间（早间、午餐、下午） |\n| **审批率变化趋势** | - 餐后审批率飙升至约 65%<br>- 从上一餐后约 2 小时起，审批率持续下降<br>- 接近下一餐前降至接近 0% |\n| **结论** | 疲劳与饥饿状态下，法官更倾向采用默认的否决策略，表明自我控制资源耗竭影响判断质量 |\n\n### 3. System 2 的监控功能\n\n* **系统二（System 2）的核心功能**：监控并调控由系统一（System 1）产生的思维与行为冲动，决定哪些可直接表达，哪些需抑制或修正。\n* **直觉陷阱示例**：  \n  - **问题**：一个球拍和一个球共 1.10 美元；球拍比球贵 1 美元。球多少钱？  \n  - **直觉反应**：球 0.10 美元（错误）  \n  - **正确答案**：球 0.05 美元（球拍 1.05 美元）",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1425,
+      "completion_tokens": 516,
+      "total_tokens": 1941,
+      "search_count": 0,
+      "latency_ms": 3781,
+      "error": ""
+    }
+  }
+]

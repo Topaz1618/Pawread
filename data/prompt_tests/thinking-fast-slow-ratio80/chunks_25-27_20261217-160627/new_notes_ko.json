@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "《Thinking, Fast and Slow》43–43쪽 · 영어\n장면: 달콤한 초콜릿 케이크와 건강한 과일 샐러드. 증거에 따르면 숫자를 생각할 때 초콜릿 케이크를 선택할 가능성이 높아진다. 시스템 1은 시스템 2가 바쁠 때 행동에 더 큰 영향을 미치며, 단 음식을 선호한다.\n\n인지적 부하가 있으면 이기적인 선택, 성차별적 언어 사용, 사회적 상황에서 피상적인 판단을 할 확률이 높아진다. 숫자 암기와 반복은 시스템 2의 통제력을 약화시키지만, 인지적 부하는 자제력 약화의 유일한 원인이 아니다. 잠을 못 자거나 술을 마시는 것도 같은 효과를 낸다. 아침형 인간은 밤에 자제력이 떨어지고, 야행성 인간은 그 반대다. 과도한 성취에 대한 걱정은 단기 기억을 불필요한 불안으로 가득 채워 수행 능력을 저하시킨다. 결론: 자제력은 주의와 노력을 필요로 한다. 다시 말해, 생각과 행동을 통제하는 일은 시스템 2의 역할이다.\n\n심리학자 로이 바우마이스터와 동료들의 실험은 모든 형태의 자발적 노력—인지적, 정서적, 신체적—이 공통된 정신 에너지 풀을 소모한다는 것을 입증했다. 이들은 연속적인 과제를 통해 이를 확인했으며, 의지나 자제력을 발휘하면 다음 과제에서 더 적은 의지나 능력을 보인다. 이러한 현상을 '자아 고갈'이라고 부른다. 예를 들어, 감정적으로 충격적인 영화의 감정 반응을 억제하도록 지시받은 참가자는 이후 근육 수축에 따른 고통을 견디는 테스트에서 성과가 떨어진다. 첫 번째 단계의 정서적 노력이 두 번째 단계의 고통 내성을 감소시키므로, 자아 고갈 상태에서는 포기하고 싶은 충동에 더 빨리 굴복하게 된다. 또 다른 실험에서는 무작위로 배정된 참가자가 순무와 셀러리를 먹으며 초콜릿과 과자를 참는 과제를 통해 자아 고갈 상태를 만든 후, 어려운 인지 과제를 수행하도록 했다. 결과적으로 이들은 평소보다 더 빨리 포기했다.\n\n현재 자아 고갈을 유발하는 상황과 과제는 다양하며, 모두 자연스러운 경향을 억제해야 하는 갈등을 포함한다. 여기에는 하얀 곰을 떠올리지 않으려는 노력이나 감정적인 영화에 대한 감정 반응 억제 등이 포함된다.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-mt-flash",
+      "prompt_tokens": 873,
+      "completion_tokens": 712,
+      "total_tokens": 1585,
+      "search_count": 0,
+      "latency_ms": 3556,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "자제력 소모(Ego depletion)는 시스템2 요구 시 발생한다. 인지 부하와 달리 동기 저하가 주원인으로, 인센티브로 극복 가능하나 단기기억 작업은 노력으로 해결 불가하다.\n\n바우메이스터 연구는 정신 에너지가 실제 포도당임을 보였다. 자제력 사용 시 혈당이 떨어지며, 포도당 섭취로 효과가 상쇄됨이 실험으로 확인되었다.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.6-flash-2026-04-16",
+      "prompt_tokens": 820,
+      "completion_tokens": 3784,
+      "total_tokens": 4604,
+      "search_count": 0,
+      "latency_ms": 33904,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "글루코오스 vs 스플렌다: 직관 오류 극복 과제. 스플렌다 섭취자는 이기 소진 (ego-depletion) 효과로 오류 증가. 글루코오스는 뇌 당분 회복으로 성능 저하 예방. 고갈이 동공 확대 등 각성 유발 여부 확인 필요.\n\n이스라엘 형사판사 8 명 연구 (PNAS): 사건 평균 6 분 심의. 기본 결정은 거부 (승인율 35%). 식사 직후 승인율 65% 급증, 다음 식사 전 약 0% 하락. 피로·배고픔이 기본 위치로 회귀함.\n\n주요 시스템 2 (System 2): 시스템 1(System 1) 제안을 감시·조절. 표현 허용, 억제 또는 수정. 방과 공 ($1.10) 퍼즐: 직관 오답 경향 있음.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.5-flash",
+      "prompt_tokens": 837,
+      "completion_tokens": 9975,
+      "total_tokens": 10812,
+      "search_count": 0,
+      "latency_ms": 98548,
+      "error": ""
+    }
+  }
+]

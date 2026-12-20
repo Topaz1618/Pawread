@@ -1,0 +1,63 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Carga cognitiva y autocontrol\nLa sobrecarga mental debilita el Sistema 2, potenciando al Sistema 1 (con preferencia por lo dulce). El autocontrol requiere atención/esfuerzo (tarea del S2). Todos los esfuerzos voluntarios (cognitivo, emocional, físico) comparten parcialmente un recurso mental limitado.\n\n### Agotamiento del ego (Ego depletion)\nEsfuerzos sucesivos agotan este recurso, reduciendo el control posterior. Baumeister: reprimir emociones al ver películas disminuye la resistencia física; resistir galletas para comer rábanos reduce la persistencia en tareas cognitivas. Alcohol, insomnio y desfase circadiano también lo deterioran.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash-2026-07-15",
+      "prompt_tokens": 965,
+      "completion_tokens": 3513,
+      "total_tokens": 4478,
+      "search_count": 0,
+      "latency_ms": 32436,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+    "skip_code": "service_unavailable",
+    "skip_chars": 0,
+    "error": "LLMError: 网络错误：",
+    "usage": ""
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Efecto del glucosa en el agotamiento\nEn un estudio con una segunda tarea, a la mitad de los participantes se les dio limonada con glucosa y a la otra con Splenda. Todos resolvieron un problema que requería superar una respuesta intuitiva. Los errores intuitivos son más frecuentes en personas agotadas; los bebedores de Splenda mostraron el efecto de agotamiento esperado, mientras que los de glucosa no. Restaurar el azúcar disponible en el cerebro previno el deterioro del rendimiento. Falta investigación para determinar si las tareas que causan agotamiento de glucosa también provocan la activación momentánea reflejada en aumento de la pupila y la frecuencia cardíaca.\n\n### Demostración perturbadora de juicios\nUn estudio reciente en *Proceedings of the National Academy of Sciences* reportó efectos de agotamiento en ocho jueces de libertad condicional en Israel. Revisan solicitudes en orden aleatorio, dedicando un promedio de 6 minutos a cada una. La decisión predeterminada es denegar (solo 35% aprobadas). Se registró el tiempo exacto de cada decisión y las tres pausas para comer. La proporción de aprobaciones aumenta tras cada comida (aprox. 65%), pero cae gradualmente durante las siguientes dos horas hasta casi cero antes de la siguiente comida. La explicación más plausible sugiere que jueces cansados y hambrientos recurren a la posición predeterminada de denegar. Tanto la fatiga como el hambre probablemente juegan un rol.\n\n### El Sistema 2 perezoso\nUna de las funciones principales del Sistema 2 es monitorear y controlar pensamientos y acciones \"sugeridos\" por el Sistema 1, permitiendo que algunos se expresen directamente en el comportamiento y suprimiendo o modificando otros. Por ejemplo, considere este acertijo simple sin intentar resolverlo, pero escuche su intuición: Una pelota y un bate cuestan $1.10. El bate cuesta un dólar más que la pelota. ¿Cuánto cuesta la pelota?",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "tongyi-xiaomi-analysis-flash",
+      "prompt_tokens": 926,
+      "completion_tokens": 440,
+      "total_tokens": 1366,
+      "search_count": 0,
+      "latency_ms": 2953,
+      "error": ""
+    }
+  }
+]

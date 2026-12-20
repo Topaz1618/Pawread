@@ -1,0 +1,247 @@
+{
+  "book": "Thinking, Fast and Slow",
+  "book_version_id": 312,
+  "chunk_range": [
+    25,
+    27
+  ],
+  "prompt_version": "prompt/test/test_ratio",
+  "compression_ratio": "80%",
+  "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+  "model": "qwen-flash-2025-07-28",
+  "baseline_source": "existing complete_25_30.json (not regenerated)",
+  "reading_minutes": {
+    "original_source": {
+      "minutes": 6.05,
+      "chars": 7381,
+      "cjk_chars": 0,
+      "words": 1210
+    },
+    "original_baseline_zh": {
+      "minutes": 5.3,
+      "chars": 2717,
+      "cjk_chars": 1429,
+      "words": 107
+    },
+    "original_baseline_en": {
+      "minutes": 6.05,
+      "chars": 8480,
+      "cjk_chars": 0,
+      "words": 1210
+    },
+    "new_zh": {
+      "minutes": 4.92,
+      "chars": 2360,
+      "cjk_chars": 1377,
+      "words": 67
+    },
+    "new_en": {
+      "minutes": 4.28,
+      "chars": 6758,
+      "cjk_chars": 0,
+      "words": 855
+    }
+  },
+  "original_source": [
+    {
+      "chunk_index": 25,
+      "start_page": 43,
+      "end_page": 43,
+      "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+      "text": "suggests that you would be more likely to select the tempting chocolate\ncake when your mind is loaded with digits. System 1 has more influence\non behavior when System 2 is busy, and it has a sweet tooth.\nPeople who are cognitively busy are also more likely to make selfish\nchoices, use sexist language, and make superficial judgments in social\nsituations. Memorizing and repeating digits loosens the hold of System 2\non behavior, but of course cognitive load is not the only cause of\nweakened self-control. A few drinks have the same effect, as does a\nsleepless night. The self-control of morning people is impaired at night; the\nreverse is true of night people. Too much concern about how well one is\ndoing in a task sometimes disrupts performance by loading short-term\nmemory with pointless anxious thoughts. The conclusion is straightforward:\nself-control requires attention and effort. Another way of saying this is that\ncontrolling thoughts and behaviors is one of the tasks that System 2\nperforms.\nA series of surprising experiments by the psychologist Roy Baumeister\nand his colleagues has shown conclusively that all variants of voluntary\neffort—cognitive, emotional, or physical—draw at least partly on a shared\npool of mental energy. Their experiments involve successive rather than\nsimultaneous tasks.\nBaumeister’s group has repeatedly found that an effort of will or selfcontrol is tiring; if you have had to force yourself to do something, you are\nless willing or less able to exert self-control when the next challenge comes\naround. The phenomenon has been named ego depletion. In a typical\ndemo thypical denstration, participants who are instructed to stifle their\nemotional reaction to an emotionally charged film will later perform poorly\non a test of physical stamina—how long they can maintain a strong grip on\na dynamometer in spite of increasing discomfort. The emotional effort in\nthe first phase of the experiment reduces the ability to withstand the pain of\nsustained muscle contraction, and ego-depleted people therefore\nsuccumb more quickly to the urge to quit. In another experiment, people\nare first depleted by a task in which they eat virtuous foods such as\nradishes and celery while resisting the temptation to indulge in chocolate\nand rich cookies. Later, these people will give up earlier than normal when\nfaced with a difficult cognitive task.\nThe list of situations and tasks that are now known to deplete self-control\nis long and varied. All involve conflict and the need to suppress a natural\ntendency. They include:\navoiding the thought of white bears\ninhibiting the emotional response to a stirring film",
+      "chars": 2642
+    },
+    {
+      "chunk_index": 26,
+      "start_page": 44,
+      "end_page": 44,
+      "chapter": "making a series of choices that involve conflict",
+      "text": "trying to impress others\nresponding kindly to a partner’s bad behavior\ninteracting with a person of a different race (for prejudiced\nindividuals)\nThe list of indications of depletion is also highly diverse:\ndeviating from one’s diet\noverspending on impulsive purchases\nreacting aggressively to provocation\npersisting less time in a handgrip task\nperforming poorly in cognitive tasks and logical decision making\nThe evidence is persuasive: activities that impose high demands on\nSystem 2 require self-control, and the exertion of self-control is depleting\nand unpleasant. Unlike cognitive load, ego depletion is at least in part a\nloss of motivation. After exerting self-control in one task, you do not feel\nlike making an effort in another, although you could do it if you really had to.\nIn several experiments, people were able to resist the effects of ego\ndepletion when given a strong incentive to do so. In contrast, increasing\neffort is not an option when you must keep six digits in short-term memory\nwhile performing a task. Ego depletion is not the same mental state as\ncognitive busyness.\nThe most surprising discovery made by Baumeister’s group shows, as\nhe puts it, that the idea of mental energy is more than a mere metaphor.\nThe nervous system consumes more glucose than most other parts of the\nbody, and effortful mental activity appears to be especially expensive in the\ncurrency of glucose. When you are actively involved in difficult cognitive\nreasoning or engaged in a task that requires self-control, your blood\nglucose level drops. The effect is analogous to a runner who draws down\nglucose stored in her muscles during a sprint. The bold implication of this\nidea is that the effects of ego depletion could be undone by ingesting\nglucose, and Baumeister and his colleagues have confirmed this\nhypothesis n ohypothesiin several experiments.\nVolunteers in one of their studies watched a short silent film of a woman\nbeing interviewed and were asked to interpret her body language. While\nthey were performing the task, a series of words crossed the screen in\nslow succession. The participants were specifically instructed to ignore the\nwords, and if they found their attention drawn away they had to refocus their\nconcentration on the woman’s behavior. This act of self-control was known\nto cause ego depletion. All the volunteers drank some lemonade before",
+      "chars": 2374
+    },
+    {
+      "chunk_index": 27,
+      "start_page": 45,
+      "end_page": 45,
+      "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+      "text": "for half of them and with Splenda for the others. Then all participants were\ngiven a task in which they needed to overcome an intuitive response to get\nthe correct answer. Intuitive errors are normally much more frequent among\nego-depleted people, and the drinkers of Splenda showed the expected\ndepletion effect. On the other hand, the glucose drinkers were not\ndepleted. Restoring the level of available sugar in the brain had prevented\nthe deterioration of performance. It will take some time and much further\nresearch to establish whether the tasks that cause glucose-depletion also\ncause the momentary arousal that is reflected in increases of pupil size\nand heart rate.\nA disturbing demonstration of depletion effects in judgment was recently\nreported in the Proceedings of the National Academy of Sciences . The\nunwitting participants in the study were eight parole judges in Israel. They\nspend entire days reviewing applications for parole. The cases are\npresented in random order, and the judges spend little time on each one,\nan average of 6 minutes. (The default decision is denial of parole; only\n35% of requests are approved. The exact time of each decision is\nrecorded, and the times of the judges’ three food breaks—morning break,\nlunch, and afternoon break—during the day are recorded as well.) The\nauthors of the study plotted the proportion of approved requests against\nthe time since the last food break. The proportion spikes after each meal,\nwhen about 65% of requests are granted. During the two hours or so until\nthe judges’ next feeding, the approval rate drops steadily, to about zero just\nbefore the meal. As you might expect, this is an unwelcome result and the\nauthors carefully checked many alternative explanations. The best possible\naccount of the data provides bad news: tired and hungry judges tend to fall\nback on the easier default position of denying requests for parole. Both\nfatigue and hunger probably play a role.\n\nThe Lazy System 2\nOne of the main functions of System 2 is to monitor and control thoughts\nand actions “suggested” by System 1, allowing some to be expressed\ndirectly in behavior and suppressing or modifying others.\nFor an example, here is a simple puzzle. Do not try to solve it but listen\nto your intuition:\nA bat and ball cost $1.10.\nThe bat costs one dollar more than the ball.\nHow much does the ball cost?",
+      "chars": 2365
+    }
+  ],
+  "original_baseline": {
+    "zh": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title_zh": "",
+        "note": "### 1. 认知负荷对行为的影响\n\n- **认知负荷**：当你的大脑被数字占据时，你更有可能选择诱人的巧克力蛋糕。系统1在系统2忙碌时对行为有更大的影响，并且它偏爱甜食。\n- **自私选择**：认知繁忙的人更可能做出自私的选择，使用性别歧视语言，在社交场合做出肤浅的判断。\n- **记忆和重复数字**：这会减弱系统2对行为的控制，但认知负荷并不是削弱自我控制的唯一原因。几杯酒或一个不眠之夜也会产生同样的效果。\n- **早起者与夜猫子**：早起者的自我控制能力在晚上会受损；而夜猫子则相反。\n- **任务表现**：过多关注自己在任务中的表现有时会通过在短期记忆中加载无用的焦虑想法来破坏表现。\n- **结论**：自我控制需要注意力和努力。换句话说，控制思想和行为是系统2执行的任务之一。\n\n### 2. 自我控制的能量池\n\n- **实验结果**：心理学家罗伊·鲍迈斯特及其同事的一系列令人惊讶的实验表明，所有类型的自愿努力——认知、情感或身体——都至少部分依赖于一个共享的心理能量池。他们的实验涉及连续而不是同时进行的任务。\n- **意志力疲劳**：鲍迈斯特的研究小组反复发现，意志力或自我控制的努力是令人疲惫的；如果你已经强迫自己做某事，那么在下一个挑战到来时，你将不太愿意或不太能够进行自我控制。这种现象被称为“自我损耗”。\n- **典型实验**：\n  - **情绪抑制**：参与者被要求抑制对一部情感影片的情绪反应，之后在测试体力耐力（如在不断增加的不适感下保持对测力计的强握）时表现较差。第一阶段的情绪努力减少了忍受持续肌肉收缩疼痛的能力，因此自我损耗的人更快地屈服于放弃的冲动。\n  - **食物抵制**：参与者首先通过吃健康食品（如萝卜和芹菜）并抵制巧克力和饼干的诱惑来消耗自我控制力。之后，他们在面对困难的认知任务时会比正常情况下更早放弃。\n\n### 3. 自我控制耗尽的情境和任务\n\n- **避免白熊思维**：避免想到白熊。\n- **抑制情感反应**：抑制对一部激动人心的电影的情感反应。",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "chapter_title": "",
+        "chapter_title_zh": "",
+        "note": "",
+        "skipped": true,
+        "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+        "skip_code": "service_unavailable",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title_zh": "",
+        "note": "### 1. 葡萄糖、Splenda 与自我耗竭实验\n\n- **任务背景**：参与者参与第二项任务（participating in a second task）。\n- **饮料处理**：\n  - 柠檬水对其中一半人用葡萄糖（glucose）加甜。\n  - 柠檬水对另一半人用 Splenda 加甜。\n- **后续任务**：随后，所有参与者被给予一项任务；该任务需要克服直觉反应（intuitive response）才能得到正确答案。\n- **直觉错误与自我耗竭**：直觉错误（intuitive errors）通常在自我耗竭（ego-depleted）人群中更常见。\n- **结果对照**：\n\n| 组别 | 处理 | 结果 |\n| --- | --- | --- |\n| Splenda 组 | 喝用 Splenda 加甜的柠檬水 | 表现出预期的耗竭效应（depletion effect） |\n| 葡萄糖组 | 喝用葡萄糖加甜的柠檬水 | 没有耗竭 |\n\n- **机制说明**：恢复大脑中可用糖（available sugar）的水平阻止了表现（performance）的恶化。\n- **待研究问题**：还需要一些时间和大量进一步研究，来确定导致葡萄糖耗竭（glucose-depletion）的任务是否也会引起瞬时唤醒（momentary arousal）；这种瞬时唤醒反映在瞳孔大小（pupil size）和心率（heart rate）的增加上。\n\n### 2. 判断中的耗竭效应：以色列假释法官研究\n\n- **研究来源**：最近，一项关于判断中耗竭效应（depletion effects in judgment）的令人不安的演示被报道在《美国国家科学院院刊》（Proceedings of the National Academy of Sciences）。\n- **参与者**：研究中不知情的参与者是以色列八名假释法官（parole judges）。\n- **工作情境**：他们整天审查假释申请（applications for parole）。\n- **案件呈现**：案件按随机顺序呈现。\n- **单案时间**：法官在每案上花费很少时间，平均 6 分钟。\n- **默认决定**：默认决定（default decision）是拒绝假释（denial of parole）。\n- **总体批准率**：只有 35% 的申请获批准。\n- **记录信息**：\n  - 每个决定的精确时间被记录。\n  - 法官一天中三次食物休息的时间也被记录：早间休息（morning break）、午餐（lunch）、下午休息（afternoon break）。\n- **分析方式**：研究作者绘制了批准申请比例（proportion of approved requests）相对于自上次食物休息以来时间（time since the last food break）的图。\n- **结果模式**：\n\n| 时间阶段 | 批准比例变化 |\n| --- | --- |\n| 每餐后 | 比例飙升，约 65% 的申请获准 |\n| 餐后到法官下次进食前的约两小时 | 批准率（approval rate）稳定下降，到餐前接近零 |\n\n- **结果评价**：正如可能预期的那样，这是一个不受欢迎的结果（unwelcome result）。\n- **替代解释检查**：作者仔细检查了许多替代解释（alternative explanations）。\n- **数据最佳解释**：数据最可能的解释（best possible account）带来坏消息：疲劳和饥饿的法官倾向于回到更容易的默认立场，即拒绝假释申请。\n- **因素判断**：疲劳（fatigue）和饥饿（hunger）可能都起作用。\n\n### 3. 懒惰的系统 2（The Lazy System 2）\n\n- **系统 2（System 2）的主要功能**：系统 2（System 2）的主要功能之一是监控和控制由系统 1（System 1）“建议”（suggested）的思想和行动，允许其中一些直接表达在行为中，并抑制或修改其他一些。\n- **示例引入**：例如，这里有一个简单谜题。\n- **解题指令**：不要尝试求解，而是倾听你的直觉。\n- **谜题内容**：\n  - 一个球拍和一个球共花费 1.10 美元（$1.10）。\n  - 球拍比球贵 1 美元。\n  - 球多少钱？",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      }
+    ],
+    "en": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title_zh": "",
+        "note": "### 1. Cognitive Load and Self-Control\n\n- **Cognitive Load and Behavior**：When the mind is loaded with digits, people are more likely to select tempting options, such as a chocolate cake, because System 1, which has a preference for immediate gratification, has more influence on behavior when System 2, responsible for self-control, is busy.\n- **Selfish Choices and Social Judgments**：Individuals who are cognitively busy are also more likely to make selfish choices, use sexist language, and make superficial judgments in social situations.\n- **Factors Weakening Self-Control**：\n  - Memorizing and repeating digits\n  - Consuming a few drinks\n  - A sleepless night\n  - Morning people's self-control is impaired at night, while the reverse is true for night people\n  - Excessive concern about performance, which can disrupt short-term memory with anxious thoughts\n- **Conclusion on Self-Control**：Self-control requires attention and effort, and it is one of the tasks that System 2 performs.\n\n### 2. Ego Depletion and Voluntary Effort\n\n- **Ego Depletion**：A series of experiments by psychologist Roy Baumeister and his colleagues have shown that all forms of voluntary effort—cognitive, emotional, or physical—draw on a shared pool of mental energy. This phenomenon is known as ego depletion.\n- **Experimental Evidence**：\n  - Participants who stifle their emotional reaction to an emotionally charged film perform poorly on a test of physical stamina, such as maintaining a strong grip on a dynamometer.\n  - People who resist the temptation to eat chocolate and rich cookies by eating virtuous foods like radishes and celery give up earlier on a subsequent difficult cognitive task.\n- **Situations and Tasks Depleting Self-Control**：These include:\n  - Avoiding the thought of white bears\n  - Inhibiting the emotional response to a stirring film",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "chapter_title": "making a series of choices that involve conflict",
+        "chapter_title_zh": "",
+        "note": "### 1. Situations Requiring Self-Control\n\n- **Trying to impress others**: A situation that can require self-control.\n- **Responding kindly to a partner’s bad behavior**: A situation that can require self-control.\n- **Interacting with a person of a different race (for prejudiced individuals)**: A situation that can require self-control for individuals who hold prejudices.\n\n### 2. Indications of Ego Depletion\n\nThe list of indications of depletion is highly diverse:\n\n- **Deviating from one’s diet**: A behavioral sign of depletion.\n- **Overspending on impulsive purchases**: A behavioral sign of depletion.\n- **Reacting aggressively to provocation**: A behavioral sign of depletion.\n- **Persisting less time in a handgrip task**: A performance-related sign of depletion.\n- **Performing poorly in cognitive tasks and logical decision making**: A cognitive-performance sign of depletion.\n\n### 3. Ego Depletion Versus Cognitive Load\n\n- **Demand on System 2**: Activities that impose high demands on **System 2** require self-control.\n- **Nature of self-control exertion**: The exertion of self-control is depleting and unpleasant.\n- **Ego depletion as motivation loss**: Unlike cognitive load, ego depletion is at least in part a loss of motivation.\n- **Effect after prior self-control**: After exerting self-control in one task, a person does not feel like making an effort in another task, although the person could still do it if really necessary.\n- **Role of strong incentives**: In several experiments, people were able to resist the effects of ego depletion when given a strong incentive to do so.\n- **Contrast with short-term memory load**: Increasing effort is not an option when a person must keep six digits in short-term memory while performing a task.\n- **Distinct mental states**: Ego depletion is not the same mental state as cognitive busyness.\n\n### 4. Mental Energy, Glucose, and Effortful Mental Activity\n\n- **Baumeister’s group’s surprising discovery**: Baumeister’s group made the surprising discovery that, as Baumeister puts it, the idea of mental energy is more than a mere metaphor.\n- **Glucose consumption by the nervous system**: The nervous system consumes more glucose than most other parts of the body.\n- **Mental effort as glucose expenditure**: Effortful mental activity appears to be especially expensive in the currency of glucose.\n- **Blood glucose drop during effortful cognition**: When a person is actively involved in difficult cognitive reasoning or engaged in a task that requires self-control, blood glucose level drops.\n- **Runner analogy**: The effect is analogous to a runner who draws down glucose stored in her muscles during a sprint.\n- **Implication for ego depletion**: The bold implication is that the effects of ego depletion could be undone by ingesting glucose.\n- **Experimental confirmation**: Baumeister and his colleagues confirmed this hypothesis in several experiments.\n\n### 5. Experimental Task Involving Self-Control and Lemonade\n\n- **Film-viewing task**: Volunteers watched a short silent film of a woman being interviewed.\n- **Interpretation requirement**: The volunteers were asked to interpret the woman’s body language.\n- **Distracting words**: While they were performing the task, a series of words crossed the screen in slow succession.\n- **Instruction to ignore words**: The participants were specifically instructed to ignore the words.\n- **Refocusing requirement**: If participants found their attention drawn away, they had to refocus their concentration on the woman’s behavior.\n- **Self-control causing depletion**: This act of self-control was known to cause ego depletion.\n- **Lemonade administration**: All the volunteers drank some lemonade before …",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title_zh": "",
+        "note": "### 1. Glucose and Ego-Depletion Experiment\n\n* **Experimental Setup**: Participants were given lemonade sweetened with glucose (for half of them) and with Splenda (for the other half). They were then given a task requiring them to overcome an intuitive response to get the correct answer.\n* **Results**:\n\n| Group | Drink | Result |\n| --- | --- | --- |\n| **Glucose Drinkers** | Lemonade sweetened with glucose | Were not depleted. Restoring the level of available sugar in the brain prevented the deterioration of performance. |\n| **Splenda Drinkers** | Lemonade sweetened with Splenda | Showed the expected depletion effect. Intuitive errors are normally much more frequent among ego-depleted people. |\n\n* **Future Research Direction**: It will take time and much further research to establish whether the tasks that cause glucose-depletion also cause the momentary arousal that is reflected in increases of pupil size and heart rate.\n\n### 2. Depletion Effects in Judgment: Israeli Parole Judges Study\n\n* **Study Source**: A disturbing demonstration of depletion effects in judgment reported in the *Proceedings of the National Academy of Sciences*.\n* **Participants**: Eight unwitting parole judges in Israel.\n* **Task Context**:\n  * Judges spend entire days reviewing applications for parole.\n  * Cases are presented in random order.\n  * Judges spend little time on each case, averaging 6 minutes per case.\n  * The default decision is the denial of parole; only 35% of requests are approved overall.\n  * The exact time of each decision and the times of the judges' three food breaks (morning break, lunch, and afternoon break) during the day are recorded.\n* **Findings**: The authors plotted the proportion of approved requests against the time since the last food break. The authors carefully checked many alternative explanations for this unwelcome result, but the best possible account of the data provides bad news: tired and hungry judges tend to fall back on the easier default position of denying requests for parole. Both fatigue and hunger probably play a role.\n\n| Time Period | Approval Rate |\n| --- | --- |\n| **After each meal** | Spikes to about 65% of requests granted. |\n| **During the two hours until the next feeding** | Drops steadily. |\n| **Just before the meal** | Drops to about zero. |\n\n### 3. The Lazy System 2\n\n* **Main Function of System 2**: To monitor and control thoughts and actions \"suggested\" by System 1.\n* **Mechanism**: System 2 allows some thoughts and actions to be expressed directly in behavior, while suppressing or modifying others.\n* **Bat and Ball Puzzle**:\n  * **Problem**: A bat and ball cost $1.10. The bat costs one dollar more than the ball. How much does the ball cost?\n  * **Instruction**: Do not try to solve it but listen to your intuition. This puzzle serves as an example to demonstrate how System 1 suggests an intuitive response that System 2 must monitor.",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      }
+    ]
+  },
+  "new": {
+    "zh": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "note": "### 1. 认知负荷对行为控制的影响\n\n* **认知负荷（Cognitive Load）**：当心智处于高负荷状态（如记忆并重复数字）时，System 2 的控制力减弱，导致 System 1 更具主导性，从而更易选择诱惑性选项（如巧克力蛋糕）。\n* **自我控制依赖注意力与努力**：自控能力的维持需要持续的注意力和心理资源，是 System 2 的核心功能之一。\n* **情境影响**：\n  * 睡眠不足、少量饮酒、过度关注任务表现等均会削弱自控力。\n  * 早起型人夜间自控力下降，夜猫子则相反。\n\n### 2. 自我控制的有限性：自我耗竭理论（Ego Depletion）\n\n* **共享能量池（Shared Mental Energy Pool）**：心理学家 Roy Baumeister 及其团队通过系列实验发现，认知、情绪与体力上的自愿努力均部分依赖同一心理能量池。\n* **自我耗竭（Ego Depletion）**：完成一项需意志力的任务后，个体在后续任务中表现出更低的自控意愿或能力。\n* **典型实验验证**：\n  * **情绪抑制 → 身体耐力下降**：要求参与者压抑对情绪化影片的反应后，其在握力测试中坚持时间显著缩短。\n  * **抵制诱惑 → 认知任务放弃率上升**：先被迫食用健康食物（如萝卜、芹菜）以抵抗巧克力诱惑，随后面对困难认知任务时更早放弃。\n\n### 3. 导致自我耗竭的共性任务特征\n\n| 任务类型 | 具体示例 |\n| --- | --- |\n| **抑制自然倾向** | 避免想到“白熊” |\n| **情绪调节** | 抑制对感人影片的情绪反应 |\n| **抵制诱惑** | 在健康饮食中拒绝巧克力与甜点 |\n\n> 注：所有耗竭情境均涉及内在冲突与对本能反应的压制。",
+        "skipped": false,
+        "attempts": 1,
+        "elapsed_sec": 3.7,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1569, completion_tokens=436, total_tokens=2005, search_count=0, latency_ms=3703, error='')",
+        "compression_ratio": "80%",
+        "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+        "model_skipped": false
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "note": "### 1. 自我控制的消耗机制（Ego Depletion）\n\n* **自我控制需求**：高要求系统2（System 2）的任务需要自我控制，其 exertion具有消耗性且令人不快。\n* **动机损失特征**：与认知负荷不同，自我控制的耗竭（ego depletion）至少部分表现为动机下降——完成一项任务后，即使有能力继续，也不愿再投入努力。\n* **激励可逆转耗竭**：在强激励下，个体可克服自我控制耗竭，表明其本质非纯粹能力不足。\n\n### 2. 自我控制耗竭的生理基础\n\n* **葡萄糖代谢关联**：大脑是全身葡萄糖消耗最高的器官，努力的认知活动尤其耗能。\n* **血糖水平下降**：执行需自我控制的任务时，血液葡萄糖水平显著降低，类比于短跑运动员肌肉中葡萄糖被快速消耗。\n* **心理能量的生理实质**：该发现支持“心理能量”并非比喻，而是真实存在的生理资源。\n\n### 3. 葡萄糖补充对耗竭的逆转作用\n\n* **实验设计**：\n  * 参与者观看女性访谈视频，需解读其肢体语言。\n  * 同时屏幕上缓慢出现文字，要求忽略并重聚焦注意力。\n  * 此任务诱发自我控制耗竭。\n* **干预措施**：所有参与者饮用柠檬水（含葡萄糖或无糖对照）。\n* **核心结论**：摄入葡萄糖可有效缓解自我控制耗竭效应，实验证实了该假设。\n\n### 4. 自我控制耗竭的典型表现\n\n| 表现类型 | 具体行为 |\n| --- | --- |\n| 饮食偏离 | 偏离既定饮食计划 |\n| 消费失控 | 冲动性超支购物 |\n| 情绪反应 | 对挑衅行为反应更激烈 |\n| 耐力下降 | 手握力任务坚持时间缩短 |\n| 认知表现 | 在逻辑决策和认知任务中表现变差 |\n\n### 5. 涉及自我控制的冲突情境\n\n* **社会行为调节**：\n  * 努力给他人留下好印象（trying to impress others）\n  * 对伴侣的不良行为仍保持友善回应\n  * 与不同种族个体互动时抑制偏见（对有偏见者而言）\n* **共同特征**：均需主动抑制本能反应，依赖系统2进行调控。",
+        "skipped": false,
+        "attempts": 1,
+        "elapsed_sec": 4.74,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1510, completion_tokens=529, total_tokens=2039, search_count=0, latency_ms=4739, error='')",
+        "compression_ratio": "80%",
+        "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+        "model_skipped": false
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "note": "### 1. 葡萄糖补充对认知耗竭的影响\n\n* **葡萄糖组（Glucose group）**：饮用含葡萄糖的柠檬水的参与者，在需要克服直觉反应的任务中未表现出认知耗竭效应，表现正常。\n* **蔗糖替代品组（Splenda group）**：饮用含蔗糖替代品的柠檬水的参与者表现出典型的认知耗竭现象，错误率显著上升。\n* **关键结论**：大脑可用葡萄糖水平的恢复可防止因认知任务导致的表现下降，表明葡萄糖在维持 System 2 功能中起关键作用。\n\n### 2. 判决疲劳与饥饿对司法决策的影响\n\n| 变量 | 数据与观察结果 |\n|------|----------------|\n| **研究对象** | 8 名以色列假释法官 |\n| **任务性质** | 审核假释申请，每案平均用时 6 分钟 |\n| **默认决策** | 否决（仅 35% 的申请获批） |\n| **时间记录** | 记录每次判决时间及三次用餐时间（早、午、下午） |\n| **批准率趋势** | 每次进食后批准率骤升至约 65%，随后持续下降，临近下一次进食前降至接近 0% |\n| **解释** | 疲劳与饥饿使法官更倾向采用默认的否决策略，而非深入评估个案 |\n\n### 3. 系统 2 的监控功能\n\n* **系统 2（System 2）功能**：监控并控制由系统 1（System 1）“建议”的思维与行为，决定是否直接表达、抑制或修改这些反应。\n* **示例问题（直觉陷阱）**：  \n  一个球拍和一个球共 1.10 美元，球拍比球贵 1 美元。问：球多少钱？  \n  （正确答案为 0.05 美元，但多数人直觉回答为 0.10 美元）",
+        "skipped": false,
+        "attempts": 1,
+        "elapsed_sec": 3.25,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1522, completion_tokens=448, total_tokens=1970, search_count=0, latency_ms=3250, error='')",
+        "compression_ratio": "80%",
+        "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+        "model_skipped": false
+      }
+    ],
+    "en": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "note": "### 1. Cognitive Load and System 2 Impairment\n\n* **Cognitive load effect**：When mental resources are occupied (e.g., memorizing digits), System 2’s control over behavior weakens, increasing the influence of System 1.\n* **Behavioral consequences of cognitive load**：\n  * Increased likelihood of choosing indulgent options (e.g., chocolate cake over fruit salad).\n  * Greater tendency toward selfishness, sexist language, and superficial social judgments.\n  * Reduced self-control due to diminished executive function.\n\n### 2. Ego Depletion: Shared Mental Energy Pool\n\n* **Core finding**：Voluntary effort—cognitive, emotional, or physical—draws from a shared pool of mental energy.\n* **Ego depletion phenomenon**：After exerting willpower, individuals show reduced capacity for subsequent self-control tasks.\n* **Experimental evidence**：\n  * Participants suppressing emotions during an emotional film later exhibit lower physical stamina (shorter grip endurance on a dynamometer).\n  * Individuals resisting temptation (e.g., eating radishes while avoiding chocolate) perform worse on later difficult cognitive tasks.\n\n### 3. Tasks That Induce Ego Depletion\n\n| Task Type | Description |\n| --- | --- |\n| **Emotional inhibition** | Suppressing emotional reactions to emotionally charged stimuli (e.g., films). |\n| **Cognitive suppression** | Avoiding thoughts of white bears (a classic thought-avoidance task). |\n| **Impulse resistance** | Resisting tempting foods (e.g., choosing healthy over indulgent options). |\n| **Performance anxiety** | Excessive focus on task performance, leading to intrusive anxious thoughts that overload short-term memory. |\n\n### 4. Key Conclusion\n\n* **Self-control requires attention and effort**：Controlling thoughts and behaviors is a core function of System 2.\n* **System 2 is resource-dependent**：Its effectiveness diminishes under high cognitive load, fatigue, alcohol, or sleep deprivation.\n* **Temporal sensitivity**：Morning people lose self-control at night; night people lose it during the day.",
+        "skipped": false,
+        "attempts": 1,
+        "elapsed_sec": 3.61,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1551, completion_tokens=430, total_tokens=1981, search_count=0, latency_ms=3605, error='')",
+        "compression_ratio": "80%",
+        "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "note": "### 1. Ego Depletion and Self-Control Demands\n\n* **Ego Depletion**：The state of reduced self-control capacity after exerting effort in a demanding task, leading to diminished motivation and increased likelihood of yielding to impulses.\n* **System 2 Demands**：Activities requiring high cognitive control (e.g., resisting temptation, managing emotions) draw heavily on System 2, which is depleting and unpleasant when overused.\n* **Motivational Component**：Unlike cognitive load, ego depletion involves not just mental fatigue but a loss of motivation—people feel disinclined to exert effort even if capable.\n\n### 2. Manifestations of Ego Depletion\n\n| Behavior | Description |\n|--------|-------------|\n| Deviating from diet | Increased likelihood of breaking dietary rules after prior self-control tasks |\n| Overspending | Impulsive purchases more common post-depletion |\n| Aggressive reaction | Heightened reactivity to provocation |\n| Reduced grip endurance | Shorter persistence in handgrip tasks |\n| Poor cognitive performance | Decline in logical reasoning and decision-making accuracy |\n\n### 3. Experimental Evidence on Ego Depletion\n\n* **Incentive Override**：Participants could overcome ego depletion when given strong incentives, indicating it is not purely physical exhaustion.\n* **Cognitive Busyness Contrast**：Unlike tasks requiring sustained short-term memory (where effort cannot be increased), ego depletion can be mitigated by motivation or external resources.\n\n### 4. Glucose as Mental Fuel\n\n* **Neural Energy Demand**：The brain consumes more glucose than most organs; effortful mental activity increases glucose consumption significantly.\n* **Glucose Drop Correlation**：Blood glucose levels decrease during difficult cognitive or self-control tasks, analogous to muscle glucose depletion during sprinting.\n* **Glucose Restoration Effect**：Ingesting glucose reverses ego depletion effects—confirmed across multiple experiments.\n\n### 5. Key Study: Body Language Interpretation Task\n\n* **Task Design**：Participants interpreted body language in a silent interview video while ignoring distracting words appearing on screen.\n* **Self-Control Requirement**：Explicit instruction to refocus attention when distracted created a measurable self-control demand.\n* **Intervention**：All participants consumed lemonade before the task, providing a controlled glucose source for testing its effect on depletion.",
+        "skipped": false,
+        "attempts": 1,
+        "elapsed_sec": 4.23,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1492, completion_tokens=476, total_tokens=1968, search_count=0, latency_ms=4227, error='')",
+        "compression_ratio": "80%",
+        "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+        "model_skipped": false
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "note": "### 1. Glucose and Cognitive Depletion: Experimental Findings\n\n* **Glucose Intervention Effect**：Participants who consumed glucose-sweetened lemonade showed no performance decline on tasks requiring cognitive control, indicating that restoring blood glucose levels prevented ego depletion.\n* **Splenda Group Performance**：Participants drinking Splenda-sweetened lemonade exhibited the expected cognitive depletion effect, with higher rates of intuitive errors on tasks requiring override of automatic responses.\n* **Cognitive Control Mechanism**：The results suggest that low glucose availability impairs System 2’s ability to regulate impulses from System 1, and replenishing glucose can restore this regulatory capacity.\n\n### 2. Depletion in Judicial Decision-Making: Real-World Evidence\n\n| Factor | Observation |\n| --- | --- |\n| **Decision Context** | Israeli parole judges reviewed cases sequentially, with an average of 6 minutes per case; default decision was denial (35% approval rate). |\n| **Time Since Last Meal** | Approval rate sharply increased after each meal break (peaking at ~65%) and declined steadily over the next 2 hours until near zero before the next break. |\n| **Primary Explanation** | Fatigue and hunger reduce cognitive resources, leading judges to default to denial—simpler, less effortful decision—rather than engage in careful evaluation. |\n| **Alternative Explanations** | Researchers ruled out multiple confounding factors, confirming that time since last meal is a strong predictor of decision outcome. |\n\n### 3. System 2 and Cognitive Control\n\n* **Role of System 2**：Monitors and regulates thoughts and actions initiated by System 1, allowing some to proceed directly while suppressing or modifying others.\n* **Intuitive Override Requirement**：Tasks demanding suppression of initial (intuitive) responses reveal System 2’s role in maintaining rational judgment under pressure.\n\n### 4. Intuitive Puzzle Illustrating System 1 Dominance\n\n* **Puzzle Statement**：A bat and ball cost $1.10 total. The bat costs one dollar more than the ball. What is the ball’s price?\n* **Common Intuitive Error**：Most people immediately answer “$0.10” (ball), which is incorrect—this reflects uncontrolled System 1 thinking.\n* **Correct Solution**：Ball costs $0.05, bat $1.05 (difference = $1.00, sum = $1.10).",
+        "skipped": false,
+        "attempts": 1,
+        "model": "qwen-flash-2025-07-28",
+        "compression_ratio": "80%",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1504, completion_tokens=506, total_tokens=2010, search_count=0, latency_ms=4466, error='')"
+      }
+    ]
+  }
+}

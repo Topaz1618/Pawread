@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "记数字使System 2放松，System 1更影响行为：更选巧克力蛋糕，且更易自私、用性别歧视语言、作表面判断。控制思想与行为属System 2，自控需注意和努力；酒精、缺眠、昼夜节律错配、任务焦虑也会削弱自控。\n\nRoy Baumeister实验：连续而非同时任务中，认知、情绪、体力努力共享心理能量。先压抑情绪者握力坚持更短；先拒甜食者遇难题更早放弃。此称自我损耗（ego depletion）：意志努力会累，后续自控更差。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash",
+      "prompt_tokens": 889,
+      "completion_tokens": 3980,
+      "total_tokens": 4869,
+      "search_count": 0,
+      "latency_ms": 22262,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "自我控制任务（讨好他人、容忍伴侣、跨种族互动）引发耗竭。\n\n表现：偏离饮食、冲动消费、易怒、握力下降、认知与逻辑变差。\n\n高系统2需求需自控，令人疲惫。自我耗竭(Ego depletion)部分源于动机下降，异于认知负荷。强激励可克服，但短时记忆任务无法靠增加努力解决。\n\nBaumeister团队证实心理能量非隐喻：费力思考或自控降低血糖。假设摄入葡萄糖可逆转耗竭，实验已验证（如饮柠檬水抗分心词）。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash",
+      "prompt_tokens": 822,
+      "completion_tokens": 2986,
+      "total_tokens": 3808,
+      "search_count": 0,
+      "latency_ms": 27182,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "葡萄糖可防止自我损耗。Splenda 组出现损耗，葡萄糖组未损耗。需研究葡萄糖耗竭是否引发瞳孔与心率变化。\n\n以色列假释法官研究：默认拒绝，批准率35%。批准率随距上次进食时间下降，餐前趋近于零。疲劳与饥饿致其退回默认拒绝。\n\n系统2监控并控制系统1的建议，允许或抑制行为。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "tongyi-xiaomi-analysis-flash",
+      "prompt_tokens": 841,
+      "completion_tokens": 87,
+      "total_tokens": 928,
+      "search_count": 0,
+      "latency_ms": 731,
+      "error": ""
+    }
+  }
+]

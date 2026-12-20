@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash-1017",
+      "prompt_tokens": 1637,
+      "completion_tokens": 4001,
+      "total_tokens": 5638,
+      "search_count": 0,
+      "latency_ms": 27930,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. Anforderungen an die Selbstkontrolle und Erschöpfungssymptome\n\n| Kategorie | Konkrete Beispiele / Indikatoren |\n| --- | --- |\n| **Situationen mit Konflikten und hoher Selbstkontroll-Anforderung** | • Der Versuch, andere Menschen zu beeindrucken<br>• Das freundliche Reagieren auf das schlechte Verhalten eines Partners<br>• Das Interagieren mit einer Person einer anderen Rasse (speziell bei vorurteilsbeladenen Individuen) |\n| **Anzeichen der Erschöpfung** | • Abweichen von der eigenen Diät<br>• Übermäßiges Ausgeben für impulsive Käufe<br>• Aggressives Reagieren auf Provokation<br>• Geringeres Durchhaltevermögen in einem Handgriff-Test (handgrip task)<br>• Schlechtere Leistung bei kognitiven Aufgaben und logischen Entscheidungsprozessen |\n\n### 2. Natur und Charakteristik der Ego Depletion\n\n* **Bezug zu System 2 (System 2)**: Die Beweislage ist überzeugend: Aktivitäten, die hohe Anforderungen an System 2 (System 2) stellen, erfordern Selbstkontrolle (self-control), und die Anstrengung der Selbstkontrolle ist erschöpfend und unangenehm.\n* **Unterschied zur kognitiven Belastung**: Im Gegensatz zur kognitiven Belastung (cognitive load) ist die Ego Depletion (Ego Depletion) zumindest teilweise ein Verlust an Motivation (loss of motivation).\n* **Folgezustand nach Selbstkontrolle**: Nach der Ausübung von Selbstkontrolle in einer Aufgabe hat man nicht mehr das Gefühl, sich in einer anderen Aufgabe anstrengen zu wollen, obwohl es möglich wäre, dies zu tun, wenn es unbedingt nötig wäre.\n\n### 3. Einfluss externer Anreize und Abgrenzung zu kognitiver Überlastung\n\n* **Wirkung starker Anreize**: In mehreren Experimenten waren Personen in der Lage, den Auswirkungen der Ego Depletion (Ego Depletion) zu widerstehen, wenn sie einen starken Anreiz (incentive) erhielten, dies zu tun.\n* **Grenzen bei rein kognitiven Aufgaben**: Im Gegensatz dazu ist eine Steigerung der Anstrengung keine Option, wenn man sechs Ziffern im kurzzeitigen Gedächtnis (short-term memory) behalten muss, während man eine andere Aufgabe ausführt.\n* **Zustandsabgrenzung**: Ego Depletion (Ego Depletion) ist nicht derselbe mentale Zustand wie kognitive Beschäftigung/Überlastung (cognitive busyness).\n\n### 4. Physiologische Grundlage: Glukose als mentale Energiequelle\n\n* **Entdeckung von Baumeisters Gruppe**: Die überraschendste Entdeckung zeigt, wie Baumeister es formuliert, dass die Idee von mentaler Energie mehr als bloße Metapher ist.\n* **Glukoseverbrauch des Nervensystems**: Das Nervensystem verbraucht mehr Glukose (glucose) als die meisten anderen Körperteile, und anstrengende mentale Aktivität erscheint besonders kostspielig in der Währung von Glukose (glucose).\n* **Blutglukosespiegel bei mentaler Anstrengung**: Wenn man aktiv an schwierigem kognitivem Schlussfolgern (cognitive reasoning) beteiligt ist oder an einer Aufgabe teilnimmt, die Selbstkontrolle (self-control) erfordert, sinkt der Blutglukosespiegel.\n* **Physiologische Analogie**: Der Effekt ist analog zu einem Läufer, der während eines Sprints in seinen Muskeln gespeicherte Glukose (glucose) abbaut.\n* **Hypothese zur Umkehrbarkeit**: Die kühne Implikation dieser Idee ist, dass die Effekte der Ego Depletion (Ego Depletion) durch die Aufnahme von Glukose (glucose) rückgängig gemacht werden könnten.\n* **Experimentelle Bestätigung**: Baumeister und seine Kollegen haben diese Hypothese in mehreren Experimenten bestätigt.\n\n### 5. Experimentelles Design zur Überprüfung der Hypothese\n\n* **Versuchsdesign**: Freiwillige in einer ihrer Studien sahen einen kurzen stummen Film einer Frau, die interviewt wurde, und wurden gebeten, ihre Körpersprache zu interpretieren.\n* **Störreize und Instruktionsvorgabe**: Während der Aufgabenausführung kreuzten nacheinander langsam eine Reihe von Wörtern den Bildschirm. Die Teilnehmer wurden spezifisch angewiesen, die Wörter zu ignorieren, und falls ihre Aufmerksamkeit abgelenkt wurde, mussten sie ihren Fokus wieder auf das Verhalten der Frau richten.\n* **Bekannte Wirkung der Selbstkontrolle**: Diese Handlung der Selbstkontrolle (self-control) ist bekannt dafür, Ego Depletion (Ego Depletion) zu verursachen.\n* **Interventionsvorbedingung**: Alle Freiwilligen tranken etwas Limonade (lemonade), bevor... [Der bereitgestellte Originaltext bricht an dieser Stelle ab.]",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.6-flash-2026-04-16",
+      "prompt_tokens": 1595,
+      "completion_tokens": 4966,
+      "total_tokens": 6561,
+      "search_count": 0,
+      "latency_ms": 46272,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. Glukose-Depletion-Studie\n\n- **Experimentelle Durchführung**：Die Teilnehmer wurden in zwei Gruppen aufgeteilt. Die eine Gruppe trank Limonade, die mit Glukose süßegesetzt wurde, die andere mit Splenda.\n- **Aufgabenstellung**：Alle Teilnehmer erhielten eine Aufgabe, bei der sie einen intuitiven, aber falschen Reaktion überwinden mussten, um zur korrekten Antwort zu gelangen.\n- **Ergebnis der Splenda-Gruppe**：Die Teilnehmer, die Splenda getrunken hatten, zeigten das erwartete Depletionsphänomen. Sie waren ego-depleted.\n- **Ergebnis der Glukose-Gruppe**：Die Teilnehmer, die Glukose getrunken hatten, zeigten keine Zeichen von Ego-Depletion. Die Wiederherstellung des Blutzuckerspiegels im Gehirn verhinderte die Leistungsabschwächung.\n- **Forschungsausblick**：Es bedarf weiterer Forschung, um festzustellen, ob die Aufgaben, die zu Glukose-Depletion führen, auch die kurzfristige Erregung verursachen, die sich in einer Erhöhung der Pupillengröße und des Herzschlags widerspiegelt.\n\n### 2. Parole-Richter-Studie (Israel)\n\n- **Studienkontext**：Teilnehmer waren acht Parole-Richter in Israel, die ganze Tage Anträge auf Parole prüften.\n- **Durchführung**：Die Fälle wurden in zufälliger Reihenfolge vorgelegt, wobei die Richter nur wenig Zeit pro Fall aufbrachten – im Durchschnitt 6 Minuten.\n- **Standardentscheidung**：Die Standardentscheidung war die Ablehnung der Parole. Nur 35 % der Anträge wurden genehmigt.\n- **Datenerhebung**：Die genauen Zeiten jeder Entscheidung sowie die drei Esspausezeiten (Morgens, Mittags, Nachmittags) wurden protokolliert.\n- **Ergebnis der Analyse**：Der Anteil genehmigter Anträge stieg nach jeder Mahlzeit stark an – etwa 65 %. In den zwei Stunden vor der nächsten Mahlzeit sank der Genehmigungssatz kontinuierlich auf fast null.\n- **Interpretation**：Die Autoren prüften sorgfältig alternative Erklärungen. Die beste Erklärung für die Daten ist bedauerlich: müde und hungrige Richter neigen dazu, auf die einfachere Standardposition zurückzugreifen, nämlich die Ablehnung von Parole-Anträgen.\n- **Ursachen**：Sowohl Müdigkeit als auch Hunger scheinen eine Rolle zu spielen.\n\n### 3. Das „Lazy System 2“ (System 2)\n\n- **Funktion von System 2**：Eine Hauptfunktion von System 2 ist es, Gedanken und Handlungen zu überwachen und zu steuern, die von System 1 vorgeschlagen werden.\n- **Steuerung durch System 2**：System 2 erlaubt einige Vorschläge direkt in Verhalten umzusetzen, unterdrückt oder modifiziert andere.\n- **Beispiel-Puzzle**：Ein einfaches Rätsel wird vorgegeben, ohne dass man es lösen soll, sondern nur auf die Intuition zu hören:\n  - Ein Schläger und ein Ball kosten zusammen 1,10 Dollar.\n  - Der Schläger kostet einen Dollar mehr als der Ball.\n  - Wie viel kostet der Ball?",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash",
+      "prompt_tokens": 1660,
+      "completion_tokens": 825,
+      "total_tokens": 2485,
+      "search_count": 0,
+      "latency_ms": 7682,
+      "error": ""
+    }
+  }
+]

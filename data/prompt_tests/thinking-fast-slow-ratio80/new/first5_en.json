@@ -1,0 +1,56 @@
+[
+  {
+    "chunk_index": 0,
+    "start_page": 5,
+    "end_page": 5,
+    "chapter": "15. Linda: Less is More",
+    "note": "SKIP",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 0.22,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1399, completion_tokens=1, total_tokens=1400, search_count=0, latency_ms=221, error='')"
+  },
+  {
+    "chunk_index": 1,
+    "start_page": 6,
+    "end_page": 6,
+    "chapter": "32. Keeping Score",
+    "note": "SKIP",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 0.3,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1324, completion_tokens=1, total_tokens=1325, search_count=0, latency_ms=303, error='')"
+  },
+  {
+    "chunk_index": 2,
+    "start_page": 7,
+    "end_page": 7,
+    "chapter": "Introduction",
+    "note": "### 1. Author’s Intended Audience and Purpose\n\n* **Intended Setting**：The author’s envisioned audience is the proverbial office watercooler, a social space where people exchange opinions and gossip.\n* **Purpose of the Book**：To enrich the vocabulary people use when discussing judgments and choices—whether about colleagues’ decisions, company policies, or investment behaviors.\n* **Motivation for Gossip Awareness**：Gossip is easier and more enjoyable than self-reflection; identifying others’ errors is simpler than recognizing one’s own, yet this awareness can be leveraged to improve decision-making through informed critique.\n\n### 2. The Value of Informed Gossip and Self-Criticism\n\n* **Anticipated Judgments**：Many people spontaneously anticipate how friends and colleagues will evaluate their choices, making the quality and content of these anticipated judgments consequential.\n* **Power of Intelligent Gossip**：The expectation of being subject to intelligent, insightful gossip serves as a stronger motivator for serious self-criticism than abstract New Year resolutions to improve decision-making at work or home.\n* **Diagnostic Analogy**：Just as physicians must learn a rich medical vocabulary to diagnose diseases accurately—including symptoms, causes, consequences, and treatments—understanding human judgment requires a more precise language than everyday speech.\n\n### 3. Systematic Errors in Judgment: Biases\n\n* **Definition of Bias**：Systematic errors in judgment are known as biases, which recur predictably under specific circumstances.\n* **Example of Halo Effect**：When a handsome and confident speaker steps onto the stage, the audience tends to judge his comments more favorably than they merit.\n* **Role of Diagnostic Labels**：The availability of a diagnostic label—such as “halo effect”—makes it easier to anticipate, recognize, and understand such predictable patterns of error.\n\n### 4. Nature of Conscious Thought and Mental Processes\n\n* **Common Belief About Mind**：Most people believe they know what is going on in their minds, assuming that thoughts follow one another in an orderly, conscious sequence.\n* **Reality of Mental Processes**：This linear, conscious flow is not the only way the mind works, nor is it the typical mode of operation.\n* **Unconscious Origins of Thoughts**：Most impressions and thoughts arise in conscious experience without the individual knowing how they were formed.\n* **Examples of Untraceable Cognition**：\n  * You cannot trace how you came to believe there is a lamp on the desk in front of you.\n  * You cannot trace how you detected a hint of irritation in your spouse’s voice over the phone.\n  * You cannot trace how you arrived at the conclusion that someone is angry with you.",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 5.85,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1798, completion_tokens=552, total_tokens=2350, search_count=0, latency_ms=5925, error='')",
+    "skipped": false,
+    "attempts": 3
+  },
+  {
+    "chunk_index": 3,
+    "start_page": 8,
+    "end_page": 8,
+    "chapter": "you managed to avoid a threat on the road before you became consciously",
+    "note": "### 1. Unconscious Mental Processing and Intuition\n\n- **Unconscious Cognitive Work**：The mental processes that generate impressions, intuitions, and many decisions operate silently in the mind, often before conscious awareness.\n- **Preconscious Threat Detection**：People can successfully avoid threats on the road (e.g., a sudden obstacle) before becoming consciously aware of them, indicating that critical judgments occur beneath the level of conscious thought.\n\n### 2. Focus on Biases in Intuition\n\n- **Bias-Centric Discussion**：Much of the book’s content centers on cognitive biases inherent in intuitive judgment.\n- **Purpose of Focusing on Errors**：Highlighting errors does not diminish human intelligence; just as medical texts emphasize diseases without denying overall health, focusing on judgment errors does not imply general incompetence.\n- **General Reliability of Human Judgment**：Most people are healthy most of the time, and most of our judgments and actions are appropriate most of the time.\n- **Normal Reliance on Intuition**：In daily life, individuals typically rely on impressions and feelings, and their confidence in intuitive beliefs and preferences is usually justified.\n- **Limitation of Intuitive Confidence**：However, this confidence is not always warranted—people are often confident even when wrong, and external observers are more likely to detect such errors than the individuals themselves.\n\n### 3. Goal for Public Discourse on Judgment Errors\n\n- **Objective of Watercooler Conversations**：To improve the ability to identify and understand errors in judgment and choice, both in others and eventually in oneself.\n- **Methodology**：Achieve this by developing a richer and more precise language for discussing cognitive errors.\n- **Potential Outcome**：In at least some cases, an accurate diagnosis of a judgment error may suggest an intervention capable of limiting the damage caused by poor decisions.\n\n### 4. Origins of the Author’s Framework\n\n- **Developmental Basis**：The central ideas in this book reflect the author’s current understanding of judgment and decision-making, shaped by psychological discoveries from recent decades.\n- **Key Foundational Moment**：The core ideas trace back to a specific event in 1969—the day the author invited Amos Tversky to speak at a seminar he was teaching in the Department of Psychology at the Hebrew University of Jerusalem.\n- **Amos Tversky’s Reputation**：At the time, Amos Tversky was regarded as a rising star in decision research—and indeed in any field he engaged with.\n- **Personal Assessment of Amos**：Many who knew Amos considered him the most intelligent person they had ever met.\n- **Characteristics of Amos Tversky**：\n  - **Intellectually Brilliant**：Exceptionally intelligent.\n  - **Verbally Expressive**：Voluble and articulate.\n  - **Charismatic Presence**：Highly charismatic.\n  - **Memorable Humor**：Possessed a perfect memory for jokes and an exceptional ability to use humor effectively to make points.\n  - **Dynamic Personality**：There was never a dull moment when Amos was present.\n- **Age at Time of Seminar**：Amos was thirty-two years old; the author was thirty-five.\n\n### 5. Seminar Topic: Intuitive Statistical Reasoning\n\n- **Research Question Presented**：Amos introduced an ongoing research program at the University of Michigan asking: Are people good intuitive statisticians?\n- **Analogy with Language Acquisition**：The author notes that people are known to be good intuitive grammarians—children as young as four effortlessly follow grammatical rules in speech, despite having no explicit knowledge of grammar.\n- **Parallel Inquiry**：The question then becomes whether people also possess a similar intuitive grasp of basic statistical principles.\n- **Initial Findings Reported by Amos**：The answer was initially reported as a qualified “yes.”\n- **Outcome of Seminar Debate**：After a lively discussion, the group ultimately concluded that a qualified “no” was a better answer.",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 5.89,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1806, completion_tokens=816, total_tokens=2622, search_count=0, latency_ms=8390, error='')",
+    "skipped": false,
+    "attempts": 1
+  },
+  {
+    "chunk_index": 4,
+    "start_page": 9,
+    "end_page": 9,
+    "chapter": "answer.",
+    "note": "SKIP",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 0.35,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1848, completion_tokens=1, total_tokens=1849, search_count=0, latency_ms=351, error='')"
+  }
+]

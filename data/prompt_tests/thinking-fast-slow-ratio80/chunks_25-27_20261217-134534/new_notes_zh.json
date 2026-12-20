@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 自控力的有限性\n\n**自我控制依赖注意力与努力**，系统2在认知负荷下易被削弱。  \n**锚定效应**：心智忙碌时更倾向即时满足（如选巧克力蛋糕）。  \n\n**自我控制消耗心理能量**：  \n- 系统2受干扰（如记忆数字、饮酒、熬夜）会降低自控力。  \n- 任务焦虑亦因占用工作记忆而损害表现。  \n\n**自我损耗（Ego Depletion）**：  \n- 心理能量为共享资源，任一形式的努力（认知/情绪/身体）均会耗损。  \n- 实验示例：  \n  - 抑制情绪反应后，握力耐受时间缩短；  \n  - 抵制甜食诱惑后，面对难题更早放弃。  \n\n结论：自控是系统2的核心功能，其效能受心理资源限制。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2425,
+      "completion_tokens": 190,
+      "total_tokens": 2615,
+      "search_count": 0,
+      "latency_ms": 1940,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 自我控制的消耗机制\n\n**Ego depletion**：高需求的系统2活动（如自我控制）会消耗心理资源，导致后续表现下降。  \n- 表现：饮食偏离、冲动消费、攻击性反应、握力持续缩短、认知任务表现下降。  \n- 本质：非单纯认知负荷，而是动机丧失，而非能力不足。  \n- 可逆性：强激励下可克服；补充葡萄糖可缓解消耗。  \n\n**生理基础**：努力思维或自我控制时，血糖水平下降，类比肌肉耗能。  \n- 实验验证：任务中需抑制干扰（如忽略屏幕文字），引发消耗；饮用含糖饮料后表现恢复。  \n\n**结论**：自我控制依赖有限的“心理能量”，其耗竭可通过葡萄糖补充逆转。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2366,
+      "completion_tokens": 173,
+      "total_tokens": 2539,
+      "search_count": 0,
+      "latency_ms": 1761,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 葡萄糖与自我控制  \n葡萄糖补充可逆转认知耗竭：实验中，饮用含葡萄糖饮料者在需抑制直觉反应的任务中表现未下降，而饮用Splenda者出现典型耗竭效应。表明大脑可用糖分影响自我控制能力。\n\n### 判决中的耗竭效应  \n以色列假释法官研究显示：批准率在餐后骤升（约65%），随后持续下降至接近0%，直至下一次进食。疲劳与饥饿导致法官倾向维持默认拒绝决策，证实心理耗竭影响判断质量。\n\n### 系统2的监控功能  \n系统2负责监控并调节系统1的直觉冲动，决定是否表达或抑制其建议。\n\n### 直觉陷阱测试  \n一球拍共1.10美元，球拍比球贵1美元，问球价？直觉答0.10美元，实为0.05美元。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2379,
+      "completion_tokens": 197,
+      "total_tokens": 2576,
+      "search_count": 0,
+      "latency_ms": 2098,
+      "error": ""
+    }
+  }
+]

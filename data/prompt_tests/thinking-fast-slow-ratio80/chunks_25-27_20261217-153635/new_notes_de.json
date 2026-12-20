@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Selbstkontrolle erfordert Aufmerksamkeit  \nSystem 1 wirkt stärker, wenn System 2 beschäftigt ist (z. B. beim Merken von Zahlen).  \nCognitiv belastete Personen neigen zu egoistischen Entscheidungen und oberflächlichen Urteilen.\n\n### Ego depletion  \nWillenskraft verbraucht mentale Energie – wie körperliche Anstrengung.  \nBaumeister: Selbstkontrolle erschöpft ein gemeinsames Energiespeicher.  \n\n### Beispiele für Ego depletion  \n- Emotionale Unterdrückung (z. B. Film) → schwächere physische Leistung  \n- Gesunde Ernährung (Radish, Sellerie) vs. Schokolade → früher Aufgeben bei schwieriger Aufgabe  \n\n### Fazit  \nSelbstkontrolle = System 2-Aufgabe.  \nErschöpfung durch Konflikt, Unterdrückung natürlicher Triebe.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash",
+      "prompt_tokens": 983,
+      "completion_tokens": 229,
+      "total_tokens": 1212,
+      "search_count": 0,
+      "latency_ms": 2230,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash",
+      "prompt_tokens": 916,
+      "completion_tokens": 4000,
+      "total_tokens": 4916,
+      "search_count": 0,
+      "latency_ms": 24993,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Glukose & Kontrolle\nHirnzucker steuert Impulskontrolle. Bei Ego-Erschöpfung steigen intuitive Fehler. Glukose verhindert Leistungsabfall, Splenda nicht. Erregung (Pupille/Herz)?\n\n### Hunger & Urteile (PNAS)\nMüdigkeit/Hunger fördert Standardentscheidungen. Studie (8 israelische Juristen): Zustimmungsrate nach Essen ~65 %, vor nächstem ~0 %. Da Standard Ablehnung ist, neigen Erschöpfte zur Verweigerung. Faktoren: wahrscheinlich.\n\n### System 2-Monitoring\nSystem 2 überwacht System-1-Vorschläge, unterdrückt/modifiziert einige, lässt andere zu. „Bat-Ball-Puzzle“ ($1,10, Bat +$1) löst Intuition aus.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.6-flash-2026-04-16",
+      "prompt_tokens": 924,
+      "completion_tokens": 8949,
+      "total_tokens": 9873,
+      "search_count": 0,
+      "latency_ms": 59512,
+      "error": ""
+    }
+  }
+]

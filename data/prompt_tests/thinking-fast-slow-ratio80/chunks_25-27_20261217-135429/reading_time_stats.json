@@ -1,0 +1,53 @@
+{
+  "book": "Thinking, Fast and Slow",
+  "chunk_indices": [
+    25,
+    26,
+    27
+  ],
+  "languages": [
+    "en",
+    "zh"
+  ],
+  "prompt_path": "/Users/topaz/Projects/Pawread-book-identity/pawread/prompts/test/r6.txt",
+  "prompt_sha256": "5b55799e694559bfee4fd41c613081fb1722f1bbf269513b9b4d70ba5a7fec0e",
+  "compression_ratio": "80",
+  "model": "qwen-flash-2025-07-28",
+  "rows": [
+    {
+      "类型": "原文",
+      "阅读时长": 6.05,
+      "字符数": 7381,
+      "相对原文节省时间": "0.0%",
+      "文件位置": "/Users/topaz/Projects/Pawread-book-identity/data/prompt_tests/thinking-fast-slow-ratio80/chunks_25-27_20261217-135429/source_chunks.json"
+    },
+    {
+      "类型": "baseline 英文笔记",
+      "阅读时长": 6.05,
+      "字符数": 8480,
+      "相对原文节省时间": "0.0%",
+      "文件位置": "/Users/topaz/Projects/Pawread-book-identity/data/prompt_tests/thinking-fast-slow-ratio80/chunks_25-27_20261217-135429/baseline_en.json"
+    },
+    {
+      "类型": "baseline 中文笔记",
+      "阅读时长": 5.3,
+      "字符数": 2717,
+      "相对原文节省时间": "12.4%",
+      "文件位置": "/Users/topaz/Projects/Pawread-book-identity/data/prompt_tests/thinking-fast-slow-ratio80/chunks_25-27_20261217-135429/baseline_zh.json"
+    },
+    {
+      "类型": "新英文笔记",
+      "阅读时长": 2.99,
+      "字符数": 4506,
+      "相对原文节省时间": "50.6%",
+      "文件位置": "/Users/topaz/Projects/Pawread-book-identity/data/prompt_tests/thinking-fast-slow-ratio80/chunks_25-27_20261217-135429/new_notes_en.json"
+    },
+    {
+      "类型": "新中文笔记",
+      "阅读时长": 2.97,
+      "字符数": 1254,
+      "相对原文节省时间": "50.9%",
+      "文件位置": "/Users/topaz/Projects/Pawread-book-identity/data/prompt_tests/thinking-fast-slow-ratio80/chunks_25-27_20261217-135429/new_notes_zh.json"
+    }
+  ]
+}

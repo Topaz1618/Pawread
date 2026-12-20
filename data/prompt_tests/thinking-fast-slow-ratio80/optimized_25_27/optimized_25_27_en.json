@@ -1,0 +1,44 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "note": "### 1. Cognitive Load and System 2 Impairment\n\n* **Cognitive load effect**：When mental resources are occupied (e.g., memorizing digits), System 2’s control over behavior weakens, increasing the influence of System 1.\n* **Behavioral consequences of cognitive load**：\n  * Increased likelihood of choosing indulgent options (e.g., chocolate cake over fruit salad).\n  * Greater tendency toward selfishness, sexist language, and superficial social judgments.\n  * Reduced self-control due to diminished executive function.\n\n### 2. Ego Depletion: Shared Mental Energy Pool\n\n* **Core finding**：Voluntary effort—cognitive, emotional, or physical—draws from a shared pool of mental energy.\n* **Ego depletion phenomenon**：After exerting willpower, individuals show reduced capacity for subsequent self-control tasks.\n* **Experimental evidence**：\n  * Participants suppressing emotions during an emotional film later exhibit lower physical stamina (shorter grip endurance on a dynamometer).\n  * Individuals resisting temptation (e.g., eating radishes while avoiding chocolate) perform worse on later difficult cognitive tasks.\n\n### 3. Tasks That Induce Ego Depletion\n\n| Task Type | Description |\n| --- | --- |\n| **Emotional inhibition** | Suppressing emotional reactions to emotionally charged stimuli (e.g., films). |\n| **Cognitive suppression** | Avoiding thoughts of white bears (a classic thought-avoidance task). |\n| **Impulse resistance** | Resisting tempting foods (e.g., choosing healthy over indulgent options). |\n| **Performance anxiety** | Excessive focus on task performance, leading to intrusive anxious thoughts that overload short-term memory. |\n\n### 4. Key Conclusion\n\n* **Self-control requires attention and effort**：Controlling thoughts and behaviors is a core function of System 2.\n* **System 2 is resource-dependent**：Its effectiveness diminishes under high cognitive load, fatigue, alcohol, or sleep deprivation.\n* **Temporal sensitivity**：Morning people lose self-control at night; night people lose it during the day.",
+    "skipped": false,
+    "attempts": 1,
+    "elapsed_sec": 3.61,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1551, completion_tokens=430, total_tokens=1981, search_count=0, latency_ms=3605, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "note": "### 1. Ego Depletion and Self-Control Demands\n\n* **Ego Depletion**：The state of reduced capacity for self-control following effortful mental tasks, characterized by decreased motivation to exert further control even when capable.\n* **System 2 Demands**：Activities requiring sustained attention, logical reasoning, or behavioral regulation (e.g., resisting impulses, managing emotions) tax System 2 and lead to ego depletion.\n* **Depletion Manifestations**：\n  * Deviating from dietary rules\n  * Impulsive overspending\n  * Aggressive reactions to provocation\n  * Reduced persistence in physical tasks (e.g., handgrip endurance)\n  * Declined performance in cognitive and logical decision-making tasks\n\n### 2. Distinction Between Ego Depletion and Cognitive Load\n\n| Aspect | Ego Depletion | Cognitive Load |\n| --- | --- | --- |\n| **Nature** | Loss of motivation to exert effort | Mental workload due to processing demands |\n| **Recovery** | Can be reversed with strong incentives or glucose intake | Not alleviated by motivation alone; requires rest or reduced task complexity |\n| **Core Mechanism** | Involves motivational fatigue | Involves resource exhaustion (e.g., working memory capacity) |\n\n### 3. Glucose as a Metabolic Basis for Mental Effort\n\n* **Glucose Consumption**：The brain consumes more glucose than most body tissues; effortful cognitive and self-regulatory tasks significantly increase glucose demand.\n* **Blood Glucose Drop**：During difficult reasoning or self-control tasks, blood glucose levels decrease—similar to muscle glucose depletion during sprinting.\n* **Restorative Effect of Glucose**：Ingesting glucose can reverse ego depletion effects, as demonstrated across multiple experiments.\n\n### 4. Experimental Evidence: Self-Control Task and Glucose Intervention\n\n* **Task Design**：Participants watched a silent interview video and interpreted the woman’s body language while ignoring words appearing on screen.\n* **Self-Control Requirement**：Participants were instructed to suppress attentional drift toward the words and refocus on the target task—inducing ego depletion.\n* **Intervention**：All participants consumed lemonade before the task; the study tested whether glucose intake mitigated depletion effects.",
+    "skipped": false,
+    "attempts": 1,
+    "elapsed_sec": 3.68,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1492, completion_tokens=462, total_tokens=1954, search_count=0, latency_ms=3676, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "note": "",
+    "skipped": true,
+    "attempts": 2,
+    "elapsed_sec": 0,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+  }
+]

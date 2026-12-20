@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Self-Control and Cognitive Load\n\n- **System 1 dominance**: When System 2 is occupied (e.g., memorizing digits), System 1 exerts greater influence, leading to impulsive choices like selecting a chocolate cake over a fruit salad.\n- **Cognitive busyness effects**: Busy minds increase selfishness, sexist language use, and superficial social judgments.\n- **Self-control requires effort**: It relies on attention and is performed by System 2.\n- **Ego depletion**: Voluntary efforts (cognitive, emotional, physical) draw from a shared mental energy pool.\n- **Experimental evidence**:\n  - Suppressing emotions during a film leads to poorer performance in subsequent physical stamina tests.\n  - Resisting tempting food (e.g., chocolate) results in earlier surrender during difficult cognitive tasks.\n- **Depletion triggers**:\n  - Avoiding thoughts of white bears\n  - Inhibiting emotional reactions to films\n  - Resisting temptations (e.g., sweets)\n  - Excessive focus on task performance causing anxiety\n\nSelf-control is limited and influenced by mental fatigue and attention demands.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash",
+      "prompt_tokens": 1012,
+      "completion_tokens": 226,
+      "total_tokens": 1238,
+      "search_count": 0,
+      "latency_ms": 2103,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash",
+      "prompt_tokens": 916,
+      "completion_tokens": 4000,
+      "total_tokens": 4916,
+      "search_count": 0,
+      "latency_ms": 21204,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "**Glucose:** Ego-depletion increases intuitive errors. Splenda drinkers showed depletion; glucose drinkers did not. Brain sugar restoration prevents performance decline.\n**Judges:** Eight Israeli parole judges defaulted to denial (35% approval). Approval rates spiked to ~65% post-meal, dropping to ~0 pre-meal. Fatigue/hunger likely cause fallback to default denial.\n**System 2:** Monitors/controls System 1-suggested thoughts/actions, allowing expression or suppressing/modifying them.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.6-flash-2026-04-16",
+      "prompt_tokens": 924,
+      "completion_tokens": 4564,
+      "total_tokens": 5488,
+      "search_count": 0,
+      "latency_ms": 34635,
+      "error": ""
+    }
+  }
+]

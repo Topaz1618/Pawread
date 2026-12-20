@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. Effet de la charge cognitive sur les choix alimentaires\n\n* **Sujet** : Lorsque l'esprit est occupé par des calculs numériques, il devient plus probable de choisir un dessert tentant comme le gâteau au chocolat plutôt qu'une option saine comme la salade de fruits.\n* **Explication** : Le système 1 exerce une influence accrue sur le comportement lorsque le système 2 est sollicité. Les individus cognitivement chargés sont également plus enclins à faire des choix égoïstes, utiliser un langage sexiste et porter des jugements superficiels dans des situations sociales.\n\n### 2. Impact de la charge cognitive sur d'autres comportements\n\n* **Sujet** : La mémorisation et la répétition de chiffres affaiblissent l'emprise du système 2 sur le comportement, mais la charge cognitive n'est pas la seule cause de l'assouplissement de la maîtrise de soi.\n* **Explication** : Une consommation modérée d'alcool ou une nuit blanche produisent des effets similaires. De plus, une préoccupation excessive concernant la performance dans une tâche peut perturber celle-ci en saturant la mémoire à court terme avec des pensées anxieuses sans intérêt. En conclusion, la maîtrise de soi requiert attention et effort, ce qui signifie que contrôler ses pensées et ses actions fait partie des tâches effectuées par le système 2.\n\n### 3. Épuisement de l'égo (ego depletion) et ses manifestations\n\n* **Sujet** : Une série d'expériences surprenantes menées par le psychologue Roy Baumeister et ses collègues a démontré de manière concluante que tous les types d'efforts volontaires — cognitifs, émotionnels ou physiques — puisent partiellement dans un réservoir commun d'énergie mentale.\n* **Explication** : Ces expériences impliquent des tâches successives plutôt que simultanées. Il a été observé que l'effort de volonté ou d'autodiscipline est épuisant ; après avoir dû se forcer à accomplir une action, les individus sont moins disposés ou moins capables d'exercer leur autocontrôle lors d'un défi ultérieur. Ce phénomène est appelé « épuisement de l'égo ».\n\n### 4. Démonstration typique de l'épuisement de l'égo\n\n* **Sujet** : Dans une démonstration classique, les participants instruits de réprimer leur réaction émotionnelle face à un film chargé émotionnellement réussissent ensuite mal à un test d'endurance physique — c'est-à-dire combien de temps ils peuvent maintenir une forte prise sur un dynamomètre malgré une gêne croissante.\n* **Explication** : L'effort émotionnel fourni lors de la première phase de l'expérience réduit la capacité à supporter la douleur causée par une contraction musculaire prolongée, conduisant ainsi les personnes épuisées à céder plus rapidement à l'envie d'abandonner.\n\n### 5. Autres exemples d'épuisement de l'égo\n\n* **Sujet** : Dans une autre expérience, les participants sont d'abord épuisés par une tâche consistant à consommer des aliments sains comme des radis et du céleri tout en résistant à la tentation de manger du chocolat et des biscuits riches. Par la suite, ces mêmes personnes abandonnent plus tôt que la normale lorsqu'elles sont confrontées à une tâche cognitive difficile.\n* **Explication** : La liste des situations et des tâches connues pour épuiser la maîtrise de soi est longue et variée. Toutes impliquent un conflit et la nécessité de supprimer une tendance naturelle. Cela inclut notamment :\n  * Éviter de penser aux ours blancs.\n  * Inhiber la réponse émotionnelle à un film bouleversant.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-mt-flash",
+      "prompt_tokens": 1708,
+      "completion_tokens": 937,
+      "total_tokens": 2645,
+      "search_count": 0,
+      "latency_ms": 4881,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. Activités impliquant des conflits et nécessitant un autocontrôle\n\nLa liste des situations qui exigent un effort d'autocontrôle (self-control) pour gérer des conflits internes ou sociaux est très diversifiée :\n- **Chercher à impressionner autrui** (trying to impress others) : Effort requis pour modifier sa propre apparence ou comportement afin de plaire aux autres.\n- **Répondre avec bienveillance** (responding kindly) : Faire preuve de gentillesse envers un partenaire malgré ses mauvais comportements.\n- **Interactions raciales** (interacting with a person of a different race) : Pour les individus préjugés (prejudiced individuals), interagir avec une personne d'une autre race nécessite un contrôle conscient.\n\n### 2. Indications de l'épuisement du moi (Ego depletion)\n\nLes signes indiquant un état d'épuisement du moi sont également très variés, reflétant une baisse de la capacité à maintenir le contrôle :\n| Indication | Description détaillée |\n| --- | --- |\n| **Régime alimentaire** | S'écarter de son régime prescrit (deviating from one’s diet). |\n| **Dépenses financières** | Dépenser excessivement pour des achats impulsifs (overspending on impulsive purchases). |\n| **Réactions émotionnelles** | Réagir agressivement face à une provocation (reacting aggressively to provocation). |\n| **Endurance physique** | Persévérer moins longtemps dans une tâche de poignée de main (handgrip task). |\n| **Performance intellectuelle** | Performer médiocrement dans des tâches cognitives et la prise de décision logique (performing poorly in cognitive tasks and logical decision making). |\n\n### 3. Nature de l'épuisement du moi (Ego depletion) versus charge cognitive\n\nLes preuves sont convaincantes concernant la nature de l'épuisement du moi et sa relation avec le Système 2 (System 2) :\n- **Exigences du Système 2** : Les activités imposant de fortes exigences au Système 2 (System 2) nécessitent un autocontrôle (self-control), et l'exercice de cet autocontrôle est épuisant et désagréable.\n- **Perte de motivation** : Contrairement à la charge cognitive (cognitive load), l'épuisement du moi est au moins en partie une perte de motivation (loss of motivation).\n  - Après avoir exercé un autocontrôle dans une tâche, vous ne ressentez pas l'envie de faire un effort dans une autre, même si vous pourriez physiquement le faire si vous aviez vraiment besoin.\n- **Résistance aux incitations** : Dans plusieurs expériences, les personnes ont pu résister aux effets de l'épuisement du moi lorsqu'on leur donnait une forte incitation (strong incentive) à le faire.\n- **Différence fondamentale** : L'épuisement du moi n'est pas le même état mental que l'occupation cognitive (cognitive busyness).\n  - Augmenter l'effort n'est pas une option lorsque vous devez garder six chiffres en mémoire à court terme (short-term memory) tout en exécutant une tâche.\n\n### 4. Base biologique : Le glucose comme énergie mentale\n\nLa découverte la plus surprenante faite par le groupe de Baumeister révèle la nature physiologique de l'énergie mentale :\n- **Validité de la métaphore** : L'idée d'énergie mentale est plus qu'une simple métaphore (mere metaphor).\n- **Consommation cérébrale** : Le système nerveux consomme plus de glucose que la plupart des autres parties du corps.\n- **Coût du mental** : L'activité mentale laborieuse (effortful mental activity) semble être particulièrement coûteuse en termes de glucose (currency of glucose).\n- **Baisse physiologique** : Lorsque vous êtes activement impliqué dans un raisonnement cognitif difficile ou engagé dans une tâche nécessitant un autocontrôle, votre taux de glucose sanguin (blood glucose level) baisse.\n- **Analogie sportive** : L'effet est analogue à celui d'un coureur qui puise le glucose stocké dans ses muscles lors d'un sprint.\n- **Implication thérapeutique** : L'implication audacieuse de cette idée est que les effets de l'épuisement du moi pourraient être annulés (undone) par l'ingestion de glucose.\n- **Confirmation scientifique** : Baumeister et ses collègues ont confirmé cette hypothèse dans plusieurs expériences.\n\n### 5. Expérience sur l'interprétation du langage corporel et la limonade\n\nUne étude spécifique illustre le protocole utilisé pour tester ces effets :\n- **Tâche principale** : Des volontaires ont regardé un court film muet d'une femme étant interviewée et devaient interpréter son langage corporel (body language).\n- **Stimulus distracteur** : Pendant qu'ils effectuaient la tâche, une série de mots traversait l'écran lentement (slow succession).\n- **Instruction stricte** : Les participants étaient spécifiquement instruits d'ignorer les mots.\n- **Mécanisme de correction** : Si leurs trouvèrent leur attention attirée ailleurs, ils devaient recentrer leur concentration sur le comportement de la femme.\n- **Impact sur l'épuisement** : Cet acte d'autocontrôle était connu pour causer un épuisement du moi (ego depletion).\n- **Intervention nutritionnelle** : Tous les volontaires ont bu un peu de limonade avant... (texte coupé).",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.5-flash-2026-02-23",
+      "prompt_tokens": 1596,
+      "completion_tokens": 6149,
+      "total_tokens": 7745,
+      "search_count": 0,
+      "latency_ms": 68705,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. Effet de déplétion cognitive et sucre dans le cerveau\n\n- **Tâche expérimentale** : La moitié des participants ont bu un thé au sucre (glucose), l’autre moitié un thé à Splenda (sans sucre).\n- **Tâche suivante** : Tous les participants ont reçu une tâche nécessitant de surmonter une réponse intuitive pour obtenir la bonne réponse.\n- **Effet attendu de déplétion** : Les personnes ayant bu du Splenda ont montré l'effet de déplétion attendu, c’est-à-dire une baisse de performance due à la fatigue cognitive.\n- **Résultat avec glucose** : Les participants ayant bu du thé au sucre n’ont pas montré de déplétion cognitive, leur niveau de sucre dans le cerveau ayant été restauré.\n- **Conclusion sur l’effet du sucre** : La restauration du niveau de sucre disponible dans le cerveau a empêché la détérioration des performances.\n- **Limitation de l’étude** : Il faudra plus de temps et de recherches supplémentaires pour établir si les tâches qui provoquent une déplétion de glucose entraînent également une augmentation temporaire de l’excitation observée par des variations de la taille de la pupille ou de la fréquence cardiaque.\n\n### 2. Exemple de démonstration perturbante de l’effet de déplétion dans la prise de décision\n\n- **Contexte de l’étude** : Huit juges de libération conditionnelle en Israël ont participé à une étude sans le savoir.\n- **Activité quotidienne des juges** : Ils examinent des dossiers de libération conditionnelle de manière aléatoire, passant en moyenne 6 minutes par dossier.\n- **Décision par défaut** : La décision par défaut est de refuser la libération conditionnelle ; seulement 35 % des demandes sont approuvées.\n- **Données recueillies** : Le moment exact de chaque décision ainsi que les horaires des trois pauses alimentaires (pause matinale, déjeuner, pause après-midi) ont été enregistrés.\n- **Analyse des résultats** : Le taux d’approbation des demandes augmente fortement après chaque repas, atteignant environ 65 %.\n- **Baisse progressive** : Pendant environ deux heures avant la prochaine pause alimentaire, le taux d’approbation diminue progressivement jusqu’à presque zéro juste avant le repas suivant.\n- **Interprétation des auteurs** : Les auteurs ont vérifié soigneusement plusieurs explications alternatives. L’explication la plus plausible est que les juges fatigués et affamés ont tendance à revenir à la position plus facile de refus des demandes.\n- **Facteurs impliqués** : La fatigue et la faim semblent jouer un rôle important dans ce phénomène.\n\n### 3. Système 2 (Système lent) et son rôle dans le contrôle cognitif\n\n- **Fonction principale du Système 2** : Surveiller et contrôler les pensées et actions suggérées par le Système 1, permettant certaines d’être exprimées directement dans le comportement tout en supprimant ou modifiant d'autres.\n- **Exemple de casse-tête** : Un bâton et une balle coûtent ensemble 1,10 $. Le bâton coûte un dollar de plus que la balle.\n- **Question posée** : Combien coûte la balle ?\n- **Instructions** : Ne pas essayer de résoudre le problème mais écouter votre intuition.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash-2025-07-28",
+      "prompt_tokens": 1673,
+      "completion_tokens": 854,
+      "total_tokens": 2527,
+      "search_count": 0,
+      "latency_ms": 7479,
+      "error": ""
+    }
+  }
+]

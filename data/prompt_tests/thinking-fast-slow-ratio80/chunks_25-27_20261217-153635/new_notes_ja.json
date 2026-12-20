@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "- 認知負荷(`cognitive load`)上昇で`System 2`弱体化→`System 1`が行動支配(例:数字暗記中の甘味選択)。\n- 自制心は注意・努力を要し`System 2`機能。他要因も制御低下させる。\n- Baumeister研究:認知・感情・物理的努力は共有`精神エネルギープール`から消費。\n- `エゴ・ディプリーション`(ego depletion):連続自制心使用は消耗し、次課題制御力を低下。\n- 実証:感情抑制→握力持久力低下。食物拒否→認知課題早期放棄。\n- 自然傾向の抑制を伴う状況すべてが消耗要因。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash-2026-07-15",
+      "prompt_tokens": 966,
+      "completion_tokens": 4975,
+      "total_tokens": 5941,
+      "search_count": 0,
+      "latency_ms": 43959,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### エゴ・ディプリション（Ego Depletion）\n自制心行使は消耗・不愉快。System 2 高要求活動は動機喪失を伴う。\n徴候：食事逸脱、衝動買い、攻撃的行動、認知課題での成績低下。\n認知忙しさ（cognitive busyness）とは別。インセンティブで抵抗可能。\n脳はグルコースを大量消費。努力で血糖値低下。\nBaumeister 実験：グルコース摂取で効果緩和。例：映画視聴中、単語無視タスク。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.5-flash-2026-02-23",
+      "prompt_tokens": 908,
+      "completion_tokens": 9786,
+      "total_tokens": 10694,
+      "search_count": 0,
+      "latency_ms": 99157,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### グルコースと判断\nレモネードをグルコースまたはスプレンダで甘味付けし、直感的誤りが多い課題を実施。スプレンダ群はエゴ・ディプリションを示したが、グルコース群は脳内の糖レベル回復により性能低下を防いだ。\n\n### 仮釈放判断の例\nイスラエルの仮釈放審判官 8 名のデータ。デフォルトは拒否（承認率 35%）。食事後の直後は承認率 65% に急増し、次の食事前にはほぼゼロに低下。疲労と空腹がデフォルト選択への回帰を招く。\n\n### システム 2 の機能\nシステム 2 はシステム 1 が示唆する思考・行動を監視・制御し、一部を行動化し他を抑制・修正する。例：「バットとボールで 1.10 ドル。バットはボールより 1 ドル高い。ボールはいくら？」",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "tongyi-xiaomi-analysis-flash",
+      "prompt_tokens": 927,
+      "completion_tokens": 215,
+      "total_tokens": 1142,
+      "search_count": 0,
+      "latency_ms": 1428,
+      "error": ""
+    }
+  }
+]

@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. Cognitive Load and Self-Control\n\n* **System 2 depletion**：When System 2 is occupied (e.g., by memorizing digits), System 1 exerts greater influence on behavior, leading to impulsive choices like selecting a chocolate cake over fruit salad.\n* **Cognitive busyness effects**：People under cognitive load are more likely to make selfish decisions, use sexist language, and form superficial social judgments due to reduced self-control.\n* **Mechanism of depletion**：Tasks that tax short-term memory—such as digit repetition, alcohol consumption, or sleep deprivation—reduce the capacity of System 2 to regulate behavior.\n\n### 2. Ego Depletion: Shared Mental Energy Pool\n\n* **Ego depletion**：A well-documented phenomenon where exerting self-control in one task reduces performance in subsequent tasks requiring effort, regardless of domain (cognitive, emotional, physical).\n* **Shared energy source**：Experiments by Roy Baumeister and colleagues demonstrate that voluntary effort across domains draws from a common pool of mental energy.\n* **Experimental evidence**：\n  * Participants who suppress emotions during an emotional film show reduced physical stamina (shorter grip duration on a dynamometer).\n  * Those who resist eating tempting foods (e.g., chocolate) before a difficult cognitive task give up earlier than controls.\n\n### 3. Tasks That Induce Ego Depletion\n\n| Task Type | Description |\n| --- | --- |\n| **Inhibitory control** | Suppressing natural impulses (e.g., resisting chocolate while eating radishes). |\n| **Emotional regulation** | Stifling emotional reactions to distressing stimuli (e.g., emotionally charged films). |\n| **Attentional focus** | Avoiding intrusive thoughts (e.g., not thinking about white bears). |\n| **Performance anxiety** | Excessive concern about task performance, which loads working memory with irrelevant anxious thoughts. |\n\n### 4. Core Conclusion\n\n* **Self-control requires attention and effort**：Controlling thoughts and behaviors is a primary function of System 2.\n* **Limited resource model**：All forms of self-regulation depend on a finite mental resource; depletion in one area impairs performance in others.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1542,
+      "completion_tokens": 454,
+      "total_tokens": 1996,
+      "search_count": 0,
+      "latency_ms": 4228,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. Ego Depletion and Self-Control Demands\n\n* **Ego depletion**：The psychological state resulting from exertion of self-control, characterized by reduced motivation to engage in further effortful tasks despite remaining capacity.\n* **System 2 demands**：Activities requiring sustained attention, deliberative reasoning, or behavioral inhibition (e.g., resisting impulses, managing emotions) tax System 2 and lead to ego depletion.\n* **Depletion indicators**：\n  - Deviating from diet\n  - Impulsive overspending\n  - Aggressive reactions to provocation\n  - Reduced persistence in handgrip task\n  - Poor performance in cognitive and logical decision-making tasks\n\n### 2. Nature of Ego Depletion vs. Cognitive Load\n\n| Feature | Ego Depletion | Cognitive Busyness |\n|--------|----------------|--------------------|\n| **Core mechanism** | Loss of motivation to exert effort | High mental workload without motivational decline |\n| **Effect of incentive** | Can be overcome with strong motivation | Cannot be overcome by motivation alone |\n| **Example** | Refusing to continue a self-control task after prior exertion | Inability to retain six digits in memory during a task |\n\n### 3. Physiological Basis: Glucose and Mental Energy\n\n* **Glucose consumption**：The brain, especially during effortful cognition, consumes more glucose than most body tissues; System 2 activity increases glucose demand.\n* **Blood glucose drop**：Active engagement in difficult reasoning or self-control tasks leads to measurable decreases in blood glucose levels—similar to muscle glucose depletion during sprinting.\n* **Glucose restoration effect**：Ingesting glucose reverses ego depletion effects; this was confirmed across multiple experiments.\n\n### 4. Experimental Evidence: Controlled Attention Task\n\n* **Task setup**：Participants watched a silent interview video and interpreted body language while ignoring words appearing on screen.\n* **Self-control requirement**：Participants had to refocus attention when distracted—this act induced ego depletion.\n* **Intervention**：All volunteers consumed lemonade before the task; the study tested whether glucose intake mitigated depletion effects.\n* **Outcome**：Results supported the hypothesis that glucose replenishment can restore self-control capacity after depletion.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1483,
+      "completion_tokens": 457,
+      "total_tokens": 1940,
+      "search_count": 0,
+      "latency_ms": 4446,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. Glucose and Cognitive Depletion\n\n* **Glucose Restoration Effect**：Participants who consumed glucose-sweetened lemonade showed no performance decline on tasks requiring override of intuitive responses, indicating that replenishing brain glucose prevented cognitive depletion.\n* **Splenda Group Result**：Participants given Splenda-sweetened lemonade exhibited the expected depletion effect—higher error rates in tasks requiring suppression of intuitive responses—confirming that lack of glucose correlates with reduced self-control capacity.\n\n### 2. Parole Decision-Making and Depletion\n\n| Factor | Observation |\n| --- | --- |\n| **Decision Timing** | Parole decisions were recorded relative to the last food break (morning, lunch, afternoon). |\n| **Approval Rate Trend** | Approval rate spiked to ~65% immediately after each meal, then declined steadily over the next 2 hours. |\n| **Pre-Break Drop** | Approvals dropped to nearly 0% just before the next meal. |\n| **Default Position** | Denial of parole is default; only 35% of requests are approved overall. |\n\n* **Interpretation**：Tired and hungry judges reverted to the easier default (denial), suggesting both fatigue and hunger impair judgment and reduce willingness to grant parole.\n* **Robustness Check**：Authors ruled out alternative explanations (e.g., case difficulty, time of day), concluding that depletion effects are a key driver.\n\n### 3. System 2 and Intuitive Override\n\n* **System 2 Function**：Monitors and controls thoughts/actions suggested by System 1, allowing some to proceed directly while suppressing or modifying others.\n* **Intuition Test Example**：\n  * A bat and ball cost $1.10.\n  * The bat costs one dollar more than the ball.\n  * **Intuitive but incorrect answer**: $0.10 (ball).\n  * **Correct answer**: $0.05 (ball), $1.05 (bat).",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1496,
+      "completion_tokens": 412,
+      "total_tokens": 1908,
+      "search_count": 0,
+      "latency_ms": 4401,
+      "error": ""
+    }
+  }
+]

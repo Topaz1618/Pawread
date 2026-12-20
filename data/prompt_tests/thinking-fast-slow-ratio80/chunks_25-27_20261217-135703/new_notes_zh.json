@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. 认知负荷与自我控制的关系\n\n* **认知负荷（Cognitive Load）**：当心智被数字记忆等任务占据时，System 2（理性系统）的控制力下降，System 1（直觉系统）主导行为，导致更易选择高糖诱惑如巧克力蛋糕。\n* **自我控制依赖注意力**：所有形式的自我控制——认知、情绪或身体——均需消耗共享的心理能量池，其本质是 System 2 的功能。\n\n### 2. 自我控制耗竭效应（Ego Depletion）\n\n| 实验情境 | 结果 |\n| --- | --- |\n| 抑制对情绪影片的反应 | 后续物理耐力测试中握力维持时间缩短 |\n| 先抵制巧克力诱惑（吃萝卜芹菜） | 面对困难认知任务时更早放弃 |\n\n* **核心结论**：持续努力抑制自然倾向会耗尽心理资源，导致后续自我控制能力下降，称为「自我控制耗竭」（ego depletion）。\n* **影响因素**：酒精、睡眠不足、过度关注表现引发焦虑，均会削弱 System 2 控制力。\n* **个体差异**：晨型人夜间自控力下降，夜型人则相反。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1558,
+      "completion_tokens": 271,
+      "total_tokens": 1829,
+      "search_count": 0,
+      "latency_ms": 2708,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. 自我控制的消耗机制（Ego Depletion）\n\n* **自我控制需求**：高要求的 System 2 活动（如抑制冲动、调节情绪）需消耗自我控制资源，导致心理疲劳。\n* **表现特征**：行为上表现为饮食偏离、冲动消费、攻击性反应、握力下降、认知任务表现退化。\n* **核心区别**：与认知负荷不同，ego depletion 主要是动机丧失而非能力不足——个体“不想努力”，但若激励足够仍可克服。\n\n### 2. 精神能量的生理基础\n\n* **葡萄糖假说**：大脑在高强度认知或自我控制任务中消耗更多葡萄糖，血浆葡萄糖水平下降。\n* **类比机制**：类似运动员短跑时肌肉葡萄糖耗尽，精神活动也存在“能量”消耗。\n* **实验证据**：\n  - 志愿者执行需持续注意力的任务（忽略屏幕文字，专注观察肢体语言）后出现 ego depletion。\n  - 补充含葡萄糖的柠檬水可显著缓解消耗效应。\n  - 多项实验验证了葡萄糖摄入能逆转 ego depletion 的影响。\n\n### 3. 关键结论对比\n\n| 特征 | 认知负荷（Cognitive Load） | 自我控制消耗（Ego Depletion） |\n|------|----------------------------|-------------------------------|\n| 核心机制 | 资源占用（如工作记忆） | 动机下降 + 能量耗竭 |\n| 是否可被激励克服 | 否（无法通过意志力弥补） | 是（强激励下可恢复） |\n| 生理关联 | 无明确代谢物证据 | 血糖水平显著下降 |",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1499,
+      "completion_tokens": 371,
+      "total_tokens": 1870,
+      "search_count": 0,
+      "latency_ms": 3872,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. 葡萄糖与自我控制力的关系\n\n* **葡萄糖补充实验**：半数参与者饮用含葡萄糖的柠檬水，另一半饮用含Splenda（人工甜味剂）的柠檬水。\n* **任务设计**：所有参与者完成需抑制直觉反应才能得出正确答案的测试题。\n* **结果对比**：\n  | 组别 | 葡萄糖水平 | 自我控制表现 |\n  | --- | --- | --- |\n  | Splenda组 | 未补充 | 出现典型认知衰竭（ego depletion）效应 |\n  | 葡萄糖组 | 补充 | 无衰竭现象，表现稳定 |\n\n* **结论**：脑内可用葡萄糖水平的恢复可防止因自我控制消耗导致的表现下降。\n\n### 2. 判断中的认知衰竭实证研究\n\n* **研究对象**：以色列8名假释法官，每日处理随机顺序的假释申请。\n* **关键数据**：\n  - 平均每案处理时间：6分钟。\n  - 默认决策：拒绝假释（仅35%申请获批）。\n  - 记录每次判决时间及三次用餐时间（早、午、下午）。\n* **趋势分析**：假释批准率随距上一次进食时间增加而下降。\n  | 时间段 | 批准率 |\n  | --- | --- |\n  | 餐后立即 | 约65% |\n  | 餐后2小时左右 | 降至接近0% |\n\n* **解释**：疲劳与饥饿使法官更倾向采用默认的“拒绝”决策，表明认知资源耗尽影响判断质量。\n\n### 3. System 2 的监控功能与直觉陷阱\n\n* **System 2 功能**：监控并调控由 System 1 引发的思维与行为，决定是否放行或修正。\n* **经典直觉陷阱示例**：\n  - **问题**：球棒和球共1.10美元，球棒比球贵1美元。球多少钱？\n  - **直觉错误**：认为球是0.10美元（实际应为0.05美元）。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1512,
+      "completion_tokens": 474,
+      "total_tokens": 1986,
+      "search_count": 0,
+      "latency_ms": 3858,
+      "error": ""
+    }
+  }
+]

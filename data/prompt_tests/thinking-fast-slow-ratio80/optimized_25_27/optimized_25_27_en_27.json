@@ -1,0 +1,14 @@
+[
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "note": "### 1. Glucose and Cognitive Depletion: Experimental Findings\n\n* **Glucose Intervention Effect**：Participants who consumed glucose-sweetened lemonade showed no performance decline on tasks requiring cognitive control, indicating that restoring blood glucose levels prevented ego depletion.\n* **Splenda Group Performance**：Participants drinking Splenda-sweetened lemonade exhibited the expected cognitive depletion effect, with higher rates of intuitive errors on tasks requiring override of automatic responses.\n* **Cognitive Control Mechanism**：The results suggest that low glucose availability impairs System 2’s ability to regulate impulses from System 1, and replenishing glucose can restore this regulatory capacity.\n\n### 2. Depletion in Judicial Decision-Making: Real-World Evidence\n\n| Factor | Observation |\n| --- | --- |\n| **Decision Context** | Israeli parole judges reviewed cases sequentially, with an average of 6 minutes per case; default decision was denial (35% approval rate). |\n| **Time Since Last Meal** | Approval rate sharply increased after each meal break (peaking at ~65%) and declined steadily over the next 2 hours until near zero before the next break. |\n| **Primary Explanation** | Fatigue and hunger reduce cognitive resources, leading judges to default to denial—simpler, less effortful decision—rather than engage in careful evaluation. |\n| **Alternative Explanations** | Researchers ruled out multiple confounding factors, confirming that time since last meal is a strong predictor of decision outcome. |\n\n### 3. System 2 and Cognitive Control\n\n* **Role of System 2**：Monitors and regulates thoughts and actions initiated by System 1, allowing some to proceed directly while suppressing or modifying others.\n* **Intuitive Override Requirement**：Tasks demanding suppression of initial (intuitive) responses reveal System 2’s role in maintaining rational judgment under pressure.\n\n### 4. Intuitive Puzzle Illustrating System 1 Dominance\n\n* **Puzzle Statement**：A bat and ball cost $1.10 total. The bat costs one dollar more than the ball. What is the ball’s price?\n* **Common Intuitive Error**：Most people immediately answer “$0.10” (ball), which is incorrect—this reflects uncontrolled System 1 thinking.\n* **Correct Solution**：Ball costs $0.05, bat $1.05 (difference = $1.00, sum = $1.10).",
+    "skipped": false,
+    "attempts": 1,
+    "model": "qwen-flash-2025-07-28",
+    "compression_ratio": "80%",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1504, completion_tokens=506, total_tokens=2010, search_count=0, latency_ms=4466, error='')"
+  }
+]

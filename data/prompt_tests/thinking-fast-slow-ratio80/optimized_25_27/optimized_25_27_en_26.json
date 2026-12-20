@@ -1,0 +1,17 @@
+[
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "note": "### 1. Ego Depletion and Self-Control Demands\n\n* **Ego Depletion**：The state of reduced self-control capacity after exerting effort in a demanding task, leading to diminished motivation and increased likelihood of yielding to impulses.\n* **System 2 Demands**：Activities requiring high cognitive control (e.g., resisting temptation, managing emotions) draw heavily on System 2, which is depleting and unpleasant when overused.\n* **Motivational Component**：Unlike cognitive load, ego depletion involves not just mental fatigue but a loss of motivation—people feel disinclined to exert effort even if capable.\n\n### 2. Manifestations of Ego Depletion\n\n| Behavior | Description |\n|--------|-------------|\n| Deviating from diet | Increased likelihood of breaking dietary rules after prior self-control tasks |\n| Overspending | Impulsive purchases more common post-depletion |\n| Aggressive reaction | Heightened reactivity to provocation |\n| Reduced grip endurance | Shorter persistence in handgrip tasks |\n| Poor cognitive performance | Decline in logical reasoning and decision-making accuracy |\n\n### 3. Experimental Evidence on Ego Depletion\n\n* **Incentive Override**：Participants could overcome ego depletion when given strong incentives, indicating it is not purely physical exhaustion.\n* **Cognitive Busyness Contrast**：Unlike tasks requiring sustained short-term memory (where effort cannot be increased), ego depletion can be mitigated by motivation or external resources.\n\n### 4. Glucose as Mental Fuel\n\n* **Neural Energy Demand**：The brain consumes more glucose than most organs; effortful mental activity increases glucose consumption significantly.\n* **Glucose Drop Correlation**：Blood glucose levels decrease during difficult cognitive or self-control tasks, analogous to muscle glucose depletion during sprinting.\n* **Glucose Restoration Effect**：Ingesting glucose reverses ego depletion effects—confirmed across multiple experiments.\n\n### 5. Key Study: Body Language Interpretation Task\n\n* **Task Design**：Participants interpreted body language in a silent interview video while ignoring distracting words appearing on screen.\n* **Self-Control Requirement**：Explicit instruction to refocus attention when distracted created a measurable self-control demand.\n* **Intervention**：All participants consumed lemonade before the task, providing a controlled glucose source for testing its effect on depletion.",
+    "skipped": false,
+    "attempts": 1,
+    "elapsed_sec": 4.23,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1492, completion_tokens=476, total_tokens=1968, search_count=0, latency_ms=4227, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498",
+    "model_skipped": false
+  }
+]

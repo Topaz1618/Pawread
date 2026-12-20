@@ -1,0 +1,63 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+    "skip_code": "service_unavailable",
+    "skip_chars": 0,
+    "error": "LLMError: 网络错误：",
+    "usage": ""
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "Depletion signs: diet lapses, impulsive spending, aggression, shorter handgrip, poor cognitive/logical decisions.\n\nHigh System 2 demands need self-control; exertion depletes, unpleasant.\n\nEgo depletion partly lost motivation, not just cognitive busyness. Strong incentives can reduce it; effort can't fix six-digit memory load.\n\nBaumeister: mental energy is real. Difficult reasoning/self-control lowers blood glucose, like sprinting. Ingesting glucose can reverse depletion.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.8-flash",
+      "prompt_tokens": 871,
+      "completion_tokens": 7788,
+      "total_tokens": 8659,
+      "search_count": 0,
+      "latency_ms": 75887,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "Glucose restores brain sugar, preventing ego-depletion. Splenda showed depletion effects (more intuitive errors); glucose did not. Arousal (pupil/heart) needs further research.\n\nParole judges (Israel): 8 judges, 6 mins/case. Default denial (35%). Rates spike post-meal (~65%) then drop to zero pre-meal. Hunger/fatigue leads to default denial.\n\nSystem 2 monitors System 1, suppressing/modifying intuitions. Puzzle: Bat/ball $1.10. Bat $1 more than ball. Intuition: 10 cents. Correct: 5 cents. System 2 controls.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.5-flash-2026-02-23",
+      "prompt_tokens": 837,
+      "completion_tokens": 12752,
+      "total_tokens": 13589,
+      "search_count": 0,
+      "latency_ms": 117943,
+      "error": ""
+    }
+  }
+]

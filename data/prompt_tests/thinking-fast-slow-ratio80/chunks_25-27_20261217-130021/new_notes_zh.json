@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. 认知负荷与自我控制的关系\n\n* **认知负荷（Cognitive Load）**：当心智处于高负荷状态（如记忆数字）时，System 2 的控制力减弱，导致 System 1 更具影响力，从而更易选择诱惑性选项（如巧克力蛋糕）。\n* **自我控制依赖注意力与努力**：所有形式的自我控制（认知、情绪、身体）均需消耗有限的共同心理能量池，其本质是 System 2 的任务。\n\n### 2. 自我控制耗竭（Ego Depletion）\n\n| 实验情境 | 结果 |\n| --- | --- |\n| 抑制对情绪影片的反应 | 后续在握力测试中坚持时间缩短，耐痛能力下降 |\n| 仅吃健康食物（如萝卜、芹菜）并抵抗甜食诱惑 | 面对困难认知任务时更早放弃 |\n\n* **共性机制**：所有耗竭情境均涉及内在冲突与对自然倾向的抑制，表明自我控制是一种可被耗尽的资源。\n\n### 3. 影响自我控制的其他因素\n\n* **生理状态影响**：饮酒、睡眠不足、昼夜节律错位（晨型人夜间控制力下降，夜型人相反）均可削弱自我控制。\n* **过度关注表现**：对任务表现的过度担忧会占用短期记忆，引入无意义焦虑，干扰绩效。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1473,
+      "completion_tokens": 305,
+      "total_tokens": 1778,
+      "search_count": 0,
+      "latency_ms": 2556,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 1. 自我控制的消耗效应（Ego Depletion）\n\n* **自我控制需求**：高要求 System 2 的活动需消耗自我控制力，其消耗具有可测量的生理与行为表现。\n* **消耗表现**：\n  * 偏离饮食计划\n  * 冲动性超支消费\n  * 对挑衅反应更易攻击\n  * 手握力任务坚持时间缩短\n  * 认知任务与逻辑决策表现下降\n\n* **动机损失本质**：与认知负荷不同，ego depletion 不仅是能力下降，更是动机减弱——完成一项自我控制任务后，个体主观上不愿再投入努力，即使仍具备能力。\n\n* **激励可逆转消耗**：在强激励下，个体可克服 ego depletion，表明其核心并非纯粹疲劳，而是意愿降低。\n\n### 2. 精神能量的生理基础\n\n* **葡萄糖代谢机制**：大脑在执行困难认知推理或自我控制任务时，血清葡萄糖水平显著下降。\n* **类比跑步耗能**：类似短跑运动员消耗肌肉中葡萄糖，精神努力也以葡萄糖为“货币”。\n* **干预验证**：摄入葡萄糖可缓解 ego depletion 效应，该假设已在多项实验中得到证实。\n\n### 3. 实验设计与结果\n\n| 环节 | 内容 |\n| --- | --- |\n| **任务设置** | 观看无声访谈视频，解读女性肢体语言 |\n| **干扰刺激** | 屏幕缓慢滚动出现词语，要求忽略 |\n| **自我控制要求** | 注意力被吸引时需主动重聚焦 |\n| **干预措施** | 所有参与者饮用柠檬水（含糖/无糖） |\n| **关键发现** | 含糖组在自我控制任务后表现出更少的消耗迹象 |",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1414,
+      "completion_tokens": 399,
+      "total_tokens": 1813,
+      "search_count": 0,
+      "latency_ms": 3144,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. 葡萄糖与认知耗竭实验\n\n* **实验设计**：参与者分为两组，分别饮用含葡萄糖（glucose）或蔗糖替代品（Splenda）的柠檬水。\n* **任务要求**：完成需克服直觉反应才能得出正确答案的任务，测试认知控制能力。\n* **结果对比**：\n  * **Splenda组**：表现出典型的认知耗竭效应，错误率升高。\n  * **葡萄糖组**：未出现耗竭现象，表现稳定。\n* **结论**：脑内可用糖分水平的恢复可防止认知性能下降。\n\n### 2. 判官决策中的耗竭效应\n\n* **研究背景**：发表于《美国国家科学院院刊》（Proceedings of the National Academy of Sciences），研究以色列假释法官的决策行为。\n* **实验设置**：\n  * **样本**：8名假释法官。\n  * **流程**：每日随机处理假释申请，平均每人每案用时6分钟。\n  * **默认决策**：拒绝假释（仅35%请求获批）。\n  * **数据记录**：每次判决时间及三次进食时间（早、午、下午）。\n* **关键发现**：\n  | 时间段 | 假释批准率 |\n  | --- | --- |\n  | 食物后立即 | 约65% |\n  | 两小时后（临近下一餐） | 接近0% |\n\n* **解释**：疲劳与饥饿共同导致法官倾向于采用默认的拒绝策略，而非深入评估个案。\n* **验证**：作者排除了多种替代解释，确认该模式与心理耗竭相关。\n\n### 3. System 2 的监控功能\n\n* **核心作用**：监控并调控由 System 1 提出的思维与行为倾向，决定是否直接表达、抑制或修改。\n* **示例问题**（不需解答）：\n  - 一球拍与球共价 $1.10。\n  - 球拍比球贵 $1。\n  - 问：球的价格是多少？",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 1426,
+      "completion_tokens": 457,
+      "total_tokens": 1883,
+      "search_count": 0,
+      "latency_ms": 3643,
+      "error": ""
+    }
+  }
+]

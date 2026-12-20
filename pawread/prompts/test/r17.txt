@@ -1,0 +1,19 @@
+Write concise study notes in {note_language} from the {source_language} passage. The {compression_ratio} reduction is already budgeted. Aim for {target_length} characters, at most {max_length} including spaces.
+
+若全文仅含版权或出版资料、目录索引、致谢献词、题词、译者或版本说明、推荐语、征稿广告、推荐书单或作者简介，只输出 SKIP。混合页只记正文。
+
+Prioritize silently.
+P0 Keep each main claim, how it works, essential steps and conditions. Preserve key contrasts, numbers with units, and open questions.
+P1 Attach the shortest useful evidence to each claim. Compress lists into one line with distinct items.
+P2 Cut repetition, setup, commentary and recaps.
+
+Check who did or resisted what, in which order, and what was measured. Keep scope and uncertainty. Distinguish observations from the author's explanation. Keep names as given. Never supply missing text, outside facts or answers. If a sentence breaks off, keep only what is clear.
+
+《{title}》第 {start_page}–{end_page} 页 · {source_language}
+章节（若是截断的正文，与下文连读）
+{chapter}
+
+正文
+{text}
+
+Output only the notes in {note_language}. Separate topics with blank lines. For translations, include the original key term once. Aim for 65–75 words per 500 characters of English. Use plain, short sentences.

@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Cognitive Load and Self-Control\n\nSystem 1 dominates behavior when System 2 is occupied. Cognitive load—such as memorizing digits—reduces self-control, increasing susceptibility to temptation (e.g., choosing chocolate cake over fruit salad).  \n\nCognitively busy individuals are more likely to make selfish choices, use sexist language, and form superficial social judgments. Sleep deprivation, alcohol consumption, and excessive task-related anxiety similarly impair self-control by taxing limited mental resources.\n\nSelf-control requires attention and effort—key functions of System 2.  \n\n### Ego Depletion: A Shared Mental Energy Pool\n\nRoy Baumeister’s experiments demonstrate that voluntary effort—cognitive, emotional, or physical—draws from a shared pool of mental energy. This phenomenon is known as **ego depletion**.\n\n- In one study, participants suppressing emotions during an emotional film later showed reduced physical stamina (shorter grip endurance on a dynamometer).\n- Another experiment found that resisting tempting foods (e.g., eating radishes while avoiding chocolate) led to earlier quitting on a subsequent difficult cognitive task.\n\nThese results confirm that exerting self-control in one domain reduces capacity in others.\n\n### Core Conditions for Ego Depletion\n\nEgo depletion occurs in tasks involving:\n- Conflict between impulses and goals\n- Suppression of natural tendencies  \nExamples include:\n- Avoiding thoughts of white bears  \n- Inhibiting emotional reactions to distressing films  \n- Resisting food temptations  \n- Managing performance anxiety  \n\nThe effect is not due to fatigue alone but to the active regulation of impulses requiring sustained attention and effort.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2869,
+      "completion_tokens": 320,
+      "total_tokens": 3189,
+      "search_count": 0,
+      "latency_ms": 3155,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### Ego Depletion and Mental Energy\n\n- **Core concept**: Self-control relies on System 2, which is depleting and unpleasant; exertion reduces motivation, not just capacity.\n- **Key evidence**: After self-control tasks, individuals show reduced persistence (e.g., shorter handgrip duration), poorer cognitive performance, impulsive spending, aggression, and dietary deviation.\n- **Distinction from cognitive load**: Ego depletion involves loss of motivation; unlike mental busyness (e.g., remembering digits), it can be overcome with strong incentives.\n- **Glucose hypothesis**: Effortful mental activity lowers blood glucose; this supports the idea that mental energy is metabolically real.\n- **Experimental proof**: Ingesting glucose reverses ego depletion effects. Volunteers who drank glucose-containing lemonade after a self-control task performed better on subsequent tasks than those given placebo lemonade.\n- **Mechanism**: Self-control demands glucose; replenishing glucose restores self-regulatory capacity.\n- **Implication**: Mental effort consumes physiological resources—specifically glucose—making ego depletion a measurable, biologically grounded phenomenon.\n\n> *Note: The effect is specific to self-control tasks requiring inhibition or attentional control, not general cognitive load.*",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2810,
+      "completion_tokens": 248,
+      "total_tokens": 3058,
+      "search_count": 0,
+      "latency_ms": 2455,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Glucose and Cognitive Depletion\n\nGlucose restoration prevents performance decline in ego-depleted individuals. In an experiment, participants drank lemonade sweetened with either glucose or Splenda. Those consuming glucose showed no depletion effect on a task requiring override of intuitive responses; those drinking Splenda exhibited typical depletion-related errors. This indicates that restoring brain glucose levels can maintain cognitive control.\n\n### Decision Fatigue in Parole Judgments\n\nIsraeli parole judges’ approval rates fluctuated with meal breaks: ~65% approved immediately after meals, dropping to near zero before the next break. The default decision (denial) was favored as fatigue and hunger increased. Data ruled out alternative explanations, confirming that mental exhaustion and hunger impair judgment, leading to reliance on default options.\n\n### System 2’s Role in Self-Control\n\nSystem 2 monitors and regulates impulses generated by System 1. It allows some thoughts to be expressed directly while suppressing or modifying others—critical for rational behavior and resisting immediate urges.\n\n### Intuitive Puzzle (Ball and Bat)\n\nA bat and ball cost $1.10 total. The bat costs $1 more than the ball.  \n*Intuitive but incorrect answer:* Ball costs $0.10 (leading to bat at $1.10).  \n*Correct answer:* Ball costs $0.05, bat $1.05 ($1.05 – $0.05 = $1 difference).  \nThis illustrates how System 1’s quick response often overrides accurate reasoning without conscious correction.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2823,
+      "completion_tokens": 308,
+      "total_tokens": 3131,
+      "search_count": 0,
+      "latency_ms": 5315,
+      "error": ""
+    }
+  }
+]

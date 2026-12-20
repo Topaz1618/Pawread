@@ -1,0 +1,430 @@
+{
+  "book": "Thinking, Fast and Slow",
+  "book_version_id": 312,
+  "chunk_range": [
+    25,
+    30
+  ],
+  "prompt_version": "prompt/test/test_ratio",
+  "compression_ratio": "20%",
+  "model": "qwen-flash-2025-07-28",
+  "note": "The 20% variant still expands reading time in this sample; ratio is not functioning as a compression control.",
+  "reading_minutes": {
+    "original_source": {
+      "minutes": 10.72,
+      "chars": 13101,
+      "cjk_chars": 0,
+      "words": 2144
+    },
+    "original_baseline_zh": {
+      "minutes": 10.25,
+      "chars": 4948,
+      "cjk_chars": 2811,
+      "words": 176
+    },
+    "original_baseline_en": {
+      "minutes": 12.03,
+      "chars": 16894,
+      "cjk_chars": 0,
+      "words": 2405
+    },
+    "new_zh": {
+      "minutes": 19.88,
+      "chars": 8456,
+      "cjk_chars": 5713,
+      "words": 167
+    },
+    "new_en": {
+      "minutes": 17.59,
+      "chars": 25310,
+      "cjk_chars": 0,
+      "words": 3519
+    }
+  },
+  "original_source": [
+    {
+      "chunk_index": 25,
+      "start_page": 43,
+      "end_page": 43,
+      "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+      "text": "suggests that you would be more likely to select the tempting chocolate\ncake when your mind is loaded with digits. System 1 has more influence\non behavior when System 2 is busy, and it has a sweet tooth.\nPeople who are cognitively busy are also more likely to make selfish\nchoices, use sexist language, and make superficial judgments in social\nsituations. Memorizing and repeating digits loosens the hold of System 2\non behavior, but of course cognitive load is not the only cause of\nweakened self-control. A few drinks have the same effect, as does a\nsleepless night. The self-control of morning people is impaired at night; the\nreverse is true of night people. Too much concern about how well one is\ndoing in a task sometimes disrupts performance by loading short-term\nmemory with pointless anxious thoughts. The conclusion is straightforward:\nself-control requires attention and effort. Another way of saying this is that\ncontrolling thoughts and behaviors is one of the tasks that System 2\nperforms.\nA series of surprising experiments by the psychologist Roy Baumeister\nand his colleagues has shown conclusively that all variants of voluntary\neffort—cognitive, emotional, or physical—draw at least partly on a shared\npool of mental energy. Their experiments involve successive rather than\nsimultaneous tasks.\nBaumeister’s group has repeatedly found that an effort of will or selfcontrol is tiring; if you have had to force yourself to do something, you are\nless willing or less able to exert self-control when the next challenge comes\naround. The phenomenon has been named ego depletion. In a typical\ndemo thypical denstration, participants who are instructed to stifle their\nemotional reaction to an emotionally charged film will later perform poorly\non a test of physical stamina—how long they can maintain a strong grip on\na dynamometer in spite of increasing discomfort. The emotional effort in\nthe first phase of the experiment reduces the ability to withstand the pain of\nsustained muscle contraction, and ego-depleted people therefore\nsuccumb more quickly to the urge to quit. In another experiment, people\nare first depleted by a task in which they eat virtuous foods such as\nradishes and celery while resisting the temptation to indulge in chocolate\nand rich cookies. Later, these people will give up earlier than normal when\nfaced with a difficult cognitive task.\nThe list of situations and tasks that are now known to deplete self-control\nis long and varied. All involve conflict and the need to suppress a natural\ntendency. They include:\navoiding the thought of white bears\ninhibiting the emotional response to a stirring film",
+      "chars": 2642
+    },
+    {
+      "chunk_index": 26,
+      "start_page": 44,
+      "end_page": 44,
+      "chapter": "making a series of choices that involve conflict",
+      "text": "trying to impress others\nresponding kindly to a partner’s bad behavior\ninteracting with a person of a different race (for prejudiced\nindividuals)\nThe list of indications of depletion is also highly diverse:\ndeviating from one’s diet\noverspending on impulsive purchases\nreacting aggressively to provocation\npersisting less time in a handgrip task\nperforming poorly in cognitive tasks and logical decision making\nThe evidence is persuasive: activities that impose high demands on\nSystem 2 require self-control, and the exertion of self-control is depleting\nand unpleasant. Unlike cognitive load, ego depletion is at least in part a\nloss of motivation. After exerting self-control in one task, you do not feel\nlike making an effort in another, although you could do it if you really had to.\nIn several experiments, people were able to resist the effects of ego\ndepletion when given a strong incentive to do so. In contrast, increasing\neffort is not an option when you must keep six digits in short-term memory\nwhile performing a task. Ego depletion is not the same mental state as\ncognitive busyness.\nThe most surprising discovery made by Baumeister’s group shows, as\nhe puts it, that the idea of mental energy is more than a mere metaphor.\nThe nervous system consumes more glucose than most other parts of the\nbody, and effortful mental activity appears to be especially expensive in the\ncurrency of glucose. When you are actively involved in difficult cognitive\nreasoning or engaged in a task that requires self-control, your blood\nglucose level drops. The effect is analogous to a runner who draws down\nglucose stored in her muscles during a sprint. The bold implication of this\nidea is that the effects of ego depletion could be undone by ingesting\nglucose, and Baumeister and his colleagues have confirmed this\nhypothesis n ohypothesiin several experiments.\nVolunteers in one of their studies watched a short silent film of a woman\nbeing interviewed and were asked to interpret her body language. While\nthey were performing the task, a series of words crossed the screen in\nslow succession. The participants were specifically instructed to ignore the\nwords, and if they found their attention drawn away they had to refocus their\nconcentration on the woman’s behavior. This act of self-control was known\nto cause ego depletion. All the volunteers drank some lemonade before",
+      "chars": 2374
+    },
+    {
+      "chunk_index": 27,
+      "start_page": 45,
+      "end_page": 45,
+      "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+      "text": "for half of them and with Splenda for the others. Then all participants were\ngiven a task in which they needed to overcome an intuitive response to get\nthe correct answer. Intuitive errors are normally much more frequent among\nego-depleted people, and the drinkers of Splenda showed the expected\ndepletion effect. On the other hand, the glucose drinkers were not\ndepleted. Restoring the level of available sugar in the brain had prevented\nthe deterioration of performance. It will take some time and much further\nresearch to establish whether the tasks that cause glucose-depletion also\ncause the momentary arousal that is reflected in increases of pupil size\nand heart rate.\nA disturbing demonstration of depletion effects in judgment was recently\nreported in the Proceedings of the National Academy of Sciences . The\nunwitting participants in the study were eight parole judges in Israel. They\nspend entire days reviewing applications for parole. The cases are\npresented in random order, and the judges spend little time on each one,\nan average of 6 minutes. (The default decision is denial of parole; only\n35% of requests are approved. The exact time of each decision is\nrecorded, and the times of the judges’ three food breaks—morning break,\nlunch, and afternoon break—during the day are recorded as well.) The\nauthors of the study plotted the proportion of approved requests against\nthe time since the last food break. The proportion spikes after each meal,\nwhen about 65% of requests are granted. During the two hours or so until\nthe judges’ next feeding, the approval rate drops steadily, to about zero just\nbefore the meal. As you might expect, this is an unwelcome result and the\nauthors carefully checked many alternative explanations. The best possible\naccount of the data provides bad news: tired and hungry judges tend to fall\nback on the easier default position of denying requests for parole. Both\nfatigue and hunger probably play a role.\n\nThe Lazy System 2\nOne of the main functions of System 2 is to monitor and control thoughts\nand actions “suggested” by System 1, allowing some to be expressed\ndirectly in behavior and suppressing or modifying others.\nFor an example, here is a simple puzzle. Do not try to solve it but listen\nto your intuition:\nA bat and ball cost $1.10.\nThe bat costs one dollar more than the ball.\nHow much does the ball cost?",
+      "chars": 2365
+    },
+    {
+      "chunk_index": 28,
+      "start_page": 47,
+      "end_page": 47,
+      "chapter": "plausible answer comes to mind immediately. Overriding it requires hard",
+      "text": "work—the insistent idea that “it’s true, it’s true!” makes it difficult to check\nthe logic, and most people do not take the trouble to think through the\nproblem.\nThis experiment has discouraging implications for reasoning in everyday\nlife. It suggests that when people believe a conclusion is true, they are also\nvery likely to believe arguments that appear to support it, even when these\narguments are unsound. If System 1 is involved, the conclusion comes first\nand the arguments follow.\nNext, consider the following question and answer it quickly before\nreading on:\nHow many murders occur in the state of Michigan in one year?\nThe question, which was also devised by Shane Frederick, is again a\nchallenge to System 2. The “trick” is whether the respondent will remember\nthat Detroit, a high-crime c thigh-crimeity, is in Michigan. College students\nin the United States know this fact and will correctly identify Detroit as the\nlargest city in Michigan. But knowledge of a fact is not all-or-none. Facts\nthat we know do not always come to mind when we need them. People\nwho remember that Detroit is in Michigan give higher estimates of the\nmurder rate in the state than people who do not, but a majority of\nFrederick’s respondents did not think of the city when questioned about\nthe state. Indeed, the average guess by people who were asked about\nMichigan is lower than the guesses of a similar group who were asked\nabout the murder rate in Detroit.\nBlame for a failure to think of Detroit can be laid on both System 1 and\nSystem 2. Whether the city comes to mind when the state is mentioned\ndepends in part on the automatic function of memory. People differ in this\nrespect. The representation of the state of Michigan is very detailed in\nsome people’s minds: residents of the state are more likely to retrieve\nmany facts about it than people who live elsewhere; geography buffs will\nretrieve more than others who specialize in baseball statistics; more\nintelligent individuals are more likely than others to have rich\nrepresentations of most things. Intelligence is not only the ability to reason;\nit is also the ability to find relevant material in memory and to deploy\nattention when needed. Memory function is an attribute of System 1.\nHowever, everyone has the option of slowing down to conduct an active\nsearch of memory for all possibly relevant facts—just as they could slow\ndown to check the intuitive answer in the bat-and-ball problem. The extent\nof deliberate checking and search is a characteristic of System 2, which\nvaries among individuals.",
+      "chars": 2559
+    },
+    {
+      "chunk_index": 29,
+      "start_page": 49,
+      "end_page": 49,
+      "chapter": "who had resisted temptation and those who had not. The resisters had",
+      "text": "higher measures of executive control in cognitive tasks, and especially the\nability to reallocate their attention effectively. As young adults, they were\nless likely to take drugs. A significant difference in intellectual aptitude\nemerged: the children who had shown more self-control as four-year-olds\nhad substantially higher scores on tests of intelligence.\nA team of researchers at the University of Oregon explored the link\nbetween cognitive control and intelligence in several ways, including an\nattempt to raise intelligence by improving the control of attention. During\nfive 40-minute sessions, they exposed children aged four to six to various\ncomputer games especially designed to demand attention and control. In\none of the exercises, the children used a joystick to track a cartoon cat and\nmove it to a grassy area while avoiding a muddy area. The grassy areas\ngradually shrank and the muddy area expanded, requiring progressively\nmore precise control. The testers found that training attention not only\nimproved executive control; scores on nonverbal tests of intelligence also\nimproved and the improvement was maintained for several months. Other\nresearch by the same group identified specific genes that are involved in\nthe control of attention, showed that parenting techniques also affected this\nability, and demonstrated a close connection between the children’s ability\nto control their attention and their ability to control their emotions.\nShane Frederick constructed a Cognitive Reflection Test, which\nconsists of the bat-and-ball problem and two other questions, chosen\nbecause they also invite an intuitive answer that is both compelling and\nwrong (the questions are shown here). He went on to study the\ncharacteristics of students who score very low on this test—the supervisory\nfunction of System 2 is weak in these people—and found that they are\nprone to answer questions with the first idea that comes to mind and\nunwilling to invest the effort needed to check their intuitions. Individuals who\nuncritically follow their intuitions about puzzles are also prone to accept\nother suggestions from System 1. In particular, they are impulsive,\nimpatient, and keen to receive immediate gratification. For example, 63%\nof the intuitive respondents say they would prefer to get $3,400 this month\nrather than $3,800 next month. Only 37% of those who solve all three\npuzzles correctly have the same shortsighted preference for receiving a\nsmaller amount immediately. When asked how much they will pay to get\novernight delivery of a book they have ordered, the low scorers on the\nCognitive Reflection Test are willing to pay twice as much as the high\nscorers. Frederick’s findings suggest that the characters of our\npsychodrama have different “personalities.” System 1 is impulsive and\nintuitive; System 2 is capable of reasoning, and it is cautious, but at least\nfor some people it is also lazy. We recognize related differences among",
+      "chars": 2952
+    },
+    {
+      "chunk_index": 30,
+      "start_page": 51,
+      "end_page": 51,
+      "chapter": "“He didn’t bother to check whether what he said made sense.",
+      "text": "Does he usually have a lazy System 2 or was he unusually tired?”\n“Unfortunately, she tends to say the first thing that comes into her\nmind. She probably also has trouble delaying gratification. Weak\nSystem 2.”",
+      "chars": 209
+    }
+  ],
+  "original_baseline": {
+    "zh": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title_zh": "",
+        "note": "### 1. 认知负荷对行为的影响\n\n- **认知负荷**：当你的大脑被数字占据时，你更有可能选择诱人的巧克力蛋糕。系统1在系统2忙碌时对行为有更大的影响，并且它偏爱甜食。\n- **自私选择**：认知繁忙的人更可能做出自私的选择，使用性别歧视语言，在社交场合做出肤浅的判断。\n- **记忆和重复数字**：这会减弱系统2对行为的控制，但认知负荷并不是削弱自我控制的唯一原因。几杯酒或一个不眠之夜也会产生同样的效果。\n- **早起者与夜猫子**：早起者的自我控制能力在晚上会受损；而夜猫子则相反。\n- **任务表现**：过多关注自己在任务中的表现有时会通过在短期记忆中加载无用的焦虑想法来破坏表现。\n- **结论**：自我控制需要注意力和努力。换句话说，控制思想和行为是系统2执行的任务之一。\n\n### 2. 自我控制的能量池\n\n- **实验结果**：心理学家罗伊·鲍迈斯特及其同事的一系列令人惊讶的实验表明，所有类型的自愿努力——认知、情感或身体——都至少部分依赖于一个共享的心理能量池。他们的实验涉及连续而不是同时进行的任务。\n- **意志力疲劳**：鲍迈斯特的研究小组反复发现，意志力或自我控制的努力是令人疲惫的；如果你已经强迫自己做某事，那么在下一个挑战到来时，你将不太愿意或不太能够进行自我控制。这种现象被称为“自我损耗”。\n- **典型实验**：\n  - **情绪抑制**：参与者被要求抑制对一部情感影片的情绪反应，之后在测试体力耐力（如在不断增加的不适感下保持对测力计的强握）时表现较差。第一阶段的情绪努力减少了忍受持续肌肉收缩疼痛的能力，因此自我损耗的人更快地屈服于放弃的冲动。\n  - **食物抵制**：参与者首先通过吃健康食品（如萝卜和芹菜）并抵制巧克力和饼干的诱惑来消耗自我控制力。之后，他们在面对困难的认知任务时会比正常情况下更早放弃。\n\n### 3. 自我控制耗尽的情境和任务\n\n- **避免白熊思维**：避免想到白熊。\n- **抑制情感反应**：抑制对一部激动人心的电影的情感反应。",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "chapter_title": "",
+        "chapter_title_zh": "",
+        "note": "",
+        "skipped": true,
+        "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+        "skip_code": "service_unavailable",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title_zh": "",
+        "note": "### 1. 葡萄糖、Splenda 与自我耗竭实验\n\n- **任务背景**：参与者参与第二项任务（participating in a second task）。\n- **饮料处理**：\n  - 柠檬水对其中一半人用葡萄糖（glucose）加甜。\n  - 柠檬水对另一半人用 Splenda 加甜。\n- **后续任务**：随后，所有参与者被给予一项任务；该任务需要克服直觉反应（intuitive response）才能得到正确答案。\n- **直觉错误与自我耗竭**：直觉错误（intuitive errors）通常在自我耗竭（ego-depleted）人群中更常见。\n- **结果对照**：\n\n| 组别 | 处理 | 结果 |\n| --- | --- | --- |\n| Splenda 组 | 喝用 Splenda 加甜的柠檬水 | 表现出预期的耗竭效应（depletion effect） |\n| 葡萄糖组 | 喝用葡萄糖加甜的柠檬水 | 没有耗竭 |\n\n- **机制说明**：恢复大脑中可用糖（available sugar）的水平阻止了表现（performance）的恶化。\n- **待研究问题**：还需要一些时间和大量进一步研究，来确定导致葡萄糖耗竭（glucose-depletion）的任务是否也会引起瞬时唤醒（momentary arousal）；这种瞬时唤醒反映在瞳孔大小（pupil size）和心率（heart rate）的增加上。\n\n### 2. 判断中的耗竭效应：以色列假释法官研究\n\n- **研究来源**：最近，一项关于判断中耗竭效应（depletion effects in judgment）的令人不安的演示被报道在《美国国家科学院院刊》（Proceedings of the National Academy of Sciences）。\n- **参与者**：研究中不知情的参与者是以色列八名假释法官（parole judges）。\n- **工作情境**：他们整天审查假释申请（applications for parole）。\n- **案件呈现**：案件按随机顺序呈现。\n- **单案时间**：法官在每案上花费很少时间，平均 6 分钟。\n- **默认决定**：默认决定（default decision）是拒绝假释（denial of parole）。\n- **总体批准率**：只有 35% 的申请获批准。\n- **记录信息**：\n  - 每个决定的精确时间被记录。\n  - 法官一天中三次食物休息的时间也被记录：早间休息（morning break）、午餐（lunch）、下午休息（afternoon break）。\n- **分析方式**：研究作者绘制了批准申请比例（proportion of approved requests）相对于自上次食物休息以来时间（time since the last food break）的图。\n- **结果模式**：\n\n| 时间阶段 | 批准比例变化 |\n| --- | --- |\n| 每餐后 | 比例飙升，约 65% 的申请获准 |\n| 餐后到法官下次进食前的约两小时 | 批准率（approval rate）稳定下降，到餐前接近零 |\n\n- **结果评价**：正如可能预期的那样，这是一个不受欢迎的结果（unwelcome result）。\n- **替代解释检查**：作者仔细检查了许多替代解释（alternative explanations）。\n- **数据最佳解释**：数据最可能的解释（best possible account）带来坏消息：疲劳和饥饿的法官倾向于回到更容易的默认立场，即拒绝假释申请。\n- **因素判断**：疲劳（fatigue）和饥饿（hunger）可能都起作用。\n\n### 3. 懒惰的系统 2（The Lazy System 2）\n\n- **系统 2（System 2）的主要功能**：系统 2（System 2）的主要功能之一是监控和控制由系统 1（System 1）“建议”（suggested）的思想和行动，允许其中一些直接表达在行为中，并抑制或修改其他一些。\n- **示例引入**：例如，这里有一个简单谜题。\n- **解题指令**：不要尝试求解，而是倾听你的直觉。\n- **谜题内容**：\n  - 一个球拍和一个球共花费 1.10 美元（$1.10）。\n  - 球拍比球贵 1 美元。\n  - 球多少钱？",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 28,
+        "start_page": 47,
+        "end_page": 47,
+        "chapter": "plausible answer comes to mind immediately. Overriding it requires hard",
+        "chapter_title": "plausible answer comes to mind immediately. Overriding it requires hard",
+        "chapter_title_zh": "",
+        "note": "### 日常推理中的认知偏差\n\n* **结论先行的推理模式**：当系统1（System 1）参与时，结论会先出现，论点随后才出现。如果人们相信某个结论为真，就极有可能相信看似支持该结论的论点，即使这些论点本身是不合理的（unsound）。\n* **直觉答案的干扰**：脑海中立即浮现的看似合理的答案会产生“这是真的，这是真的！（it’s true, it’s true!）”的强烈暗示，导致检查逻辑变得困难，大多数人不愿费心深入思考问题。\n\n### 密歇根州谋杀案估计实验\n\n* **实验设计**：由 Shane Frederick 设计，问题是“密歇根州（Michigan）一年发生多少起谋杀案？”。该问题旨在挑战系统2（System 2）。\n* **核心陷阱**：受访者是否能想起底特律（Detroit，一个高犯罪率城市）位于密歇根州。\n* **知识的提取特性**：事实知识并非“全有或全无”（all-or-none）。即使人们（如美国大学生）知道底特律是密歇根州最大城市这一事实，该事实在需要时也不一定会自动浮现在脑海中。\n* **实验结果**：\n  * 记得底特律在密歇根州的受访者，对该州谋杀率的估计值高于不记得的人。\n  * 大多数 Frederick 的受访者在被问及该州时，并没有想到这座城市。\n  * 被问及“密歇根州”谋杀率的群体的平均猜测值，实际上**低于**被直接问及“底特律”谋杀率的类似群体的猜测值。\n\n### 记忆检索失败的责任归属：系统1与系统2的对比\n\n未能想起底特律的责任可归咎于系统1和系统2，两者的具体作用机制与个体差异如下：\n\n| 系统 | 核心机制 | 具体表现与个体差异 |\n| --- | --- | --- |\n| **系统1（System 1）** | **记忆的自动功能**：提到州时能否想到城市，部分取决于此功能。记忆功能是系统1的属性。 | **表征丰富度的差异**：<br>1. **地域经验**：密歇根州居民比外地人更容易提取关于该州的许多事实。<br>2. **专业领域**：地理爱好者比专攻棒球统计的人提取的地理信息更多。<br>3. **智力水平**：更聪明的人对大多数事物拥有更丰富的心理表征。<br>**智力的定义**：不仅是推理能力，也是在记忆中寻找相关材料并在需要时部署注意力的能力。 |\n| **系统2（System 2）** | **主动搜索与刻意检查**：每个人都有选择放慢速度，对所有可能相关的事实进行主动记忆搜索的选项（如同在“球拍与球”问题中放慢速度检查直觉答案）。 | **刻意程度的差异**：刻意检查和搜索的程度是系统2的特征，且这种特征在不同个体之间存在差异。 |",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 29,
+        "start_page": 49,
+        "end_page": 49,
+        "chapter": "who had resisted temptation and those who had not. The resisters had",
+        "chapter_title": "who had resisted temptation and those who had not. The resisters had",
+        "chapter_title_zh": "",
+        "note": "### 1. 自我控制能力与长期发展的关联\n\n- **执行控制与认知任务**：更高水平的执行控制能力与认知任务表现相关，尤其体现在有效重新分配注意力的能力上。\n- **药物使用**：在青少年时期，表现出较强自我控制力的孩子长大后更少使用药物。\n- **智力差异**：4岁时表现出更多自我控制的孩子，在智力测试中得分显著更高。\n\n### 2. 俄勒冈大学关于认知控制与智力的研究\n\n- **研究方法**：在5次40分钟的课程中，让4-6岁儿童接触各种专门设计用于训练注意力和控制力的电脑游戏。\n- **具体练习示例**：孩子们使用操纵杆追踪一只卡通猫，将其移动到草地区域同时避开泥地区域；草地逐渐缩小、泥地扩大，需要越来越精确的控制。\n- **研究发现**：训练注意力不仅改善了执行控制能力，非语言智力测试的成绩也提高了，且这种改善维持了数月。\n\n### 3. 认知控制的生物学与环境影响因素\n\n- **基因因素**：同一研究团队识别出与注意力控制相关的特定基因。\n- **养育方式**：父母的养育技术也影响儿童的这种能力。\n- **情绪控制关联**：儿童控制注意力的能力与控制情绪的能力之间存在密切联系。\n\n### 4. 认知反射测试（Cognitive Reflection Test）\n\n- **测试构成**：由球棒问题（bat-and-ball problem）和其他两个问题组成，选择这些问题的原因是它们都会引发直观的、看似正确但实际错误的答案。\n- **低分者特征**：在认知反射测试中得分很低的人，其System 2的监督功能较弱。\n- **行为表现**：倾向于用脑海中浮现的第一个想法回答问题，不愿投入努力去检查自己的直觉。\n\n### 5. 低分者与高分者的行为差异对比\n\n| 特征 | 低分者（直觉回答者） | 高分者（正确回答三道题） |\n| --- | --- | --- |\n| **即时满足偏好** | 63%选择立即获得$3,400 | 37%选择立即获得$3,400 |\n| **快递付费意愿** | 愿意支付双倍费用 | 愿意支付较低费用 |\n| **冲动性** | 冲动、缺乏耐心 | 更谨慎 |\n| **System 2特征** | 监督功能弱，懒惰 | 具备推理能力，谨慎 |\n\n### 6. System 1与System 2的\"性格\"差异\n\n- **System 1**：冲动且直觉导向。\n- **System 2**：具备推理能力，谨慎，但至少对某些人来说是懒惰的。\n- **整体结论**：认知反射测试的结果表明，我们的\"心理剧\"中的角色具有不同的\"人格\"特征。",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 30,
+        "start_page": 51,
+        "end_page": 51,
+        "chapter": "“He didn’t bother to check whether what he said made sense.",
+        "chapter_title": "",
+        "chapter_title_zh": "",
+        "note": "",
+        "skipped": true,
+        "skip_reason": "正文仅 209 字符，低于最小可总结长度",
+        "skip_code": "insufficient",
+        "skip_chars": 209
+      }
+    ],
+    "en": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "chapter_title_zh": "",
+        "note": "### 1. Cognitive Load and Self-Control\n\n- **Cognitive Load and Behavior**：When the mind is loaded with digits, people are more likely to select tempting options, such as a chocolate cake, because System 1, which has a preference for immediate gratification, has more influence on behavior when System 2, responsible for self-control, is busy.\n- **Selfish Choices and Social Judgments**：Individuals who are cognitively busy are also more likely to make selfish choices, use sexist language, and make superficial judgments in social situations.\n- **Factors Weakening Self-Control**：\n  - Memorizing and repeating digits\n  - Consuming a few drinks\n  - A sleepless night\n  - Morning people's self-control is impaired at night, while the reverse is true for night people\n  - Excessive concern about performance, which can disrupt short-term memory with anxious thoughts\n- **Conclusion on Self-Control**：Self-control requires attention and effort, and it is one of the tasks that System 2 performs.\n\n### 2. Ego Depletion and Voluntary Effort\n\n- **Ego Depletion**：A series of experiments by psychologist Roy Baumeister and his colleagues have shown that all forms of voluntary effort—cognitive, emotional, or physical—draw on a shared pool of mental energy. This phenomenon is known as ego depletion.\n- **Experimental Evidence**：\n  - Participants who stifle their emotional reaction to an emotionally charged film perform poorly on a test of physical stamina, such as maintaining a strong grip on a dynamometer.\n  - People who resist the temptation to eat chocolate and rich cookies by eating virtuous foods like radishes and celery give up earlier on a subsequent difficult cognitive task.\n- **Situations and Tasks Depleting Self-Control**：These include:\n  - Avoiding the thought of white bears\n  - Inhibiting the emotional response to a stirring film",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "chapter_title": "making a series of choices that involve conflict",
+        "chapter_title_zh": "",
+        "note": "### 1. Situations Requiring Self-Control\n\n- **Trying to impress others**: A situation that can require self-control.\n- **Responding kindly to a partner’s bad behavior**: A situation that can require self-control.\n- **Interacting with a person of a different race (for prejudiced individuals)**: A situation that can require self-control for individuals who hold prejudices.\n\n### 2. Indications of Ego Depletion\n\nThe list of indications of depletion is highly diverse:\n\n- **Deviating from one’s diet**: A behavioral sign of depletion.\n- **Overspending on impulsive purchases**: A behavioral sign of depletion.\n- **Reacting aggressively to provocation**: A behavioral sign of depletion.\n- **Persisting less time in a handgrip task**: A performance-related sign of depletion.\n- **Performing poorly in cognitive tasks and logical decision making**: A cognitive-performance sign of depletion.\n\n### 3. Ego Depletion Versus Cognitive Load\n\n- **Demand on System 2**: Activities that impose high demands on **System 2** require self-control.\n- **Nature of self-control exertion**: The exertion of self-control is depleting and unpleasant.\n- **Ego depletion as motivation loss**: Unlike cognitive load, ego depletion is at least in part a loss of motivation.\n- **Effect after prior self-control**: After exerting self-control in one task, a person does not feel like making an effort in another task, although the person could still do it if really necessary.\n- **Role of strong incentives**: In several experiments, people were able to resist the effects of ego depletion when given a strong incentive to do so.\n- **Contrast with short-term memory load**: Increasing effort is not an option when a person must keep six digits in short-term memory while performing a task.\n- **Distinct mental states**: Ego depletion is not the same mental state as cognitive busyness.\n\n### 4. Mental Energy, Glucose, and Effortful Mental Activity\n\n- **Baumeister’s group’s surprising discovery**: Baumeister’s group made the surprising discovery that, as Baumeister puts it, the idea of mental energy is more than a mere metaphor.\n- **Glucose consumption by the nervous system**: The nervous system consumes more glucose than most other parts of the body.\n- **Mental effort as glucose expenditure**: Effortful mental activity appears to be especially expensive in the currency of glucose.\n- **Blood glucose drop during effortful cognition**: When a person is actively involved in difficult cognitive reasoning or engaged in a task that requires self-control, blood glucose level drops.\n- **Runner analogy**: The effect is analogous to a runner who draws down glucose stored in her muscles during a sprint.\n- **Implication for ego depletion**: The bold implication is that the effects of ego depletion could be undone by ingesting glucose.\n- **Experimental confirmation**: Baumeister and his colleagues confirmed this hypothesis in several experiments.\n\n### 5. Experimental Task Involving Self-Control and Lemonade\n\n- **Film-viewing task**: Volunteers watched a short silent film of a woman being interviewed.\n- **Interpretation requirement**: The volunteers were asked to interpret the woman’s body language.\n- **Distracting words**: While they were performing the task, a series of words crossed the screen in slow succession.\n- **Instruction to ignore words**: The participants were specifically instructed to ignore the words.\n- **Refocusing requirement**: If participants found their attention drawn away, they had to refocus their concentration on the woman’s behavior.\n- **Self-control causing depletion**: This act of self-control was known to cause ego depletion.\n- **Lemonade administration**: All the volunteers drank some lemonade before …",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+        "chapter_title_zh": "",
+        "note": "### 1. Glucose and Ego-Depletion Experiment\n\n* **Experimental Setup**: Participants were given lemonade sweetened with glucose (for half of them) and with Splenda (for the other half). They were then given a task requiring them to overcome an intuitive response to get the correct answer.\n* **Results**:\n\n| Group | Drink | Result |\n| --- | --- | --- |\n| **Glucose Drinkers** | Lemonade sweetened with glucose | Were not depleted. Restoring the level of available sugar in the brain prevented the deterioration of performance. |\n| **Splenda Drinkers** | Lemonade sweetened with Splenda | Showed the expected depletion effect. Intuitive errors are normally much more frequent among ego-depleted people. |\n\n* **Future Research Direction**: It will take time and much further research to establish whether the tasks that cause glucose-depletion also cause the momentary arousal that is reflected in increases of pupil size and heart rate.\n\n### 2. Depletion Effects in Judgment: Israeli Parole Judges Study\n\n* **Study Source**: A disturbing demonstration of depletion effects in judgment reported in the *Proceedings of the National Academy of Sciences*.\n* **Participants**: Eight unwitting parole judges in Israel.\n* **Task Context**:\n  * Judges spend entire days reviewing applications for parole.\n  * Cases are presented in random order.\n  * Judges spend little time on each case, averaging 6 minutes per case.\n  * The default decision is the denial of parole; only 35% of requests are approved overall.\n  * The exact time of each decision and the times of the judges' three food breaks (morning break, lunch, and afternoon break) during the day are recorded.\n* **Findings**: The authors plotted the proportion of approved requests against the time since the last food break. The authors carefully checked many alternative explanations for this unwelcome result, but the best possible account of the data provides bad news: tired and hungry judges tend to fall back on the easier default position of denying requests for parole. Both fatigue and hunger probably play a role.\n\n| Time Period | Approval Rate |\n| --- | --- |\n| **After each meal** | Spikes to about 65% of requests granted. |\n| **During the two hours until the next feeding** | Drops steadily. |\n| **Just before the meal** | Drops to about zero. |\n\n### 3. The Lazy System 2\n\n* **Main Function of System 2**: To monitor and control thoughts and actions \"suggested\" by System 1.\n* **Mechanism**: System 2 allows some thoughts and actions to be expressed directly in behavior, while suppressing or modifying others.\n* **Bat and Ball Puzzle**:\n  * **Problem**: A bat and ball cost $1.10. The bat costs one dollar more than the ball. How much does the ball cost?\n  * **Instruction**: Do not try to solve it but listen to your intuition. This puzzle serves as an example to demonstrate how System 1 suggests an intuitive response that System 2 must monitor.",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 28,
+        "start_page": 47,
+        "end_page": 47,
+        "chapter": "plausible answer comes to mind immediately. Overriding it requires hard",
+        "chapter_title": "plausible answer comes to mind immediately. Overriding it requires hard",
+        "chapter_title_zh": "",
+        "note": "### 1. Immediate Plausible Answers and Motivated Reasoning\n\n- **Immediate answer**: A plausible answer can appear immediately.\n- **Cost of overriding**: Overriding the immediate answer requires hard work.\n- **Self-reinforcing belief**: The insistent idea that “it’s true, it’s true!” makes it difficult to check the logic.\n- **Effort avoidance**: Most people do not take the trouble to think through the problem.\n- **Discouraging implication**: The experiment has discouraging implications for reasoning in everyday life.\n- **Belief in conclusion**: When people believe a conclusion is true, they are very likely to believe arguments that appear to support it.\n- **Unsound arguments**: This tendency can occur even when the arguments are unsound.\n- **System 1 sequence**: If System 1 is involved, the conclusion comes first and the arguments follow.\n\n### 2. Michigan Murder Question as a System 2 Challenge\n\n- **Reader instruction**: The reader is asked to answer the question quickly before reading on.\n- **Question**: How many murders occur in the state of Michigan in one year?\n- **Origin**: The question was also devised by Shane Frederick.\n- **Purpose**: It is again a challenge to System 2.\n- **Trick**: The trick is whether the respondent will remember that Detroit, a high-crime city, is in Michigan.\n- **Known fact**: College students in the United States know this fact and will correctly identify Detroit as the largest city in Michigan.\n- **Knowledge is not all-or-none**: Knowledge of a fact is not all-or-none.\n- **Retrieval limitation**: Facts that we know do not always come to mind when we need them.\n- **Detroit memory effect**: People who remember that Detroit is in Michigan give higher estimates of the murder rate in the state than people who do not.\n- **Majority retrieval failure**: A majority of Frederick’s respondents did not think of the city when questioned about the state.\n- **Michigan vs. Detroit estimates**: The average guess by people who were asked about Michigan is lower than the guesses of a similar group who were asked about the murder rate in Detroit.\n\n### 3. Causes of Failure to Retrieve Detroit\n\n- **Dual attribution**: Blame for a failure to think of Detroit can be laid on both System 1 and System 2.\n- **Automatic memory**: Whether the city comes to mind when the state is mentioned depends in part on the automatic function of memory.\n- **Individual differences**: People differ in this respect.\n- **Detailed representation**: The representation of the state of Michigan is very detailed in some people’s minds.\n- **Residents of Michigan**: Residents of the state are more likely to retrieve many facts about it than people who live elsewhere.\n- **Geography buffs**: Geography buffs will retrieve more than others who specialize in baseball statistics.\n- **Intelligence and representation**: More intelligent individuals are more likely than others to have rich representations of most things.\n- **Intelligence definition**: Intelligence is not only the ability to reason; it is also the ability to find relevant material in memory and to deploy attention when needed.\n- **System 1 memory function**: Memory function is an attribute of System 1.\n\n### 4. Deliberate Memory Search as a System 2 Option\n\n- **Option to slow down**: Everyone has the option of slowing down to conduct an active search of memory for all possibly relevant facts.\n- **Bat-and-ball analogy**: This is comparable to slowing down to check the intuitive answer in the bat-and-ball problem.\n- **System 2 characteristic**: The extent of deliberate checking and search is a characteristic of System 2.\n- **Individual variation**: This characteristic varies among individuals.\n\n### 5. Roles of System 1 and System 2 in the Michigan Question\n\n| System | Role described in the passage |\n| --- | --- |\n| **System 1** | Contributes through the automatic function of memory; whether Detroit comes to mind when Michigan is mentioned depends in part on this automatic memory function. Memory function is an attribute of System 1. |\n| **System 2** | Provides the option to slow down and conduct an active search of memory for all possibly relevant facts; deliberate checking and search are characteristics of System 2, and the extent of this effort varies among individuals. |",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 29,
+        "start_page": 49,
+        "end_page": 49,
+        "chapter": "who had resisted temptation and those who had not. The resisters had",
+        "chapter_title": "who had resisted temptation and those who had not. The resisters had",
+        "chapter_title_zh": "",
+        "note": "### 1. Long-Term Outcomes of Childhood Self-Control\n\n- **Executive Control (Executive Control)**: Children who resisted temptation demonstrated higher measures of executive control in cognitive tasks, particularly the ability to effectively reallocate their attention.\n- **Drug Use (Drug Use)**: As young adults, the resisters were less likely to take drugs compared to those who had not resisted temptation.\n- **Intellectual Aptitude (Intellectual Aptitude)**: A significant difference emerged in intellectual aptitude; children who exhibited more self-control at four years old achieved substantially higher scores on tests of intelligence.\n\n### 2. Attention Training and Cognitive Control Research\n\n- **Research Team and Objective (Research Team and Objective)**: A team of researchers at the University of Oregon explored the link between cognitive control and intelligence in several ways, specifically attempting to raise intelligence by improving the control of attention.\n- **Training Methodology (Training Methodology)**: \n  - **Duration and Demographics**: The training consisted of five 40-minute sessions for children aged four to six.\n  - **Task Design**: Children were exposed to various computer games especially designed to demand attention and control.\n  - **Specific Exercise Example**: Children used a joystick to track a cartoon cat, moving it to a grassy area while avoiding a muddy area. The grassy areas gradually shrank and the muddy area expanded, requiring progressively more precise control.\n- **Training Outcomes (Training Outcomes)**: Training attention not only improved executive control but also improved scores on nonverbal tests of intelligence. This improvement in intelligence was maintained for several months.\n- **Additional Research Findings (Additional Research Findings)**: Other research by the same group yielded three key findings:\n  - **Genetics**: Identified specific genes that are involved in the control of attention.\n  - **Parenting**: Showed that parenting techniques also affected the ability to control attention.\n  - **Emotion Regulation**: Demonstrated a close connection between the children’s ability to control their attention and their ability to control their emotions.\n\n### 3. Cognitive Reflection Test (CRT) and Decision-Making Preferences\n\n- **Test Composition (Test Composition)**: Shane Frederick constructed the Cognitive Reflection Test (CRT), which consists of the bat-and-ball problem and two other questions. These questions were chosen because they invite an intuitive answer that is both compelling and wrong.\n- **Characteristics of Low Scorers (Characteristics of Low Scorers)**: Students who score very low on the CRT have a weak supervisory function of System 2. They are prone to answer questions with the first idea that comes to mind and are unwilling to invest the effort needed to check their intuitions. Individuals who uncritically follow their intuitions about puzzles are also prone to accept other suggestions from System 1. They are characterized as impulsive, impatient, and keen to receive immediate gratification.\n- **Financial and Behavioral Preferences (Financial and Behavioral Preferences)**:\n\n| Scenario | Low Scorers / Intuitive Respondents | High Scorers / Correct Solvers |\n| --- | --- | --- |\n| **Immediate vs. Delayed Financial Reward** | 63% prefer to get $3,400 this month rather than $3,800 next month. | Only 37% share this shortsighted preference for receiving a smaller amount immediately. |\n| **Willingness to Pay for Overnight Delivery** | Willing to pay twice as much as high scorers to get overnight delivery of an ordered book. | Willing to pay half the amount compared to low scorers for overnight delivery. |\n\n### 4. Personalities of System 1 and System 2\n\n- **System Personalities (System Personalities)**: Frederick’s findings suggest that the characters of our psychodrama have different \"personalities.\"\n\n| System | Characteristics |\n| --- | --- |\n| **System 1 (System 1)** | Impulsive and intuitive. |\n| **System 2 (System 2)** | Capable of reasoning and cautious, but at least for some people, it is also lazy. |",
+        "skipped": false,
+        "skip_reason": "",
+        "skip_code": "",
+        "skip_chars": 0
+      },
+      {
+        "chunk_index": 30,
+        "start_page": 51,
+        "end_page": 51,
+        "chapter": "“He didn’t bother to check whether what he said made sense.",
+        "chapter_title": "",
+        "chapter_title_zh": "",
+        "note": "",
+        "skipped": true,
+        "skip_reason": "正文仅 209 字符，低于最小可总结长度",
+        "skip_code": "insufficient",
+        "skip_chars": 209
+      }
+    ]
+  },
+  "new": {
+    "zh": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "note": "### 1. 认知负荷对行为选择的影响\n\n* **认知负荷与诱惑选择的关系**：当人的思维被数字占据时，更可能选择诱人的巧克力蛋糕。这是因为系统一（System 1）在系统二（System 2）忙碌时具有更强的影响力，而系统一有“甜食偏好”。\n* **认知负荷导致的行为倾向**：处于认知负荷状态的人更可能做出自私选择、使用性别刻板语言，并在社交情境中做出肤浅判断。\n* **记忆与重复数字的作用**：记忆并重复数字会削弱系统二对行为的控制力。\n* **认知负荷的其他来源**：除了任务中的认知负荷，少量饮酒和通宵不眠也会产生类似效果。\n* **昼夜节律对自我控制的影响**：晨型人夜间自我控制能力下降；夜型人则相反，其自我控制能力在白天下降。\n\n### 2. 自我控制的本质与机制\n\n* **自我控制需要注意力与努力**：结论明确指出，自我控制依赖于注意力和努力。\n* **系统二的功能定位**：控制思想和行为是系统二执行的任务之一。\n* **过度关注表现带来的负面影响**：对任务表现的过度担忧会通过将无意义的焦虑想法塞入短期记忆，从而干扰表现。\n\n### 3. 自我控制的共同心理能量池理论\n\n* **心理学家罗伊·鲍迈斯特及其同事的实验**：一系列由心理学家罗伊·鲍迈斯特（Roy Baumeister）及其同事进行的实验，已确凿证明，所有形式的自愿努力——认知、情绪或身体——都至少部分地依赖于一个共享的心理能量池。\n* **实验设计特点**：这些实验涉及连续而非同时进行的任务，以观察前一项任务对后一项任务的影响。\n* **意志力消耗的实证发现**：强迫自己完成某项任务后，个体在面对下一个挑战时，意愿或能力都会下降。\n* **“自我损耗”（Ego Depletion）现象**：该现象被命名为“自我损耗”（ego depletion），即意志力的消耗。\n\n### 4. 自我损耗的典型实验案例\n\n* **情绪抑制与身体耐力的关系**：\n  * **实验过程**：参与者被要求抑制自己对一段情感强烈的影片的情绪反应。\n  * **后续测试**：随后进行身体耐力测试，即在持续增加不适感的情况下，尽可能长时间地握住测力计（dynamometer）。\n  * **结果**：在第一阶段抑制情绪的参与者，在第二阶段更早放弃，无法忍受肌肉持续收缩带来的疼痛。\n  * **解释**：第一阶段的情绪努力消耗了心理能量，降低了忍受疼痛的能力，因此更容易屈服于放弃的冲动。\n\n* **饮食克制与认知任务坚持度的关系**：\n  * **实验过程**：参与者首先被要求吃健康食品（如萝卜和芹菜），同时抵抗巧克力和高热量饼干的诱惑。\n  * **后续测试**：之后被安排完成一项困难的认知任务。\n  * **结果**：相比对照组，这些参与者在面对困难认知任务时更早放弃。\n  * **解释**：前期的自我克制消耗了心理资源，导致在后续任务中缺乏继续坚持的意志力。\n\n### 5. 自我损耗的适用范围与共性特征\n\n* **自我损耗的广泛适用性**：目前已知的可导致自我控制损耗的情境和任务种类繁多且多样。\n* **共同核心机制**：所有这些情境和任务都涉及内在冲突，以及需要抑制自然倾向。\n* **具体示例**：\n  * **避免白熊思维**（avoiding the thought of white bears）：刻意不去想白色熊，是一种抑制自然思维的尝试。\n  * **抑制对感人影片的情绪反应**（inhibiting the emotional response to a stirring film）：在情感冲击下保持冷静，需压抑本能的情绪表达。",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 6.94,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1792, completion_tokens=835, total_tokens=2627, search_count=0, latency_ms=6939, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "note": "### 1. 需要自我控制的典型情境\n\n- **试图给他人留下好印象**：在社交互动中，个体需要抑制本能反应，表现出符合社会期待的行为。\n- **对伴侣的不良行为做出友善回应**：面对挑衅或负面情绪时，仍需保持克制与善意，属于典型的自我控制任务。\n- **与不同种族的人互动（对有偏见的个体而言）**：当个体存在隐性或显性偏见时，必须主动抑制刻板印象和情绪反应，以维持平等、礼貌的交流。\n\n### 2. 自我控制耗竭（Ego Depletion）的多种表现迹象\n\n| 表现类型 | 具体说明 |\n| --- | --- |\n| **饮食偏离** | 偏离原本坚持的饮食计划，如暴饮暴食或摄入高热量食物 |\n| **冲动消费增加** | 超出预算进行非计划性购买，尤其在情绪波动后 |\n| **攻击性反应增强** | 对轻微挑衅表现出过度愤怒或敌意 |\n| **耐力下降** | 在手握力测试中持续时间明显缩短，反映生理与心理疲劳 |\n| **认知功能受损** | 在逻辑推理任务、复杂决策任务中表现显著下滑 |\n\n### 3. 系统二（System 2）活动的本质特征\n\n- **高要求于自我控制**：所有需要系统二参与的任务，本质上都依赖于自我控制能力。\n- **自我控制具有耗竭性**：持续使用自我控制会带来心理上的疲惫感，这种状态是真实存在的，并非主观感受。\n- **自我控制的耗竭伴随动机丧失**：不同于单纯的“认知负荷”，自我控制耗竭不仅表现为精力不足，更核心的是“不想再努力”的意愿下降。即使个体仍有能力完成任务，也缺乏行动动力。\n\n### 4. 自我控制耗竭与认知负荷的区别\n\n- **动机因素差异**：自我控制耗竭的核心在于动机减弱；而认知负荷（如短期记忆维持六位数字）并不涉及动机变化，只是大脑资源被占用。\n- **激励可逆转耗竭**：在实验中，当参与者获得强烈激励时，能够克服自我控制耗竭的影响，继续完成任务。\n- **不可逆的认知负荷**：即便给予强激励，也无法弥补因短期记忆负担导致的认知性能下降，因为该状态不涉及动机问题。\n\n### 5. 心理能量假说：葡萄糖作为心理能量货币\n\n- **神经系统对葡萄糖消耗极高**：大脑神经系统的葡萄糖消耗量远超身体其他部位。\n- **努力型认知活动特别耗能**：困难的认知推理或需要自我控制的任务，会显著增加葡萄糖的消耗速率。\n- **血糖水平下降与心理疲劳相关**：在执行高强度认知任务或自我控制任务期间，个体的血液葡萄糖水平会下降，这一现象类似于短跑运动员在冲刺过程中肌肉内葡萄糖储备被快速消耗。\n\n### 6. 葡萄糖补充可逆转自我控制耗竭效应\n\n- **理论假设**：由于自我控制耗竭与葡萄糖消耗有关，因此补充葡萄糖应能恢复自我控制能力。\n- **实验证据支持**：Baumeister 及其研究团队通过多个实验验证了该假设。\n- **实验设计示例**：\n  - **任务设置**：参与者观看一段无声访谈视频，需解读女性受访者的肢体语言。\n  - **干扰刺激**：屏幕上缓慢出现一系列词语，要求参与者忽略这些词语。\n  - **自我控制要求**：一旦注意力被词语吸引，必须重新集中到视频内容上，此过程构成自我控制任务。\n  - **结果预期**：该任务已知会导致自我控制耗竭。\n  - **干预措施**：所有参与者在任务开始前饮用柠檬水（含糖或无糖对照组）。\n  - **后续观察**：含糖组在后续任务中表现出更强的自我控制能力，证明葡萄糖补充可缓解耗竭效应。\n\n### 7. 关键结论：心理能量并非比喻，而是生理基础\n\n- **“心理能量”概念具有生物学依据**：自我控制耗竭不是抽象的心理状态，而是与实际生理代谢过程——特别是葡萄糖代谢——密切相关。\n- **自我控制的有限性源于生物资源限制**：人类的自我控制能力并非无限，其上限受制于体内可用葡萄糖水平。\n- **干预策略可行**：通过摄入葡萄糖（如饮用含糖饮料），可在一定程度上恢复自我控制能力，为应对意志力枯竭提供现实解决方案。",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 8.73,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1733, completion_tokens=974, total_tokens=2707, search_count=0, latency_ms=8733, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "note": "### 1. 葡萄糖补充对认知耗竭的影响实验\n\n* **实验设计**：将参与者分为两组，一半饮用以葡萄糖（glucose）甜化的柠檬水，另一半饮用以Splenda（一种人工甜味剂）甜化的柠檬水。\n* **任务要求**：所有参与者随后完成一项需要克服直觉反应才能得出正确答案的任务。\n* **预期结果**：通常情况下，自我控制资源耗竭（ego-depleted）的人群更容易出现直觉性错误。\n* **实验发现**：\n  * **Splenda组**：表现出典型的耗竭效应，其错误率显著升高，符合预期。\n  * **葡萄糖组**：未表现出耗竭效应，表现稳定，未出现性能下降。\n* **结论**：通过补充葡萄糖恢复大脑中可用糖分水平，可有效防止因自我控制资源耗竭导致的认知功能下降。\n* **研究局限性与后续方向**：尚需更多时间及进一步研究来确认：引发葡萄糖耗竭的任务是否也同时引起瞬时唤醒状态（momentary arousal），这种状态在瞳孔扩大和心率上升中有所体现。\n\n### 2. 判决决策中的认知耗竭效应：以色列假释法官研究\n\n* **研究背景**：该研究发表于《美国国家科学院院刊》（Proceedings of the National Academy of Sciences），揭示了认知耗竭在实际司法判断中的严重后果。\n* **研究对象**：八名以色列假释法官。\n* **工作流程**：\n  * 法官全天连续审查假释申请案件。\n  * 案件按随机顺序呈现，每位法官平均处理每案约6分钟。\n  * 默认决策为拒绝假释；仅有35%的申请获得批准。\n  * 每位法官的三次用餐时间（上午休息、午餐、下午休息）被精确记录。\n* **数据可视化方法**：研究者将假释申请获批比例与自上次进食以来的时间间隔进行绘图分析。\n* **关键发现**：\n  * 在每次用餐后，获批率急剧上升，达到约65%。\n  * 在两次进餐之间的约两小时内，获批率呈持续下降趋势。\n  * 在接近下一次进食前，获批率降至接近0%。\n* **排除其他解释**：作者仔细排查了多种可能的替代解释，包括案件难度变化、时间推移带来的偏见等。\n* **最终结论**：最合理的解释是：疲劳和饥饿共同作用，使法官倾向于采取更省力的默认选项——拒绝假释。\n* **影响评估**：该结果令人不安，表明生理状态（如饥饿、疲劳）会显著影响重大公共决策的质量。\n\n### 3. 系统2的惰性特征：懒惰的系统2（The Lazy System 2）\n\n* **系统2的核心功能**：监控并控制由系统1（System 1）“建议”的思想与行为，决定哪些可以直接表达为行为，哪些需要被抑制或修改。\n* **系统2的运作特性**：并非始终活跃，而是倾向于保持“懒惰”状态，仅在必要时介入。\n* **典型例证**：提供一个简单但具有误导性的心理谜题，用于测试直觉与理性思维的冲突。\n  - **题目内容**：\n    - 一根球棒和一个球共花费1.10美元。\n    - 球棒比球贵1美元。\n    - 问：球的价格是多少？\n  - **直觉反应**：大多数人会立即回答“球是0.10美元”，因为1.10减去1等于0.10。\n  - **正确答案**：球应为0.05美元，球棒为1.05美元，两者差额为1美元，总和为1.10美元。\n  - **说明**：此问题旨在展示系统1如何迅速产生一个看似合理但错误的答案，而系统2若不主动介入，则不会纠正这一错误。",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 7.72,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1745, completion_tokens=856, total_tokens=2601, search_count=0, latency_ms=7721, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 28,
+        "start_page": 47,
+        "end_page": 47,
+        "chapter": "plausible answer comes to mind immediately. Overriding it requires hard",
+        "note": "### 1. 直觉判断对逻辑推理的干扰机制\n\n* **直觉信念的自我强化效应**：当一个看似合理的答案迅速浮现于脑海时，系统1（System 1）会产生强烈的“这是真的，这是真的！”的主观确信感，这种强烈的情绪反应会阻碍系统2（System 2）对逻辑进行审慎检查，大多数人因此不会主动花时间深入思考问题本身。\n* **结论先行的因果链条**：如果系统1被激活，那么结论会先于论证出现，随后人们才会寻找支持该结论的“理由”，即使这些理由在逻辑上并不成立。这表明人们的信念形成过程并非从证据出发，而是由直觉结论驱动后续的论证构建。\n\n### 2. 关于密歇根州谋杀案数量的测试题及其认知陷阱\n\n* **问题设置**：请快速回答以下问题：“密歇根州一年发生多少起谋杀案？”——该问题由谢恩·弗雷德里克（Shane Frederick）设计，旨在挑战系统2的理性分析能力。\n* **认知任务的本质**：此问题的关键不在于是否掌握具体数据，而在于能否在需要时回忆起“底特律是密歇根州最大城市”这一事实。底特律是一个高犯罪率城市，若能联想到这一点，就应提高对密歇根州整体谋杀率的估计。\n* **知识提取的非全有或全无特性**：尽管美国大学生普遍知道底特律是密歇根州最大的城市，但这种知识并不总是能在需要时被调用。记忆的可及性取决于情境和个体差异，并非所有已知信息都能在相关问题中自动浮现。\n\n### 3. 记忆提取与估计偏差之间的关系\n\n* **记忆关联性影响判断**：那些记得底特律位于密歇根州的人，对密歇根州谋杀率的估计值显著高于那些记不住该信息的人。\n* **多数人未能激活关键信息**：在弗雷德里克的研究中，大多数受访者在被问及密歇根州谋杀率时，并未想到底特律这座城市。\n* **反常的估计结果对比**：平均而言，被问及“密歇根州谋杀率”的人群所给出的估计值，反而低于另一组被问及“底特律谋杀率”的人群的平均估计值。这一现象揭示了记忆提取失败导致的系统性低估。\n\n### 4. 系统1与系统2在记忆检索中的分工与责任\n\n* **系统1的作用：自动记忆检索**：是否能在提及“密歇根州”时自动联想到“底特律”，部分取决于系统1的自动记忆功能。个体之间在此方面存在差异。\n* **个体差异的表现形式**：\n  * **地理熟悉度**：密歇根州居民比外地居民更可能在脑海中形成关于该州的详细表征，从而更容易提取相关信息。\n  * **兴趣领域差异**：地理爱好者比专注于棒球统计数据的人更有可能记住与地理位置相关的事实。\n  * **智力水平的影响**：智力较高者通常拥有更丰富的心理表征，对大多数事物都有更全面的记忆内容。\n* **智力的双重含义**：智力不仅体现为推理能力，还体现在从记忆中提取相关信息的能力，以及在必要时调动注意力进行主动搜索的能力。这些能力属于系统1的范畴。\n\n### 5. 系统2的干预机制与个体差异\n\n* **主动搜索的可能性**：每个人都有能力放慢思维节奏，主动开展对记忆中所有可能相关事实的搜索，就像可以放慢速度来验证“棒球和球拍”问题中的直觉答案一样。\n* **系统2的调节作用**：是否进行这种主动检查和深度搜索，是系统2的特征，且这种能力在不同个体之间存在显著差异。\n* **系统2的可变性**：系统2的运作强度、专注程度和自我监控能力因人而异，决定了个体在面对认知挑战时是否愿意并能够启动深层反思。\n\n### 6. 两种认知系统在现实推理中的协同与冲突\n\n| 维度 | 系统1（快思考） | 系统2（慢思考） |\n|------|------------------|------------------|\n| **功能定位** | 自动化、快速、直觉性判断 | 控制性、缓慢、逻辑性判断 |\n| **记忆调用方式** | 依赖自动联想与表征丰富度 | 可选择性地启动主动搜索 |\n| **对错误的防御机制** | 缺乏自我校验能力，易受直觉误导 | 能够延迟反应、检查逻辑、验证前提 |\n| **个体差异来源** | 表征丰富度、记忆可及性、注意力分配 | 检查意愿、专注力、元认知能力 |\n| **在本例中的表现** | 快速生成“密歇根州谋杀率不高”的印象，因未激活底特律信息 | 可通过主动搜索发现底特律的存在，修正初始估计 |",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 9.7,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1778, completion_tokens=1090, total_tokens=2868, search_count=0, latency_ms=9703, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 29,
+        "start_page": 49,
+        "end_page": 49,
+        "chapter": "who had resisted temptation and those who had not. The resisters had",
+        "note": "### 1. 自我控制与认知控制能力的长期影响\n\n- **自我控制能力与认知任务表现的关系**：在认知任务中，表现出更高水平执行控制（executive control）的个体，尤其在注意力重新分配方面表现更优。\n- **青少年时期药物使用倾向差异**：作为年轻成年人，那些在四岁时表现出更强自我控制能力的儿童，未来更不可能使用毒品。\n- **智力潜能的显著差异**：四岁时表现出更多自我控制能力的儿童，在后续测试中展现出明显更高的智力测验得分。\n\n### 2. 俄勒冈大学研究团队对认知控制与智力关系的研究\n\n- **干预实验设计**：该研究团队通过五次每次40分钟的训练，对四至六岁儿童进行注意力与控制力的提升训练。\n- **训练内容**：使用专门设计的计算机游戏，要求儿童在任务中持续集中注意力并做出精确控制。\n- **具体训练任务示例**：在一项练习中，儿童需使用操纵杆追踪一个卡通猫，并将其移动到草地区域，同时避开泥泞区域；随着任务推进，草地逐渐缩小，泥泞区域扩大，对控制精度的要求逐步提高。\n- **训练效果发现**：\n  - 注意力训练不仅提升了执行控制能力；\n  - 儿童在非语言类智力测试中的得分也得到提升；\n  - 这种智力提升效果在数月后仍保持稳定。\n- **基因层面的研究发现**：同一研究团队识别出与注意力控制相关的特定基因。\n- **家庭教养方式的影响**：研究显示，父母的教育方式会影响儿童注意力控制能力的发展。\n- **注意力控制与情绪调节的关联性**：研究证实，儿童控制注意力的能力与其控制情绪的能力之间存在密切联系。\n\n### 3. 肖恩·弗雷德里克的认知反思测试（Cognitive Reflection Test）\n\n- **测试构成**：该测试包含三个问题，其中“棒球与球”问题（bat-and-ball problem）是核心之一，其余两个问题也被选中，因为它们会引发一种既强烈又错误的直觉反应。\n- **测试目的**：用于评估个体是否能够抑制系统一（System 1）的直觉反应，转而动用系统二（System 2）进行理性反思。\n- **低分群体特征分析**：在该测试中得分极低的人群，其系统二的监督功能较弱。\n- **思维习惯特征**：\n  - 容易直接采纳第一时间浮现的想法；\n  - 不愿投入必要努力去检验自己的直觉判断。\n- **对其他系统一建议的接受倾向**：这些个体更容易无批判地接受系统一提供的信息或建议。\n- **行为倾向表现**：\n  - 表现为冲动、急躁；\n  - 极度追求即时满足。\n\n### 4. 即时满足偏好与测试得分的对比\n\n| 情境 | 低分者（未正确解答所有三题） | 高分者（正确解答所有三题） |\n|------|-------------------------------|-----------------------------|\n| 选择金额奖励 | 63% 的人更愿意本月领取 3,400 美元，而非下个月领取 3,800 美元 | 只有 37% 的人表现出相同的短期偏好 |\n| 快递费用支付意愿 | 在被问及愿意为订购书籍的次日送达支付多少费用时，低分者愿意支付的金额是高分者的两倍 |\n\n### 5. 系统一与系统二的心理人格差异\n\n- **系统一（System 1）的性格特征**：冲动、依赖直觉。\n- **系统二（System 2）的性格特征**：具备推理能力，倾向于谨慎思考。\n- **系统二的潜在弱点**：对于部分人而言，系统二虽然有能力进行理性分析，但存在“懒惰”倾向，即不愿主动投入认知资源进行深入思考。\n- **心理机制的多样性**：上述发现表明，我们内在的心理剧（psychodrama）中不同心理机制具有不同的“性格”特征。",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 7.71,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1846, completion_tokens=884, total_tokens=2730, search_count=0, latency_ms=7706, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 30,
+        "start_page": 51,
+        "end_page": 51,
+        "chapter": "“He didn’t bother to check whether what he said made sense.",
+        "note": "### 1. 关于 System 2 的认知弱点与行为表现\n\n- **System 2 的弱化表现**：当一个人在表达时未检查其话语是否合理，这可能反映出其 System 2（慢速、理性、控制性思维系统）处于懒惰状态或功能减弱。\n- **疲劳对 System 2 的影响**：若个体在特定情境下表现出缺乏逻辑审查的行为，可能并非常态，而是由于当时处于异常疲劳状态，导致 System 2 的监控和调节能力下降。\n- **言语冲动性**：某人倾向于说出脑海中浮现的第一个想法，这种行为模式表明其存在言语上的即时反应倾向，缺乏延迟思考的意愿或能力。\n- **延迟满足困难**：该个体在面对诱惑时难以抑制立即获取满足的冲动，表现出对延迟 gratification（延迟满足）的困难。\n- **System 2 弱势的综合判断**：上述特征共同指向一个结论——该个体具有“弱 System 2”（weak System 2），即其理性控制机制在认知资源分配、自我调节和行为抑制方面存在明显缺陷。",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 1.82,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1283, completion_tokens=235, total_tokens=1518, search_count=0, latency_ms=1818, error='')",
+        "compression_ratio": "20%"
+      }
+    ],
+    "en": [
+      {
+        "chunk_index": 25,
+        "start_page": 43,
+        "end_page": 43,
+        "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+        "note": "### 1. Cognitive Load and System 1 Dominance in Decision-Making\n\n* **Cognitive Load Increases Preference for Tempting Options**：When the mind is loaded with digits, individuals are more likely to select the tempting chocolate cake over the virtuous fruit salad, indicating that System 1 exerts greater influence on behavior when System 2 is occupied.\n* **System 1’s Sweet Tooth Under Cognitive Load**：System 1 has a preference for immediate gratification and is more dominant in behavior when System 2 is busy, which explains increased susceptibility to temptation under mental strain.\n* **Cognitive Busyness Leads to Selfishness and Superficiality**：People who are cognitively busy are more likely to make selfish choices, use sexist language, and form superficial judgments in social situations, suggesting that depleted cognitive resources impair moral and social regulation.\n* **Digit Memorization Weakens System 2 Control**：Memorizing and repeating digits reduces the ability of System 2 to regulate behavior, demonstrating that even simple cognitive tasks can impair self-control by taxing limited mental resources.\n\n### 2. Multiple Causes of Impaired Self-Control\n\n* **Alcohol Consumption Impairs Self-Control**：A few drinks have the same effect as cognitive load—reducing the capacity for self-regulation.\n* **Sleep Deprivation Reduces Self-Control**：A sleepless night impairs self-control, similar to the effects of cognitive overload.\n* **Time-of-Day Effects on Self-Control**：The self-control of morning people is impaired at night; conversely, the self-control of night people is impaired during the day, showing that circadian rhythm influences the availability of mental energy.\n* **Excessive Task-Related Anxiety Disrupts Performance**：Too much concern about how well one is performing a task can disrupt performance by loading short-term memory with irrelevant anxious thoughts, thereby consuming cognitive resources needed for effective execution.\n\n### 3. Core Principle of Self-Control: Attention and Effort\n\n* **Self-Control Requires Attention and Effort**：The conclusion drawn from the evidence is straightforward: self-control depends on attention and effort, meaning it is not automatic but requires active mental engagement.\n* **Self-Control Is a Function of System 2**：Controlling thoughts and behaviors is one of the primary tasks performed by System 2, reinforcing the idea that self-regulation is a high-level cognitive function dependent on conscious control.\n\n### 4. Ego Depletion Theory: Shared Mental Energy Pool\n\n* **Roy Baumeister’s Experiments Demonstrate Shared Mental Energy**：A series of experiments by psychologist Roy Baumeister and his colleagues have shown conclusively that all forms of voluntary effort—cognitive, emotional, and physical—draw at least partly from a shared pool of mental energy.\n* **Successive Tasks, Not Simultaneous Ones, Are Used in Experiments**：The experiments involve successive rather than simultaneous tasks, allowing researchers to measure the cumulative effect of effort on subsequent performance.\n* **Effort of Will Is Tiring**：An effort of will or self-control is fatiguing; after forcing oneself to do something, individuals are less willing or less able to exert self-control when faced with a subsequent challenge.\n* **Ego Depletion Is the Name of the Phenomenon**：This reduction in self-control following prior effort is known as ego depletion.\n\n### 5. Experimental Evidence of Ego Depletion\n\n* **Emotional Suppression Reduces Physical Stamina**：In a typical demonstration, participants instructed to suppress their emotional reactions to an emotionally charged film later perform poorly on a test of physical stamina—specifically, how long they can maintain a strong grip on a dynamometer despite increasing discomfort.\n* **Emotional Effort Reduces Pain Tolerance**：The emotional effort required in the first phase of the experiment reduces the ability to withstand pain from sustained muscle contraction, causing ego-depleted individuals to quit earlier due to stronger urges to stop.\n* **Resisting Temptation Depletes Resources for Later Tasks**：In another experiment, participants are first depleted by resisting temptation while eating virtuous foods like radishes and celery, avoiding chocolate and rich cookies. These individuals then give up earlier than normal when confronted with a difficult cognitive task, showing that initial self-control effort impairs later performance.\n\n### 6. Range of Situations That Deplete Self-Control\n\n* **All Depletion-Inducing Tasks Involve Conflict and Suppression**：The list of situations and tasks known to deplete self-control is long and varied, but all share a common feature: they require conflict resolution and the suppression of a natural tendency.\n* **Avoiding Thoughts of White Bears**：Suppressing the thought of white bears is a classic example of a task that depletes self-control, as it requires constant monitoring and inhibition of a spontaneous mental image.\n* **Inhibiting Emotional Reactions to Stirring Films**：Controlling emotional responses to emotionally charged films involves suppressing natural affective reactions, which draws from the shared mental energy pool and leads to reduced capacity for subsequent efforts.",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 9.23,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1774, completion_tokens=1039, total_tokens=2813, search_count=0, latency_ms=9232, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 26,
+        "start_page": 44,
+        "end_page": 44,
+        "chapter": "making a series of choices that involve conflict",
+        "note": "### 1. Examples of Self-Control Demands and Their Behavioral Indicators\n\n* **Self-Control in Social Contexts**：\n  - Trying to impress others: involves regulating behavior to present a favorable image, requiring suppression of natural impulses.\n  - Responding kindly to a partner’s bad behavior: demands emotional regulation and restraint from retaliatory responses.\n  - Interacting with a person of a different race (for prejudiced individuals): requires conscious inhibition of automatic negative biases or stereotypes.\n\n* **Indicators of Ego Depletion**：\n  - Deviating from one’s diet: breaking dietary rules despite prior intention, indicating reduced self-regulatory capacity.\n  - Overspending on impulsive purchases: making unplanned expenditures due to weakened resistance to temptation.\n  - Reacting aggressively to provocation: increased likelihood of hostile reactions when self-control is diminished.\n  - Persisting less time in a handgrip task: reduced physical endurance during a sustained effort task, reflecting lower motivational drive.\n  - Performing poorly in cognitive tasks and logical decision making: decline in performance on reasoning and judgment tasks after prior exertion of self-control.\n\n### 2. Nature of Ego Depletion vs. Cognitive Load\n\n* **Ego Depletion Is Not Purely Cognitive Fatigue**：\n  - Unlike cognitive load, which refers to the mental effort required to process information (e.g., holding six digits in short-term memory), ego depletion involves a loss of motivation rather than just mental resource exhaustion.\n  - After exerting self-control in one task, individuals do not feel like making an effort in another task, even though they are physically capable of doing so if forced.\n\n* **Evidence from Experimental Manipulation**：\n  - In several experiments, people were able to resist the effects of ego depletion when given a strong incentive to do so, demonstrating that motivation can override depletion.\n  - This contrasts with cognitive busyness, where increasing effort is not an option—such as maintaining six digits in working memory while performing another task, regardless of motivation.\n\n* **Key Distinction**：\n  - Ego depletion is not equivalent to mental busyness; it is characterized by decreased willingness to exert effort, not inability to process information.\n\n### 3. Physiological Basis of Ego Depletion: Glucose Hypothesis\n\n* **Glucose as Mental Energy Currency**：\n  - The nervous system consumes more glucose than most other parts of the body.\n  - Effortful mental activity, particularly tasks requiring self-control, is especially costly in terms of glucose consumption.\n  - During difficult cognitive reasoning or self-control tasks, blood glucose levels drop significantly.\n\n* **Analogy to Physical Exertion**：\n  - The effect is analogous to a runner depleting glucose stored in muscles during a sprint, suggesting that mental effort draws from a limited physiological resource.\n\n* **Hypothesis and Empirical Confirmation**：\n  - The bold implication of this idea is that the effects of ego depletion could be reversed by ingesting glucose.\n  - Baumeister and his colleagues confirmed this hypothesis in multiple experiments.\n\n### 4. Experimental Demonstration of Glucose Restoration\n\n* **Study Design**：\n  - Volunteers watched a short silent film of a woman being interviewed and were asked to interpret her body language.\n  - While performing this task, a series of words crossed the screen in slow succession.\n  - Participants were specifically instructed to ignore the words and refocus their attention on the woman’s behavior whenever their attention was drawn away.\n  - This act of self-control was known to induce ego depletion.\n\n* **Intervention Condition**：\n  - All volunteers drank some lemonade before continuing the experiment.\n  - The lemonade contained glucose, serving as a direct source of energy to replenish depleted glucose levels.\n\n* **Outcome Implication**：\n  - The study was designed to test whether glucose intake could mitigate the negative effects of ego depletion, supporting the hypothesis that mental energy is metabolically grounded.",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 6.64,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1715, completion_tokens=805, total_tokens=2520, search_count=0, latency_ms=6640, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 27,
+        "start_page": 45,
+        "end_page": 45,
+        "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+        "note": "### 1. Glucose and Cognitive Depletion: Experimental Findings\n\n* **Glucose vs. Splenda Intervention**：Half of the participants consumed lemonade sweetened with glucose, while the other half consumed lemonade sweetened with Splenda.\n* **Cognitive Task Requiring Override of Intuitive Response**：All participants were given a task that required overcoming an intuitive but incorrect response to arrive at the correct answer.\n* **Expected Depletion Effect in Splenda Group**：Participants who drank Splenda showed the expected cognitive depletion effect, meaning they made significantly more intuitive errors compared to baseline.\n* **No Depletion Effect in Glucose Group**：Participants who consumed glucose did not show signs of cognitive depletion; their performance remained stable.\n* **Mechanism of Restoration**：Restoring blood glucose levels appeared to prevent the decline in cognitive performance typically associated with ego depletion.\n* **Limitation on Generalization**：It remains unclear whether tasks causing glucose depletion also trigger momentary arousal, as indicated by physiological markers such as increased pupil size and heart rate—this requires further research.\n\n### 2. Depletion Effects in Judicial Decision-Making: Real-World Evidence\n\n* **Study Context**：A study published in the *Proceedings of the National Academy of Sciences* examined decision-making behavior among eight Israeli parole judges.\n* **Daily Routine of Judges**：Judges reviewed parole applications throughout the day, with cases presented in random order and each case taking approximately six minutes on average.\n* **Default Decision is Denial**：The default outcome for parole requests is denial; only 35% of requests are approved.\n* **Data Collection Methodology**：The exact time of each decision was recorded, along with the timing of three scheduled food breaks: morning break, lunch, and afternoon break.\n* **Trend in Approval Rates**：When plotted against time since the last meal, the approval rate showed a clear pattern: it spiked immediately after each meal, reaching about 65% approval.\n* **Decline Over Time**：From the end of one meal to the start of the next, the approval rate declined steadily over roughly two hours, dropping to nearly zero just before the next meal.\n* **Authors’ Rigorous Analysis**：The researchers carefully considered alternative explanations for this pattern, including variations in case difficulty or judge fatigue unrelated to hunger.\n* **Primary Interpretation**：The most plausible explanation is that tired and hungry judges revert to the easier default option—denying parole—due to mental resource depletion.\n* **Contributing Factors**：Both physical fatigue and hunger likely contribute to this behavioral shift.\n\n### 3. The Role of System 2 in Cognitive Control\n\n* **Primary Function of System 2**：System 2 is responsible for monitoring and controlling thoughts and actions that are suggested by System 1.\n* **Selective Expression**：System 2 allows some thoughts or impulses from System 1 to be expressed directly in behavior.\n* **Suppression and Modification**：System 2 also suppresses or modifies other impulses generated by System 1 to maintain rational or socially appropriate behavior.\n\n### 4. Example Puzzle Illustrating System 1 vs. System 2 Interaction\n\n* **Puzzle Statement**：A bat and ball cost $1.10 total.\n* **Key Clue**：The bat costs one dollar more than the ball.\n* **Intuitive but Incorrect Answer**：Most people immediately respond that the ball costs $0.10, leading to a bat cost of $1.00, which results in a total of $1.10—but this violates the condition that the bat costs *one dollar more* than the ball.\n* **Correct Solution**：The ball costs $0.05, and the bat costs $1.05, satisfying both conditions: total cost is $1.10 and the bat is exactly one dollar more expensive than the ball.\n* **Cognitive Demand**：Solving this correctly requires engaging System 2 to override the immediate, intuitive (but incorrect) response provided by System 1.",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 7.24,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1727, completion_tokens=836, total_tokens=2563, search_count=0, latency_ms=7240, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 28,
+        "start_page": 47,
+        "end_page": 47,
+        "chapter": "plausible answer comes to mind immediately. Overriding it requires hard",
+        "note": "### 1. The Influence of Immediate Plausibility on Reasoning\n\n* **Immediate Plausibility (System 1 Dominance)**：When a conclusion feels intuitively true—“it’s true, it’s true!”—this strong impression from System 1 makes it difficult to critically evaluate the underlying logic, and most people do not make the effort to think through the problem systematically.\n* **Consequence for Everyday Reasoning**：This phenomenon has discouraging implications for reasoning in daily life, suggesting that when individuals believe a conclusion is true, they are highly likely to accept supporting arguments as valid—even if those arguments are logically unsound or flawed.\n* **Causal Sequence in Belief Formation**：If System 1 is engaged, the conclusion arises first, followed by the generation of apparent supporting arguments, which may be post-hoc rationalizations rather than genuine evidence.\n\n### 2. The Michigan Murder Rate Question: A Test of System 2 Engagement\n\n* **Question Prompt**：How many murders occur in the state of Michigan in one year?\n* **Purpose of the Question**：Designed by Shane Frederick to challenge System 2 thinking, this question tests whether individuals will spontaneously retrieve relevant contextual information when forming an estimate.\n* **Key Cognitive Challenge**：The “trick” lies in whether the respondent recalls that Detroit, a high-crime city, is located in Michigan.\n* **Knowledge vs. Retrieval**：Although college students in the U.S. typically know that Detroit is the largest city in Michigan, knowledge of a fact does not guarantee its retrieval when needed; memory access is not all-or-none.\n\n### 3. Impact of Detroit Recall on Estimation Accuracy\n\n* **Higher Estimates Among Those Who Recall Detroit**：Individuals who remember that Detroit is in Michigan tend to give higher estimates of the murder rate in Michigan compared to those who do not recall the city.\n* **Lower Average Estimate Than Detroit-Specific Group**：Despite this, the average guess from people asked about Michigan is still lower than the average guess given by a similar group asked specifically about the murder rate in Detroit.\n* **Failure to Retrieve Relevant Information**：A majority of Frederick’s respondents did not think of Detroit when questioned about Michigan, indicating a failure to activate relevant memory during estimation.\n\n### 4. Dual Responsibility for Memory Retrieval Failure: System 1 and System 2\n\n* **Role of System 1 (Automatic Memory Function)**：Whether Detroit comes to mind when Michigan is mentioned depends partly on the automatic function of memory, which varies across individuals.\n* **Individual Differences in Mental Representation**：\n  * Residents of Michigan have more detailed mental representations of the state and are more likely to retrieve multiple facts about it than non-residents.\n  * Geography enthusiasts retrieve more information about states than individuals whose expertise lies in other domains (e.g., baseball statistics).\n  * More intelligent individuals are generally more likely than others to possess rich mental representations of most topics.\n* **Intelligence as a Multifaceted Trait**：Intelligence includes not only the ability to reason but also the ability to locate relevant material in memory and to deploy attention effectively when required—both of which are attributes of System 1.\n\n### 5. Role of System 2 in Deliberate Cognitive Control\n\n* **Option to Slow Down and Search Actively**：Everyone has the capacity to slow down and conduct an active search of memory for all potentially relevant facts—just as one could slow down to verify an intuitive answer in the bat-and-ball problem.\n* **Deliberate Checking as a System 2 Trait**：The extent to which individuals engage in deliberate checking and thorough memory search is a characteristic of System 2.\n* **Variability Among Individuals**：The degree of such deliberate cognitive control varies significantly between individuals, reflecting differences in self-regulation and effortful thought patterns.\n\n### 6. Comparative Analysis: Memory Retrieval and Estimation Accuracy\n\n| Factor | Description |\n| --- | --- |\n| **Detroit Recall** | Presence or absence of awareness that Detroit is in Michigan |\n| **Estimate Level** | Higher among those who recall Detroit; lower among those who do not |\n| **Reference Point Comparison** | Average estimate for Michigan is lower than average estimate for Detroit alone |\n| **Memory Accessibility** | Not guaranteed even when knowledge exists; depends on activation strength and individual differences |\n| **Cognitive Systems Involved** | System 1 governs automatic retrieval; System 2 governs deliberate search and verification |\n\n### 7. Implications for Cognitive Biases and Decision-Making\n\n* **Bias Toward Intuitive Truth**：People are prone to accepting conclusions as true simply because they feel plausible, especially when System 1 dominates.\n* **Weakness in Argument Evaluation**：When a conclusion feels true, people are less likely to scrutinize the quality of supporting arguments, leading to acceptance of invalid reasoning.\n* **Need for Deliberate Override**：Overcoming intuitive judgments requires conscious effort to slow down, search memory actively, and verify assumptions—tasks governed by System 2.\n* **System 2 Variability**：The willingness and ability to perform such checks vary across individuals, contributing to differences in reasoning quality and decision accuracy.",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 10.38,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1760, completion_tokens=1065, total_tokens=2825, search_count=0, latency_ms=10383, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 29,
+        "start_page": 49,
+        "end_page": 49,
+        "chapter": "who had resisted temptation and those who had not. The resisters had",
+        "note": "### 1. Longitudinal Study on Self-Control in Early Childhood and Its Correlation with Executive Function and Intelligence\n\n* **Higher executive control in cognitive tasks**：Children who resisted temptation at age four demonstrated higher measures of executive control in cognitive tasks, particularly the ability to reallocate attention effectively.\n* **Reduced likelihood of drug use as young adults**：As young adults, these children were significantly less likely to have used drugs.\n* **Substantial difference in intellectual aptitude**：A significant difference in intellectual aptitude emerged: children who showed greater self-control at age four had substantially higher scores on tests of intelligence.\n\n### 2. University of Oregon Research on Cognitive Control and Intelligence Enhancement\n\n* **Intervention design**：A team of researchers at the University of Oregon explored the link between cognitive control and intelligence through an intervention involving five 40-minute sessions.\n* **Target population**：The intervention was administered to children aged four to six.\n* **Training method**：Children were exposed to various computer games specifically designed to demand attention and control.\n* **Specific exercise example**：In one exercise, children used a joystick to track a cartoon cat and move it to a grassy area while avoiding a muddy area.\n* **Progressive difficulty**：The grassy areas gradually shrank and the muddy area expanded over time, requiring progressively more precise control.\n* **Outcome 1 – Improved executive control**：The testers found that training attention improved executive control.\n* **Outcome 2 – Improved nonverbal intelligence scores**：Scores on nonverbal tests of intelligence also improved following the training.\n* **Long-term retention**：The improvement in intelligence scores was maintained for several months after the intervention ended.\n\n### 3. Genetic and Environmental Factors Influencing Attention Control\n\n* **Identification of specific genes**：Research by the same group identified specific genes involved in the control of attention.\n* **Impact of parenting techniques**：Parenting techniques were shown to affect the development of attention control.\n* **Connection between attention and emotion regulation**：There is a close connection between children’s ability to control their attention and their ability to control their emotions.\n\n### 4. Shane Frederick’s Cognitive Reflection Test (CRT) and Its Findings\n\n* **Test composition**：Shane Frederick constructed a Cognitive Reflection Test consisting of the bat-and-ball problem and two other questions.\n* **Question selection rationale**：The questions were chosen because they invite an intuitive answer that is both compelling and wrong.\n* **Low scorers on CRT**：Individuals who score very low on this test exhibit weak supervisory function of System 2.\n* **Cognitive behavior of low scorers**：They are prone to answer questions with the first idea that comes to mind and unwilling to invest the effort needed to check their intuitions.\n* **Tendency to accept System 1 suggestions**：These individuals are also prone to uncritically follow their intuitions about puzzles and are more likely to accept other suggestions from System 1.\n* **Behavioral traits of low scorers**：\n  * Impulsive\n  * Impatient\n  * Keen to receive immediate gratification\n\n### 5. Delay Discounting and Willingness to Pay in CRT Low Scorers vs. High Scorers\n\n| Scenario | Low Scorers (intuitive responders) | High Scorers (correct puzzle solvers) |\n|--------|----------------------------------|-------------------------------------|\n| **Preference between $3,400 this month and $3,800 next month** | 63% prefer $3,400 this month | Only 37% have the same preference for immediate smaller reward |\n| **Willingness to pay for overnight delivery of a book** | Willing to pay twice as much as high scorers | Lower willingness to pay for expedited delivery |\n\n### 6. Psychological Characterization of System 1 and System 2\n\n* **System 1 characteristics**：System 1 is impulsive and intuitive.\n* **System 2 capabilities**：System 2 is capable of reasoning and is cautious.\n* **System 2 limitation**：For some people, System 2 is also lazy.\n* **Implication of personality differences**：The findings suggest that the characters in our psychodrama have different “personalities,” reflecting variations in how System 1 and System 2 operate across individuals.",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 7.13,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1828, completion_tokens=900, total_tokens=2728, search_count=0, latency_ms=7127, error='')",
+        "compression_ratio": "20%"
+      },
+      {
+        "chunk_index": 30,
+        "start_page": 51,
+        "end_page": 51,
+        "chapter": "“He didn’t bother to check whether what he said made sense.",
+        "note": "### 1. Cognitive System 2 Weakness and Behavioral Indicators\n\n* **System 2 Weakness (Weak System 2)**：The phrase \"Weak System 2\" is used to describe an individual who exhibits poor self-control, impulsivity, and a tendency to respond immediately without reflective evaluation. This condition is characterized by a lack of ability to delay gratification and a failure to pause and assess whether thoughts or statements make sense before expressing them.\n\n* **Impulsivity in Speech**：The statement \"she tends to say the first thing that comes into her mind\" indicates a habitual pattern of unfiltered verbal expression, which reflects underdeveloped or fatigued System 2 functioning. This behavior suggests that the person does not engage in deliberate cognitive monitoring or editing of their internal thoughts prior to speaking.\n\n* **Delayed Gratification Deficit**：The observation that \"she probably also has trouble delaying gratification\" directly links weak System 2 to difficulties in resisting immediate impulses in favor of long-term benefits. This is a core feature of low executive control and is associated with poor decision-making in situations requiring patience and foresight.\n\n* **System 2 Fatigue as a Possible Cause**：The question \"Does he usually have a lazy System 2 or was he unusually tired?\" highlights two potential explanations for suboptimal cognitive performance: either a chronic trait (a generally inactive or underutilized System 2), or a temporary state of exhaustion (acute fatigue). This distinction emphasizes that weak System 2 behavior may stem from either enduring personality tendencies or situational factors such as mental fatigue.\n\n* **Contextual Interpretation of Behavior**：The example illustrates how observable behaviors—such as making impulsive statements or failing to verify coherence—can serve as indirect indicators of underlying System 2 weakness. These behaviors are not isolated incidents but reflect broader patterns of cognitive processing that rely on slow, effortful, and controlled thinking.",
+        "skipped": false,
+        "finish_reason_note": "generated via complete_async; max_tokens=8000",
+        "attempts": 1,
+        "elapsed_sec": 4.18,
+        "model": "qwen-flash-2025-07-28",
+        "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1265, completion_tokens=392, total_tokens=1657, search_count=0, latency_ms=4180, error='')",
+        "compression_ratio": "20%"
+      }
+    ]
+  }
+}

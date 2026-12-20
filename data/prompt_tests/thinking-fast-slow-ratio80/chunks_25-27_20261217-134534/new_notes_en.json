@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Cognitive Load and Self-Control\n\n- **System 1 dominance under load**: When System 2 is occupied (e.g., memorizing digits), System 1 exerts greater influence, increasing susceptibility to temptation (e.g., choosing chocolate cake over fruit salad).\n- **Cognitive busyness effects**: Impairs self-control, increases selfishness, sexist language use, and superficial social judgments.\n- **Mechanism**: Mental effort depletes a shared resource—**mental energy**—required for all forms of voluntary control (cognitive, emotional, physical).\n\n### Ego Depletion: Core Evidence\n\n- **Definition**: Reduced capacity for self-control after prior exertion.\n- **Key experiments**:\n  - Suppressing emotions during an emotional film → reduced physical stamina (shorter grip duration on dynamometer).\n  - Resisting tempting foods (radishes, celery) → earlier surrender on difficult cognitive tasks.\n- **Conclusion**: Effortful self-control is fatiguing; performance declines after initial exertion.\n\n### Conditions That Deplete Self-Control\n\n- Cognitive load (e.g., digit repetition)\n- Alcohol consumption\n- Sleep deprivation\n- Time-of-day mismatch (morning people impaired at night; vice versa)\n- Excessive task-monitoring anxiety (overthinking performance)\n\n### Core Principle\n\nSelf-control requires attention and effort.  \nControlling thoughts and behavior is a primary function of **System 2**.  \nAll self-regulatory efforts draw from a limited pool of mental energy.  \nDepletion occurs across domains due to conflict and suppression of natural impulses.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2419,
+      "completion_tokens": 318,
+      "total_tokens": 2737,
+      "search_count": 0,
+      "latency_ms": 3524,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### Ego Depletion and Self-Control\n\n**Core Mechanism**:  \nSystem 2 tasks requiring self-control deplete mental resources. This depletion is not merely cognitive load but involves reduced motivation—people feel unwilling to exert effort, even if capable.\n\n**Key Evidence**:  \n- Reduced persistence in handgrip task  \n- Poorer performance in logical reasoning  \n- Impulsive spending, dietary deviation, aggressive reactions  \n- Lower blood glucose during effortful tasks  \n\n**Glucose Hypothesis**:  \nMental effort consumes glucose; ego depletion correlates with drop in blood glucose. Analogous to muscle glucose use during sprinting.  \n→ Ingesting glucose reverses depletion effects (confirmed in experiments).\n\n**Experimental Proof**:  \nVolunteers interpreted body language while ignoring distracting words—self-control task causing depletion. After drinking glucose-rich lemonade, performance improved vs. placebo group.\n\n**Critical Distinction**:  \nEgo depletion ≠ cognitive busyness. Unlike memory load (e.g., holding six digits), effort can be restored by incentive or glucose. Motivation, not capacity, declines.\n\n**Conclusion**:  \nSelf-control draws on a limited resource (glucose-dependent). Depletion reduces willingness to persist, but can be reversed by energy replenishment or strong motivation.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2360,
+      "completion_tokens": 253,
+      "total_tokens": 2613,
+      "search_count": 0,
+      "latency_ms": 2589,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Glucose and Cognitive Depletion  \n- **Experiment**: Participants drank lemonade sweetened with glucose (half) or Splenda (other half).  \n- **Task**: Required overriding intuitive response to solve correctly.  \n- **Result**: Splenda group showed typical depletion effect (more errors); glucose group performed normally.  \n- **Conclusion**: Restoring brain glucose prevents performance decline due to ego depletion.  \n\n### Parole Decision Study (PNAS)  \n- **Participants**: 8 Israeli parole judges.  \n- **Procedure**: Reviewed cases in random order (~6 min each); default = denial (35% approved).  \n- **Data**: Approval rate plotted vs. time since last meal.  \n- **Pattern**:  \n  - Peaks at ~65% immediately after meals.  \n  - Drops steadily to near zero before next meal.  \n- **Explanation**: Fatigue and hunger lead judges to default to denial.  \n- **Robustness**: Alternative explanations ruled out; depletion effect confirmed.  \n\n### System 2 and Cognitive Control  \n- **Role**: Monitors and regulates thoughts/actions suggested by System 1.  \n- **Function**: Allows some impulses, suppresses or modifies others.  \n\n### Intuitive Puzzle  \n- A bat and ball cost $1.10.  \n- Bat costs $1 more than ball.  \n- **Intuitive answer**: Ball costs $0.10 (incorrect).  \n- **Correct answer**: Ball costs $0.05 (bat: $1.05).  \n- **Insight**: System 1 defaults to quick but flawed answer; System 2 needed for correction.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 2373,
+      "completion_tokens": 333,
+      "total_tokens": 2706,
+      "search_count": 0,
+      "latency_ms": 3390,
+      "error": ""
+    }
+  }
+]

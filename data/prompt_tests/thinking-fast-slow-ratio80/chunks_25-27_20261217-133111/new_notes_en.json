@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Ego Depletion: The Shared Mental Energy Model\n\n- **Core Concept**: Self-control, cognitive effort, and emotional regulation draw from a shared pool of mental energy.  \n- **Key Finding**: Voluntary effort across domains (cognitive, emotional, physical) is interdependent—exerting one depletes capacity for others.  \n- **Mechanism**: System 2 requires attention and effort to regulate thoughts and behavior; when taxed, self-control weakens.\n\n#### Evidence from Baumeister’s Experiments\n- **Emotional Suppression → Physical Fatigue**: Participants suppressing emotions during an emotional film later grip a dynamometer weaker, showing reduced stamina.\n- **Resisting Temptation → Cognitive Failure**: After resisting chocolate/cake while eating radishes, participants quit harder cognitive tasks sooner.\n- **Cognitive Load Mimics Depletion**: Memorizing digits (taxing System 2) increases preference for indulgent choices (e.g., chocolate cake), as System 1 dominates.\n\n#### Conditions That Deplete Self-Control\n- High cognitive load (e.g., memorizing digits)\n- Sleep deprivation\n- Alcohol consumption\n- Time-of-day mismatch (morning people impaired at night; vice versa)\n- Anxiety about performance (overthinking loads short-term memory)\n\n#### Limitations & Nuances\n- Not all self-control failures stem from depletion—contextual and motivational factors matter.\n- Depletion is not inevitable; willpower can be restored with rest or glucose (though evidence remains debated).\n- The effect is specific to tasks involving conflict or suppression of impulses.\n\n> **Conclusion**: Self-control is a limited resource requiring attention. Its failure results from depleted mental energy, not weakness of character.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 4786,
+      "completion_tokens": 344,
+      "total_tokens": 5130,
+      "search_count": 0,
+      "latency_ms": 3284,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### Ego Depletion and Mental Energy\n\n- **Core Concept**: Self-control relies on System 2, which is depleting and unpleasant; exertion reduces motivation, not just capacity.\n- **Key Evidence**: After self-control tasks, individuals show:\n  - Reduced persistence in physical tasks (e.g., handgrip)\n  - Poorer performance in cognitive/logical decisions\n  - Increased impulsivity (overspending, aggression, dietary deviation)\n- **Distinction from Cognitive Load**: Unlike mental busyness (e.g., holding digits), ego depletion involves loss of motivation—effort can be restored with strong incentives.\n- **Mechanism**: Effortful thinking and self-control consume glucose; blood glucose drops during such tasks.\n- **Metabolic Basis**: The brain uses more glucose than most organs; intense cognitive or self-regulatory work depletes glucose stores, analogous to muscle glycogen use in sprinting.\n- **Intervention**: Glucose ingestion reverses ego depletion effects. Multiple experiments confirm that consuming glucose restores self-control capacity after depletion.\n\n> *Note: This reflects Baumeister et al.'s findings; the effect is specific to self-control demands, not general mental effort.*",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 4727,
+      "completion_tokens": 244,
+      "total_tokens": 4971,
+      "search_count": 0,
+      "latency_ms": 3153,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Glucose and Cognitive Control\n\n- **Core finding**: Restoring glucose levels prevents performance decline in ego-depleted individuals.  \n- **Experiment**: Participants drank lemonade sweetened with glucose (half) or Splenda (other half). Both groups performed a task requiring suppression of intuitive responses.  \n- **Result**: Splenda group showed typical depletion effect (more errors); glucose group did not—performance remained stable.  \n- **Implication**: Brain glucose availability is critical for maintaining self-control and cognitive effort.  \n\n### Depletion Effects in Real-World Judgment\n\n- **Study**: Israeli parole judges’ decisions over a workday (n = 8, 1,112 cases).  \n- **Key data**:  \n  - Approval rate: ~65% immediately after meals (morning, lunch, afternoon breaks).  \n  - Declines steadily to ~0% just before next meal.  \n  - Default decision: denial (only 35% approvals overall).  \n- **Conclusion**: Fatigue and hunger increase reliance on default (deny) response; cognitive resources deplete over time without replenishment.  \n- **Robustness**: Authors ruled out alternative explanations (e.g., case difficulty, time of day).  \n\n### System 2 as Cognitive Monitor\n\n- **Function**: Suppresses or modifies impulses generated by System 1.  \n- **Example puzzle (intuitive trap)**:  \n  > A bat and ball cost $1.10. The bat costs $1 more than the ball.  \n  > How much does the ball cost?  \n  - **Intuitive answer**: $0.10 (incorrect).  \n  - **Correct answer**: $0.05 (bat = $1.05, ball = $0.05).  \n  - **Mechanism**: System 2 must override automatic System 1 response.  \n\n> *Note: Pupil dilation and heart rate increases may reflect momentary arousal linked to glucose depletion, but causal links require further research.*",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 4740,
+      "completion_tokens": 412,
+      "total_tokens": 5152,
+      "search_count": 0,
+      "latency_ms": 4176,
+      "error": ""
+    }
+  }
+]

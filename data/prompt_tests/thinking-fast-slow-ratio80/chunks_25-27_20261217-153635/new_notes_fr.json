@@ -1,0 +1,63 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Autocontrôle & Épuisement\nL’autocontrôle exige attention/effort (Système 2). La charge cognitive le mine, favorisant le Système 1 (gâteaux, jugements égoïstes). Mécanisme : efforts cognitifs, émotionnels et physiques puisent partiellement dans un réservoir commun. Tâches successives → *ego depletion* : effort antérieur réduit capacité suivante.\nPreuves (Baumeister) : réprimer ses émotions face à un film diminue la tenue en force ; résister aux biscuits en mangeant des radis accélère l’abandon cognitif. L’épuisement survient dès qu’il faut supprimer une tendance naturelle (ex. : éviter les ours blancs).",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash-2026-07-15",
+      "prompt_tokens": 965,
+      "completion_tokens": 5039,
+      "total_tokens": 6004,
+      "search_count": 0,
+      "latency_ms": 50247,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+    "skip_code": "service_unavailable",
+    "skip_chars": 0,
+    "error": "LLMError: 网络错误：",
+    "usage": ""
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Effets de l'épuisement\n- **Expérience glucose** : La boisson sucrée au glucose (vs Splenda) a empêché la détérioration de la performance sur une tâche nécessitant de contredire l'intuition, confirmant que restaurer le sucre cérébral prévient l'épuisement.\n- **Étude des juges israéliens** : 8 juges de libération conditionnelle ont examiné des dossiers au hasard (moy. 6 min, décision par défaut : refus, taux d'approbation global 35 %). Le taux d'approbation chute de 65 % juste après un repas à près de 0 % avant le suivant. La fatigue et la faim poussent vers la décision par défaut.\n\n### Système 2 paresseux\n- **Fonction** : Le Système 2 surveille et contrôle les pensées et actions suggérées par le Système 1, permettant leur expression ou leur suppression/modification.\n- **Exemple** : « Une batte et une balle coûtent 1,10 $. La batte coûte un dollar de plus que la balle. » (Invitation à écouter l'intuition).",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "tongyi-xiaomi-analysis-flash",
+      "prompt_tokens": 926,
+      "completion_tokens": 257,
+      "total_tokens": 1183,
+      "search_count": 0,
+      "latency_ms": 1644,
+      "error": ""
+    }
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "chunk_index": 0,
+    "start_page": 5,
+    "end_page": 5,
+    "chapter": "15. Linda: Less is More",
+    "note": "SKIP",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 0.22,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1399, completion_tokens=1, total_tokens=1400, search_count=0, latency_ms=221, error='')"
+  },
+  {
+    "chunk_index": 1,
+    "start_page": 6,
+    "end_page": 6,
+    "chapter": "32. Keeping Score",
+    "note": "SKIP",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 0.3,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1324, completion_tokens=1, total_tokens=1325, search_count=0, latency_ms=303, error='')"
+  },
+  {
+    "chunk_index": 2,
+    "start_page": 7,
+    "end_page": 7,
+    "chapter": "Introduction",
+    "note": "### 1. Author's Intended Audience and Purpose\n\n- **Intended Setting**：The author envisions the \"proverbial office watercooler\" as the primary context where readers would benefit from engaging with the book.\n- **Purpose of the Book**：To enrich the vocabulary people use when discussing judgments and choices—whether about colleagues’ decisions, company policies, or investment behavior.\n- **Motivation for Gossip Awareness**：The author argues that people naturally find it easier and more enjoyable to identify others' mistakes than to recognize their own cognitive errors.\n- **Challenge of Self-Reflection**：Questioning one’s own beliefs and desires is difficult in general, and especially so when it is most needed.\n- **Value of Others’ Perspectives**：The quality and content of anticipated judgments from friends and colleagues matter significantly, as they influence self-evaluation.\n- **Power of Informed Gossip**：The expectation of being subject to intelligent, informed gossip serves as a stronger motivator for serious self-criticism than abstract resolutions like New Year’s goals to improve decision-making at work or home.\n\n### 2. Analogy to Medical Diagnosis\n\n- **Diagnostician’s Requirement**：A good physician must acquire a large set of diagnostic labels for diseases, each tied to a comprehensive understanding of:\n  - The illness itself\n  - Its symptoms\n  - Possible antecedents and causes\n  - Potential developments and consequences\n  - Available interventions (cure or mitigation)\n- **Learning Medicine as Learning Language**：Mastering medicine involves mastering the language of medicine—the precise terminology and conceptual frameworks necessary for accurate diagnosis.\n- **Parallel in Judgment and Choice**：Similarly, deeper understanding of human judgment and decision-making requires a richer, more precise vocabulary than everyday language provides.\n\n### 3. Systematic Errors and Cognitive Biases\n\n- **Existence of Patterns in Errors**：The author posits that there are distinctive, recurring patterns in the errors people make during judgment and choice.\n- **Definition of Bias**：Systematic errors in thinking are known as biases.\n- **Predictable Recurrence**：Biases recur predictably under specific circumstances.\n- **Example: Halo Effect**：\n  - **Scenario**：A handsome and confident speaker walks onto the stage.\n  - **Expected Judgment**：The audience will judge his comments more favorably than they merit.\n  - **Label**：This pattern is known as the *halo effect*.\n  - **Benefit of Labeling**：Having a diagnostic label like “halo effect” makes it easier to anticipate, recognize, and understand such biased judgments.\n\n### 4. Nature of Conscious Thought and Mental Processes\n\n- **Common Belief About Mind**：Most people believe they know what is going on in their minds, assuming thoughts arise in an orderly, conscious sequence—one thought leading logically to another.\n- **Reality of Mental Processes**：This orderly, conscious progression is not the only way the mind works, nor is it the typical mode of operation.\n- **Spontaneous Emergence of Thoughts**：Most impressions and thoughts enter conscious experience without the individual knowing how or why they arose.\n- **Examples of Untraceable Cognition**：\n  - You cannot trace how you came to believe there is a lamp on the desk in front of you.\n  - You cannot explain how you detected a hint of irritation in your spouse’s voice over the phone.\n  - You cannot account for how you formed the belief that someone is angry with you.",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 5.85,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1798, completion_tokens=720, total_tokens=2518, search_count=0, latency_ms=5853, error='')"
+  },
+  {
+    "chunk_index": 3,
+    "start_page": 8,
+    "end_page": 8,
+    "chapter": "you managed to avoid a threat on the road before you became consciously",
+    "note": "### 1. Unconscious Mental Processing and Intuition\n\n- **Unconscious Cognitive Work**：The mental processes that generate impressions, intuitions, and many decisions operate silently in the mind, often before conscious awareness.\n- **Role of Intuition in Daily Life**：Most people rely on impressions and feelings to guide their actions and judgments during everyday life, and this reliance is typically justified by confidence in intuitive beliefs and preferences.\n- **Intuitive Confidence vs. Accuracy**：Confidence in intuition is not always accurate; people can be highly confident even when wrong, and an external observer is more likely to detect errors than the individual themselves.\n\n### 2. Focus on Judgment Errors and Their Significance\n\n- **Purpose of Discussing Biases**：The discussion of biases in intuition is not meant to diminish human intelligence, just as medical texts discussing diseases do not deny good health.\n- **Prevalence of Correct Judgments**：Most people are healthy most of the time, and most of our judgments and actions are appropriate most of the time.\n- **Goal for Watercooler Conversations**：To improve the ability to identify and understand errors in judgment and choice—both in others and eventually in oneself—by developing a richer and more precise language to discuss them.\n- **Potential for Intervention**：In at least some cases, an accurate diagnosis of judgment errors may suggest interventions that can limit the damage caused by poor judgments and choices.\n\n### 3. Origins of the Author’s Understanding of Judgment and Decision Making\n\n- **Foundational Influence of Psychological Discoveries**：The book presents the author’s current understanding of judgment and decision making, shaped by psychological discoveries over recent decades.\n- **Key Moment in 1969**：The central ideas trace back to a pivotal day in 1969 when the author invited Amos Tversky to speak at a seminar he was teaching in the Department of Psychology at the Hebrew University of Jerusalem.\n- **Amos Tversky’s Reputation**：Tversky was regarded as a rising star in decision research and widely considered one of the most intelligent individuals anyone had ever met.\n- **Personal Traits of Amos Tversky**：\n  - Brilliant, voluble, and charismatic.\n  - Possessed a perfect memory for jokes.\n  - Exceptional ability to use humor effectively to make points.\n  - Never made social interactions dull; his presence was always energizing.\n- **Age at Time of Seminar**：Amos Tversky was thirty-two years old; the author was thirty-five.\n\n### 4. The Seminal Research Question Posed by Amos Tversky\n\n- **Research Inquiry**：Amos presented ongoing research from the University of Michigan asking: Are people good intuitive statisticians?\n- **Analogy with Language Acquisition**：The question drew a parallel with intuitive grammar—children as young as four effortlessly follow grammatical rules in speech without knowing those rules exist.\n- **Initial Findings Reported by Amos**：People show a qualified yes in their intuitive grasp of basic statistical principles.\n- **Outcome of Seminar Debate**：After a lively discussion, the author and participants concluded that a qualified no was a better answer than a qualified yes.",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 5.89,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1806, completion_tokens=659, total_tokens=2465, search_count=0, latency_ms=5886, error='')"
+  },
+  {
+    "chunk_index": 4,
+    "start_page": 9,
+    "end_page": 9,
+    "chapter": "answer.",
+    "note": "SKIP",
+    "model": "qwen-flash-2025-07-28",
+    "elapsed_sec": 0.35,
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1848, completion_tokens=1, total_tokens=1849, search_count=0, latency_ms=351, error='')"
+  }
+]

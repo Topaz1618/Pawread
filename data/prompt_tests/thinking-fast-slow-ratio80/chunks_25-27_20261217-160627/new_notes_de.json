@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "**Selbstkontrolle erfordert Aufmerksamkeit und Anstrengung.**  \nSystem 1 wirkt stärker, wenn System 2 beschäftigt ist.  \nZahlen merken schwächt Selbstkontrolle.  \n\n**Ego depletion:** Willenskraft verbraucht mentale Energie.  \nBaumeister-Experimente zeigen: Emotionen, kognitive oder physische Anstrengung erschöpfen dieselbe Ressource.  \nBeispiele: Emotionen unterdrücken, ungesunde Lebensmittel widerstehen.  \n\n**Ergebnisse:**  \n- Kognitive Belastung → Selbstsucht  \n- Schlafmangel, Alkohol → Schwächung  \n- Angst vor Leistung → Aufmerksamkeitsschaden  \n\n**Fazit:** Selbstkontrolle = System 2-Aufgabe.  \nKONZEPT: Selbstkontrolle benötigt Aufwand.  \nSchlüsselbegriff: Ego depletion (Ego-Erschöpfung).",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash",
+      "prompt_tokens": 871,
+      "completion_tokens": 226,
+      "total_tokens": 1097,
+      "search_count": 0,
+      "latency_ms": 2247,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash-1017",
+      "prompt_tokens": 824,
+      "completion_tokens": 4001,
+      "total_tokens": 4825,
+      "search_count": 0,
+      "latency_ms": 26815,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "Glukose vs. Splenda: Teilnehmer lösten Aufgaben mit intuitiven Fehlern. Splenda-Gruppe zeigte Erschöpfung (Ego-Depletion); Glukose-Gruppe nicht. Zuckerzufuhr verhinderte Leistungsabfall. Offene Frage: Verursachen glukosesenkende Aufgaben auch Erregung (Pupille, Herzfrequenz)?\n\nRichterstudie: 8 israelische Richter prüften Anträge (~6 Min./Fall). Standard: Ablehnung (35 % Gesamt). Rate stieg nach Mahlzeit auf ~65 %, sank über ~2 h bis vor Pause auf ~0 %. Erklärung: Müdigkeit/Hunger fördern Rückfall zum Standard.\n\nSystem 2: Kontrolliert von System 1 vorgeschlagene Gedanken/Handlungen. Lässt einige zu, unterdrückt/modifiziert andere.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash-2026-07-15",
+      "prompt_tokens": 837,
+      "completion_tokens": 12750,
+      "total_tokens": 13587,
+      "search_count": 0,
+      "latency_ms": 110545,
+      "error": ""
+    }
+  }
+]

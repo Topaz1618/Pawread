@@ -1,0 +1,63 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "say I’ll remember what soft drink Simon Cowell was sipping as he leaned",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "笔记生成服务暂不可用，请稍后重试或联系 support。",
+    "skip_code": "service_unavailable",
+    "skip_chars": 0,
+    "error": "LLMError: 网络错误：",
+    "usage": ""
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "only toward traditional thirty-second ad spots (though in 2006 Ford",
+    "chapter_title": "only toward traditional thirty-second ad spots (though in 2006 Ford",
+    "chapter_title_zh": "",
+    "note": "首个评估十亿美元广告产品效果的研究：SST 装备（头戴电极、护目镜）测试传统 30 秒广告。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.5-flash",
+      "prompt_tokens": 529,
+      "completion_tokens": 6080,
+      "total_tokens": 6609,
+      "search_count": 0,
+      "latency_ms": 55885,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "placement industry. The electrodes had been positioned over specific",
+    "chapter_title": "placement industry. The electrodes had been positioned over specific",
+    "chapter_title_zh": "",
+    "note": "### 《Why We Buy》第 45页\n研究团队将电极置于受试者大脑特定区域，通过玻璃隔板远程实时监测脑电波。SST可测量情绪参与度、记忆及吸引/排斥反应。正如Silberstein教授所言，SST揭示了“大脑各部分如何相互交流”。\n\n### 电影中的产品植入\n自电影诞生之初，产品植入便已存在。早期影片中即出现Lever兄弟的阳光肥皂广告。1930年代起，产品植入开始蓬勃发展。例如，《疤面煞星》（1932）中，White Owl雪茄赞助25万美元广告，并要求主演Paul Muni在片中吸烟。至1940年代中期，华纳兄弟电影中的厨房常配备崭新的通用电气冰箱，爱情故事结局也常以DeBeers钻石象征永恒爱意收尾。\n\n### 现代产品植入的起源\n现代意义上的产品植入可追溯至经典科幻片《E.T.外星人》。影片讲述孤独男孩Elliott发现森林中的神秘生物，并用Hershey’s Reese’s Pieces糖果引其现身的情节。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-mt-flash",
+      "prompt_tokens": 920,
+      "completion_tokens": 247,
+      "total_tokens": 1167,
+      "search_count": 0,
+      "latency_ms": 1239,
+      "error": ""
+    }
+  }
+]

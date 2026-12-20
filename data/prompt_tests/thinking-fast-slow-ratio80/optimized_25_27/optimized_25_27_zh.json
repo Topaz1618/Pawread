@@ -1,0 +1,44 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "note": "### 1. 认知负荷对行为的影响\n\n* **认知负荷（Cognitive Load）**：当心智处于高负荷状态（如记忆并重复数字）时，System 2（控制型思维）的调控能力下降，导致 System 1（直觉型思维）占据主导，从而更易选择诱惑性选项（如巧克力蛋糕），且表现出更强的自私倾向、性别刻板语言及表面化社会判断。\n* **自我控制依赖注意力与努力**：所有形式的自我控制——认知、情绪或身体层面——均需消耗有限的心理能量，其本质是 System 2 的任务。\n\n### 2. 自我控制的共用能量池与自我耗竭现象\n\n* **共享心理能量池（Shared Mental Energy Pool）**：心理学家 Roy Baumeister 及其团队通过系列实验证实，认知、情绪与体力上的自愿努力均部分依赖同一心理能量资源。\n* **自我耗竭（Ego Depletion）**：先前执行意志力任务后，个体在后续任务中表现出更低的自控能力。该现象已被反复验证。\n\n| 实验情境 | 结果 |\n| --- | --- |\n| 抑制对情绪影片的反应 | 后续在耐力测试中（持续握持测力计）坚持时间缩短，表明对疼痛的忍耐力下降 |\n| 先食用健康食物（如萝卜、芹菜）并抵制甜食诱惑 | 后续面对困难认知任务时更早放弃 |\n\n### 3. 导致自我耗竭的常见情境\n\n* **抑制自然倾向的任务均会耗竭自我控制资源**，包括：\n  * 避免思考“白熊”（白熊悖论）\n  * 抑制对感人影片的情绪反应\n  * 在任务中过度关注自身表现而产生焦虑思绪\n  * 饮酒、睡眠不足、非惯常时段活动（如晨型人夜间工作、夜型人清晨工作）",
+    "skipped": false,
+    "attempts": 2,
+    "elapsed_sec": 3.57,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1569, completion_tokens=422, total_tokens=1991, search_count=0, latency_ms=3569, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "note": "",
+    "skipped": true,
+    "attempts": 2,
+    "elapsed_sec": 0,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "note": "### 1. 葡萄糖补充对认知耗竭的影响\n\n* **葡萄糖干预实验**：将参与者分为两组，一组饮用含葡萄糖的柠檬水，另一组饮用含 Splenda（人工甜味剂）的柠檬水。\n* **任务设计**：所有参与者需完成一项需要克服直觉反应才能得出正确答案的任务。\n* **结果对比**：\n  * **Splenda 组**：表现出典型的认知耗竭效应，错误率显著升高。\n  * **葡萄糖组**：未出现耗竭效应，表现维持正常水平。\n* **结论**：脑内可用葡萄糖水平的恢复可防止认知功能下降。\n\n### 2. 判断中的耗竭效应：以色列假释法官研究\n\n| 变量 | 数据与发现 |\n|------|-----------|\n| **研究对象** | 8 名以色列假释法官 |\n| **工作模式** | 每日连续审查假释申请，平均每个案件处理时间约 6 分钟 |\n| **默认决策** | 否决（仅 35% 的请求被批准） |\n| **关键时间点** | 记录每次判决的时间及三次进食时间（早间、午餐、下午） |\n| **审批率变化趋势** | \n  - **餐后**：审批率骤升至约 65%  \n  - **餐后 2 小时左右**：审批率持续下降，接近零  \n  - **临近下一次进食前**：审批率趋近于零 |\n\n* **解释**：疲劳与饥饿共同导致法官倾向于采用默认的“否决”策略，而非深入评估个案。\n* **验证**：研究者排除了多种替代解释，确认该现象与生理状态相关。\n\n### 3. 系统 2 的监控功能\n\n* **系统 2 的核心作用**：监控并控制由系统 1 提出的思维与行为倾向，决定是否直接表达、抑制或修改这些反应。\n* **示例问题**（不需解答）：\n  - 一个球拍和一个球共 1.10 美元。\n  - 球拍比球贵 1 美元。\n  - 球的价格是多少？",
+    "skipped": false,
+    "attempts": 1,
+    "elapsed_sec": 3.46,
+    "model": "qwen-flash-2025-07-28",
+    "usage": "LLMUsage(model='qwen-flash-2025-07-28', prompt_tokens=1522, completion_tokens=483, total_tokens=2005, search_count=0, latency_ms=3462, error='')",
+    "compression_ratio": "80%",
+    "prompt_sha256": "3240e8b5b23bc3b93f17379c99be982982a15bde793b5915b557477f74877498"
+  }
+]

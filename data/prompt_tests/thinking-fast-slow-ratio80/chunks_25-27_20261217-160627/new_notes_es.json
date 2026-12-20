@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-mt-flash",
+      "prompt_tokens": 871,
+      "completion_tokens": 456,
+      "total_tokens": 1327,
+      "search_count": 0,
+      "latency_ms": 2351,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash",
+      "prompt_tokens": 824,
+      "completion_tokens": 4000,
+      "total_tokens": 4824,
+      "search_count": 0,
+      "latency_ms": 21377,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "Reducción del 80% ya presupuestada.\n\nEstudio con limonada: glucosa vs Splenda. Los bebedores de Splenda mostraron agotamiento; los de glucosa, no. Restaurar el azúcar cerebral previno el deterioro del rendimiento. Falta investigación para saber si las tareas que agotan glucosa causan también la activación momentánea (pupila y ritmo cardíaco).\n\nDemostración perturbadora de efectos de agotamiento en el juicio. Ocho jueces de libertad condicional en Israel revisaron solicitudes aleatoriamente, 6 min cada una. La decisión por defecto es denegar (solo 35% aprobadas). La proporción de aprobaciones sube tras cada comida (65%) y cae hasta cero antes de la siguiente. La fatiga y el hambre llevan a la posición predeterminada de denegar.\n\nSistema 2 monitorea y controla pensamientos y acciones \"sugeridos\" por el Sistema 1. Ejemplo: un bate y una pelota cuestan $1.10; el bate cuesta $1 más que la pelota. ¿Cuánto cuesta la pelota?",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "tongyi-xiaomi-analysis-flash",
+      "prompt_tokens": 839,
+      "completion_tokens": 247,
+      "total_tokens": 1086,
+      "search_count": 0,
+      "latency_ms": 1682,
+      "error": ""
+    }
+  }
+]

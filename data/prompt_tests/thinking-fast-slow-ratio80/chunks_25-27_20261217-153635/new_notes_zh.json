@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 认知负荷与自我控制\n认知忙碌时，系统2注意力分散，系统1主导行为，更易选高糖食物、表现自私或刻板。自我控制需专注与努力，属系统2任务；醉酒、熬夜、作息错位或焦虑同样削弱自控。\n### 自我损耗（Ego Depletion）\nBaumeister实验证实：认知、情绪与体力等自愿努力共享同一心理能量池。连续任务会耗尽该资源。抑制情绪会降低握力耐力；抗拒美食诱惑会缩短后续认知任务坚持时间。凡需压制本能倾向的冲突情境均导致自我损耗。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.7-flash",
+      "prompt_tokens": 966,
+      "completion_tokens": 4050,
+      "total_tokens": 5016,
+      "search_count": 0,
+      "latency_ms": 32683,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 自我损耗 (Ego Depletion)\nSystem 2 高需求活动需自控，导致损耗且不愉快。\n迹象：饮食偏差、冲动消费、攻击性、耐力认知下降。\n损耗部分为动机丧失，非单纯认知负荷。\n强激励可抵抗，但短时记忆任务难靠增加努力克服。\nBaumeister 证实：脑力活动消耗葡萄糖。\n自控时血糖降，类比跑步耗肌糖。\n实验确认：摄入葡萄糖可抵消损耗。\n（例：忽略屏幕文字属自控任务）",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.5-flash",
+      "prompt_tokens": 908,
+      "completion_tokens": 9230,
+      "total_tokens": 10138,
+      "search_count": 0,
+      "latency_ms": 91053,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 阅读笔记\n\n**原文核心观点：**\n- **糖分与认知表现**：血糖水平下降会导致判断力受损，如以色列假释法官实验所示。葡萄糖能恢复认知功能。\n- **系统2的作用**：系统2监控并控制系统1的直觉反应，避免错误。\n\n**关键证据：**\n- 假释法官研究：法官在进食后批准率高，之后逐渐下降至接近0，表明疲劳和饥饿影响决策。\n- 简单谜题：球的价格为5美分（需抑制直觉）。\n\n**结论：**\n糖分补充可缓解认知衰退，系统2对系统1的监控至关重要。",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-mt-flash",
+      "prompt_tokens": 941,
+      "completion_tokens": 144,
+      "total_tokens": 1085,
+      "search_count": 0,
+      "latency_ms": 850,
+      "error": ""
+    }
+  }
+]

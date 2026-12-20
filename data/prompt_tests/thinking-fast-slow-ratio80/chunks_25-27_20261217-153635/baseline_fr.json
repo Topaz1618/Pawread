@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 1. Influence of Cognitive Load on Behavior\n\n- **Système 1 (System 1)** : Lorsque le cerveau est chargé de tâches cognitives (comme mémoriser et répéter des chiffres), il a plus d’influence sur le comportement, et il est particulièrement attiré par les choses sucrées.\n- **Effet de charge cognitive** : Les personnes sous charge cognitive sont plus susceptibles de faire des choix égoïstes, utiliser un langage sexiste, et porter des jugements superficiels dans des situations sociales.\n\n### 2. Facteurs Affectant le Contrôle de Soi\n\n- **Charge mentale** : La charge mentale n’est pas la seule cause du contrôle de soi affaibli ; d’autres facteurs comme une consommation modérée d’alcool ou une nuit sans sommeil ont également cet effet.\n- **Rythme circadien** : Le contrôle de soi des personnes habituées à se lever tôt est diminué la nuit, tandis que l’inverse est vrai pour celles qui sont habituées à être actives tard le soir.\n- **Anxiété liée aux performances** : Une trop grande préoccupation sur la manière dont on effectue une tâche peut perturber les performances en chargeant la mémoire à court terme avec des pensées anxieuses inutiles.\n- **Conclusion générale** : Le contrôle de soi nécessite de l’attention et de l’effort. Cela signifie que contrôler ses pensées et comportements est une tâche effectuée par le **Système 2 (System 2)**.\n\n### 3. Recherche sur la Dépense Énergétique du Contrôle de Soi\n\n- **Études de Roy Baumeister** : Des expériences menées par le psychologue Roy Baumeister et ses collègues montrent clairement que tous les types d’efforts volontaires – cognitifs, émotionnels ou physiques – s’appuient au moins partiellement sur une ressource énergétique mentale commune.\n- **Approche expérimentale** : Ces expériences impliquent des tâches successives plutôt qu’alternatives.\n\n### 4. Phénomène de Dépense de l’Ego (Ego Depletion)\n\n- **Définition** : Le phénomène est appelé **ego depletion**, qui indique que l’effort de volonté ou le contrôle de soi est fatigant.\n- **Exemple classique** : Dans une démonstration typique, les participants instruits pour réprimer leur réaction émotionnelle face à un film émouvant réussissent moins bien lors d’un test ultérieur de stamina physique (durée pendant laquelle ils peuvent maintenir une forte prise sur un dynamomètre malgré la douleur croissante).\n- **Conséquence** : L’effort émotionnel initial réduit la capacité à résister à la douleur de la contraction musculaire prolongée, entraînant une surrendition plus rapide chez les personnes « épuisées » (ego-depleted).\n\n### 5. Expérience sur la Résistance à la Tentation\n\n- **Tâche initiale** : Les participants doivent manger des aliments vertueux comme des radis et du persil tout en résistant à la tentation de manger du chocolat ou des biscuits riches.\n- **Résultat** : Plus tard, ces personnes abandonnent plus rapidement qu’à l’accoutumée lorsqu’elles sont confrontées à une tâche cognitive difficile.\n  \n### 6. Liste des Situations Provoquant la Dépense de Contrôle de Soi\n\n- **Contextes impliquant conflit et suppression de tendances naturelles** :\n  - Éviter de penser à des ours blancs (**avoiding the thought of white bears**)\n  - Inhiber la réponse émotionnelle à un film inspirant (**inhibiting the emotional response to a stirring film**)",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash-2025-07-28",
+      "prompt_tokens": 1708,
+      "completion_tokens": 890,
+      "total_tokens": 2598,
+      "search_count": 0,
+      "latency_ms": 7856,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "",
+    "chapter_title_zh": "",
+    "note": "",
+    "skipped": true,
+    "skip_reason": "模型判定为装饰性内容",
+    "skip_code": "decorative",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash-1017",
+      "prompt_tokens": 1576,
+      "completion_tokens": 4001,
+      "total_tokens": 5577,
+      "search_count": 0,
+      "latency_ms": 22079,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 1. Effet de l’ego-depletion (épuisement de l’ego) et rôle du glucose\n\n* **Protocole de la boisson** : la limonade était sucrée avec du **glucose** pour la moitié des participants et avec du **Splenda** pour l’autre moitié.\n* **Tâche ultérieure** : tous les participants recevaient ensuite une tâche dans laquelle ils devaient surmonter une réponse intuitive pour obtenir la bonne réponse.\n* **Erreur intuitive et épuisement de l’ego** : les erreurs intuitives sont normalement beaucoup plus fréquentes chez les personnes **ego-depleted** (épuisées par l’ego).\n* **Résultat attendu chez les buveurs de Splenda** : les buveurs de **Splenda** ont montré l’effet d’épuisement attendu.\n* **Résultat chez les buveurs de glucose** : les buveurs de **glucose** n’ont pas été épuisés.\n* **Interprétation du glucose** : le rétablissement du niveau de sucre disponible dans le cerveau avait empêché la détérioration des performances.\n* **Question restant à établir** : il faudra du temps et beaucoup de recherches supplémentaires pour déterminer si les tâches qui provoquent une **glucose-depletion** (épuisement du glucose) provoquent aussi l’**arousal momentané** (éveil momentané) qui se reflète dans des augmentations de la taille des pupilles et de la fréquence cardiaque.\n\n| Groupe | Boisson | Effet observé |\n| --- | --- | --- |\n| Buveurs de **Splenda** | limonade sucrée au **Splenda** | effet d’épuisement attendu ; erreurs intuitives plus fréquentes |\n| Buveurs de **glucose** | limonade sucrée au **glucose** | pas d’épuisement ; détérioration des performances empêchée |\n\n### 2. Démonstration troublante de l’épuisement dans le jugement : étude sur des juges de libération conditionnelle\n\n* **Publication** : une démonstration troublante des effets de l’épuisement dans le jugement a récemment été rapportée dans les **Proceedings of the National Academy of Sciences**.\n* **Participants** : les participants, qui participaient à l’étude à leur insu, étaient **huit juges de libération conditionnelle en Israël**.\n* **Activité des juges** : ils passent des journées entières à examiner des demandes de libération conditionnelle.\n* **Ordre des cas** : les cas sont présentés dans un ordre aléatoire.\n* **Temps passé par cas** : les juges passent peu de temps sur chaque cas, en moyenne **6 minutes**.\n* **Décision par défaut** : la décision par défaut est le refus de la libération conditionnelle.\n* **Taux global d’approbation** : seulement **35 %** des demandes sont approuvées.\n* **Enregistrements** : l’heure exacte de chaque décision est enregistrée, ainsi que les heures des trois pauses alimentaires des juges dans la journée : la pause du matin, le déjeuner et la pause de l’après-midi.\n* **Analyse des auteurs** : les auteurs de l’étude ont tracé la proportion de demandes approuvées en fonction du temps écoulé depuis la dernière pause alimentaire.\n* **Effet après chaque repas** : la proportion augmente brusquement après chaque repas, quand environ **65 %** des demandes sont accordées.\n* **Effet avant le repas suivant** : pendant environ deux heures jusqu’au prochain repas des juges, le taux d’approbation baisse régulièrement, jusqu’à environ **zéro** juste avant le repas.\n* **Réaction des auteurs face au résultat** : comme on pouvait s’y attendre, c’est un résultat déplaisant, et les auteurs ont soigneusement vérifié de nombreuses explications alternatives.\n* **Meilleure explication possible des données** : la meilleure explication possible des données apporte une mauvaise nouvelle : les juges fatigués et affamés ont tendance à retomber sur la position par défaut plus facile, qui consiste à refuser les demandes de libération conditionnelle.\n* **Facteurs impliqués** : la fatigue et la faim jouent probablement toutes deux un rôle.\n\n| Élément | Détail |\n| --- | --- |\n| **Participants** | huit juges de libération conditionnelle en Israël |\n| **Tâche** | examiner des demandes de libération conditionnelle pendant des journées entières |\n| **Ordre des cas** | ordre aléatoire |\n| **Durée moyenne par cas** | 6 minutes |\n| **Décision par défaut** | refus de la libération conditionnelle |\n| **Taux global d’approbation** | 35 % |\n| **Pauses alimentaires enregistrées** | pause du matin, déjeuner, pause de l’après-midi |\n| **Taux d’approbation après chaque repas** | environ 65 % |\n| **Taux d’approbation juste avant le repas suivant** | environ zéro |\n| **Explication retenue** | les juges fatigués et affamés recourent à la décision par défaut plus facile : refuser |\n\n### 3. The Lazy System 2 (System 2 paresseux)\n\n* **Fonction principale du System 2** : l’une des principales fonctions du **System 2** est de surveiller et de contrôler les pensées et les actions « suggérées » par le **System 1**.\n* **Sort des suggestions du System 1** : le **System 2** permet à certaines suggestions de s’exprimer directement dans le comportement, tandis qu’il en supprime ou en modifie d’autres.\n\n| Élément | Rôle |\n| --- | --- |\n| **System 1** | suggère des pensées et des actions |\n| **System 2** | surveille et contrôle les suggestions du **System 1** |\n| **Conséquences possibles** | certaines suggestions sont exprimées directement dans le comportement ; d’autres sont supprimées ou modifiées |\n\n* **Exemple de puzzle simple** : un puzzle simple est présenté comme exemple.\n* **Consigne pour le lecteur** : il ne faut pas essayer de le résoudre, mais écouter son intuition.\n* **Énoncé du puzzle** : une batte et une balle coûtent **1,10 $**.\n* **Relation de prix** : la batte coûte **1 $** de plus que la balle.\n* **Question posée** : combien coûte la balle ?",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.8-flash",
+      "prompt_tokens": 1664,
+      "completion_tokens": 3752,
+      "total_tokens": 5416,
+      "search_count": 0,
+      "latency_ms": 32234,
+      "error": ""
+    }
+  }
+]

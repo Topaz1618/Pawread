@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### 자아통제와 인지하중\n\n- **인지도가 높을 때** (예: 숫자 외우기) 자아통제가 약해지고, **시스템1**(감정적/직관적)이 더 큰 영향을 미친다.\n- **인지하중**(예: 숫자 외우기, 과도한 걱정)은 자아통제를 약화시켜 **자기 중심적 선택**, **성차별적 언어 사용**, **표면적 판단**을 유도한다.\n- **자아통제는 주의와 노력이 필요**하며, 이는 **시스템2**의 역할이다.\n\n#### 에고 소진(Ego Depletion)\n- **로이 바우미스터**(Roy Baumeister) 실험에 따르면, **의도적인 노력**(인지, 감정, 신체)은 모두 **공유되는 정신적 에너지**를 소모한다.\n- **자아통제는 피로를 초래**하며, 다음 도전에서 **자신을 통제하는 능력이 줄어든다**.\n  - 예: 감정 억제 → 다음 테스트에서 근육 지속 테스트 실패\n  - 예: 건강한 음식 섭취 → 이후 어려운 인지 작업에서 쉽게 포기\n\n#### 자아통제 소진 상황\n- 감정 억제\n- 자극적인 영화에 대한 감정 반응 억제\n- 흰 곰 생각 회피\n- 불필요한 걱정\n\n> 자아통제는 정신적 에너지를 필요로 하며, 그 에너지는 한정되어 있다.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3-coder-flash",
+      "prompt_tokens": 984,
+      "completion_tokens": 383,
+      "total_tokens": 1367,
+      "search_count": 0,
+      "latency_ms": 3419,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### 자아 고갈\nSystem 2 고부하 활동은 자기통제를 요하며, 그 발휘는 고갈·불쾌를 낳는다. 자아 고갈(ego depletion)은 인지 부하(cognitive load)와 달리 적어도 부분적으로 동기 상실이다. 자아 고갈은 인지적 바쁨과 다르다. 강한 유인이 있으면 효과에 저항 가능하나, 단기기억으로 6자리 유지 중엔 노력 증대가 선택지가 아니다.\n\n### 포도당\nBaumeister 등: 정신적 에너지는 은유가 아니다. 어려운 추론·자기통제 때 혈당이 떨어진다. 실험에서 포도당(glucose) 섭취가 자아 고갈 효과를 되돌릴 수 있음이 확인됐다.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "deepseek-v4.1-flash",
+      "prompt_tokens": 917,
+      "completion_tokens": 3989,
+      "total_tokens": 4906,
+      "search_count": 0,
+      "latency_ms": 21780,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### 핵심 지식\n- **글루코오스와 이완**: 뇌 당 수준 회복이 자아고갈(ego-depletion)로 인한 인지 저하를 방지함. 스플렌다 섭취군은 고갈 효과 보임, 글루코오스군은 유지됨.\n- **판사 심리 실험**: 이스라엘 형사법원 판사의 가석방 승인율은 식사 직후 약 65%에서 시작해 다음 식사 전까지 2시간 내 약 0%로 감소. 피로와 배고가 기본 거절 결정으로 이어짐을 보여줌.\n- **시스템2(System 2)**: 시스템1(System 1)의 직관적 제안을 모니터링·통제하여 행동을 허용하거나 억제·수정함.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen3.6-flash-2026-04-16",
+      "prompt_tokens": 924,
+      "completion_tokens": 3421,
+      "total_tokens": 4345,
+      "search_count": 0,
+      "latency_ms": 27902,
+      "error": ""
+    }
+  }
+]

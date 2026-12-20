@@ -1,0 +1,71 @@
+[
+  {
+    "chunk_index": 25,
+    "start_page": 43,
+    "end_page": 43,
+    "chapter": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title": "desserts: a sinful chocolate cake and a virtuous fruit salad. The evidence",
+    "chapter_title_zh": "",
+    "note": "### Cognitive Load & Self-Control  \nWhen System 2 is busy (e.g., memorizing digits), System 1 dominates—leading to impulsive choices like picking chocolate cake over fruit salad.  \n\nCognitively loaded people are more likely to:  \n- Make selfish choices  \n- Use sexist language  \n- Form superficial social judgments  \n\nCognitive load weakens self-control, as does alcohol or sleep deprivation. Morning people lose self-control at night; night people, vice versa. Excessive task-related anxiety also impairs performance by overloading short-term memory.  \n\n**Conclusion**: Self-control requires attention and effort—System 2’s core function.  \n\n### Ego Depletion  \nRoy Baumeister’s experiments show cognitive, emotional, and physical effort draw from a shared mental energy pool.  \n\n**Key findings**:  \n- After suppressing emotions during an emotional film, participants grip a dynamometer weaker and quit sooner.  \n- After resisting chocolate (eating radishes/celery), participants give up earlier on hard cognitive tasks.  \n\n**Ego depletion**: Prior exertion reduces capacity for later self-control.  \n\n**Common depletion triggers**:  \n- Avoiding white bears (thought suppression)  \n- Inhibiting emotional reactions  \n- Resisting temptation (e.g., healthy food vs. sweets)  \n\nAll involve conflict and suppressing natural tendencies.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 983,
+      "completion_tokens": 270,
+      "total_tokens": 1253,
+      "search_count": 0,
+      "latency_ms": 3210,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 26,
+    "start_page": 44,
+    "end_page": 44,
+    "chapter": "making a series of choices that involve conflict",
+    "chapter_title": "making a series of choices that involve conflict",
+    "chapter_title_zh": "",
+    "note": "### Ego Depletion & Self-Control  \nActivities requiring self-control (System 2) deplete mental resources:  \n- Impressing others  \n- Responding kindly to a partner’s bad behavior  \n- Interacting with someone of a different race (for prejudiced individuals)  \n\n**Evidence of depletion**:  \n- Deviating from diet  \n- Impulsive overspending  \n- Aggressive reactions  \n- Reduced persistence in handgrip task  \n- Poor performance in cognitive/logical tasks  \n\nEgo depletion ≠ cognitive load:  \n- It involves loss of motivation, not just mental effort.  \n- After exertion, people *feel like* avoiding further effort—even if capable.  \n- Strong incentives can overcome depletion (unlike fixed cognitive load).  \n\n**Glucose hypothesis**:  \n- Mental effort consumes glucose; blood glucose drops during demanding tasks.  \n- Analogous to muscle glucose use during sprinting.  \n- Ingesting glucose reverses ego depletion effects (confirmed in experiments).  \n\n**Key experiment**:  \n- Participants interpreted body language while ignoring distracting words—self-control task causing depletion.  \n- All drank lemonade (glucose or placebo); glucose group resisted depletion better.  \n\n> “Mental energy” is not metaphorical—glucose is central to self-control maintenance.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 924,
+      "completion_tokens": 258,
+      "total_tokens": 1182,
+      "search_count": 0,
+      "latency_ms": 3293,
+      "error": ""
+    }
+  },
+  {
+    "chunk_index": 27,
+    "start_page": 45,
+    "end_page": 45,
+    "chapter": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title": "participating in a second task. The lemonade was sweetened with glucose",
+    "chapter_title_zh": "",
+    "note": "### Glucose and Self-Control  \nGlucose restores depleted self-control: participants drinking Splenda (artificial sweetener) showed ego-depletion effects; those drinking glucose did not. Restoring brain glucose prevented performance decline in tasks requiring override of intuitive responses.  \n\n### Depletion in Judicial Judgment  \nIsraeli parole judges’ approval rates spiked after meals (~65%) and dropped to near zero before next meal. Default decision is denial (35% approval). Fatigue and hunger likely cause judges to default to denial, as confirmed by controls for alternative explanations.  \n\n### System 2’s Role  \nSystem 2 monitors and regulates thoughts/actions suggested by System 1, allowing some expression while suppressing or modifying others.  \n\n### Intuition Puzzle  \nA bat and ball cost $1.10. The bat costs $1 more than the ball. *Intuitive answer*: $0.10 (ball). *Correct answer*: $0.05 (ball). System 1 suggests $0.10; System 2 must override it.",
+    "skipped": false,
+    "skip_reason": "",
+    "skip_code": "",
+    "skip_chars": 0,
+    "error": "",
+    "usage": {
+      "model": "qwen-flash-2025-07-28",
+      "prompt_tokens": 937,
+      "completion_tokens": 211,
+      "total_tokens": 1148,
+      "search_count": 0,
+      "latency_ms": 2522,
+      "error": ""
+    }
+  }
+]
