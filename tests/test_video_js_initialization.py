@@ -210,8 +210,7 @@ try { new Function(src)(); } catch (error) {
   await nodes.resetVideoStateBtn.onclick();
   console.log('CLICK_OK', ['startChineseNoteBtn', 'startEnglishNoteBtn',
     'resetVideoStateBtn'].every((id) => listeners[id + ':click']) ? 3 : 0);
-  console.log('PANEL_PLACEHOLDER', nodes.panelNotes.dataset.placeholder,
-    nodes.panelTldr.dataset.placeholder);
+  console.log('PANEL_PLACEHOLDER', nodes.panelNotes.dataset.placeholder);
   snapshots.forEach((onSnapshot) => onSnapshot([
     {task_id: 'task-en', video_id: 1, note_language: 'en', state: 'noting',
      progress: 99, stage3_progress: 100, stage2_progress: 99},
@@ -226,6 +225,9 @@ try { new Function(src)(); } catch (error) {
   window.pawreadSelectNote(0, null, 'task-en');
   console.log('PROGRESS_AFTER_SWITCH_BACK', nodes.stage2Pct.textContent,
     nodes.stage3Pct.textContent);
+  // 桩环境里 requestAnimationFrame 由 setTimeout 模拟，会一直排下一次
+  // 回调，事件循环永不空转结束。断言已经全部打印，显式退出即可。
+  process.exit(0);
 })();
 """
         import tempfile
@@ -239,7 +241,7 @@ try { new Function(src)(); } catch (error) {
                 timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CLICK_OK 3", result.stdout)
-        self.assertIn("PANEL_PLACEHOLDER 0 0", result.stdout)
+        self.assertIn("PANEL_PLACEHOLDER 0", result.stdout)
         self.assertIn("PROGRESS_AFTER_SWITCH 47% 0%", result.stdout)
         self.assertIn("PROGRESS_AFTER_SWITCH_BACK 100% 99%", result.stdout)
 

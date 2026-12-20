@@ -511,7 +511,9 @@ class I18nStructureTest(unittest.TestCase):
         # 故意保留多语言书名的示例键。
         allowed = {"ingest.ph"}
         # 品牌文案七种语言本来就一样 —— 不是漏翻。
-        brand = {"t5.badge", "t5.title"}
+        brand = {"t5.badge", "t5.title",
+                 "outoftoken.provider.gemini", "outoftoken.provider.openai",
+                 "outoftoken.provider.anthropic", "outoftoken.provider.deepseek"}
         # 日文的句点本来就是「。」，不是漏翻。
         punctuation = {"faq.sentencePeriod"}
         for lang in LANGUAGES:

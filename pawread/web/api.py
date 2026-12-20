@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Optional
 import tornado.web
 import tornado.websocket
 
-from . import auth, db, pipeline, task_state, video_pipeline
+from . import auth, db, experiment, pipeline, task_state, video_pipeline
 from . import user_llm
 from ..logging_util import log as _log
 from .base import BaseHandler
@@ -50,7 +50,9 @@ from .errors import ApiErrorCode, resolve_code
 from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
                    VideoNoteAlreadyExists, VideoTaskAlreadyExists,
                    has_llm_credentials_async)
-from .quota import quota_gate
+from .quota import (free_token_expire_at, free_token_expired, quota_gate,
+                    user_key as quota_user_key)
+from . import welcome as welcome_service
 from .security import encrypt_api_key, mask_api_key
 from ..llm import LLMClient, LLMError
 from .state import (ROOT, find_book, list_books, load_state,
@@ -175,6 +177,157 @@ def _rate_limited(store: dict, key: str, limit: int, window_s: float = 60.0) -> 
         return True
     store[key] = hits + [now]
     return False
+
+
+class WelcomeOfferHandler(BaseHandler):
+    """领取页展示数据。未登录可访问。"""
+
+    async def get(self) -> None:
+        self.write_json({
+            "ok": True,
+            "token_amount": welcome_service.welcome_token_amount(),
+            "countdown_seconds": welcome_service.countdown_seconds(),
+            "usable_days": welcome_service.usable_days(),
+        })
+
+
+class WelcomeClaimHandler(BaseHandler):
+    """匿名领取欢迎额度凭证。"""
+
+    async def post(self) -> None:
+        claim_id = self.get_secure_cookie(
+            welcome_service.CLAIM_COOKIE)
+        claim_id = claim_id.decode("utf-8") if claim_id else ""
+        claim = await welcome_service.create_or_get_claim(claim_id)
+        if not claim_id or claim.get("claim_id") != claim_id:
+            self.set_secure_cookie(
+                welcome_service.CLAIM_COOKIE, claim["claim_id"],
+                expires_days=welcome_service.usable_days(),
+                httponly=True, samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        self.affected("welcome_claim", claim["claim_id"], action="claimed")
+        self.request.query_arguments  # 请求上下文保持可观测；不记录 claim 值。
+        self.write_json({
+            "ok": True,
+            "claim_id": claim["claim_id"],
+            "token_amount": claim["token_amount"],
+            "expires_at": claim["expires_at"],
+            "usable_days": claim["usable_days"],
+        })
+
+
+class WelcomeStateHandler(BaseHandler):
+    """读取当前匿名领取状态。"""
+
+    async def get(self) -> None:
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        claim = await welcome_service.read_claim(claim_id)
+        expires_at = int((claim or {}).get("expires_at") or 0)
+        if claim and expires_at and expires_at <= int(time.time()):
+            claim_state = "expired"
+        elif claim:
+            claim_state = "claimed"
+        else:
+            claim_state = "unclaimed"
+        self.write_json({
+            "ok": True,
+            "claim_state": claim_state,
+            "token_amount": (claim or {}).get(
+                "token_amount", welcome_service.welcome_token_amount()),
+            "expires_at": expires_at,
+            "bound": bool((claim or {}).get("bound_user_id")),
+        })
+
+
+class WelcomePendingActionHandler(BaseHandler):
+    """保存未登录用户准备执行的生成动作。"""
+
+    async def post(self) -> None:
+        body = self.json_body()
+        allowed_keys = (
+            "kind", "book_title", "book_id", "note_language",
+            "source", "task_id",
+        )
+        action = {key: body[key] for key in allowed_keys if key in body}
+        if not action.get("kind"):
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID)
+            return
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        if not claim_id:
+            claim = await welcome_service.create_or_get_claim("")
+            claim_id = claim["claim_id"]
+            self.set_secure_cookie(
+                welcome_service.CLAIM_COOKIE, claim_id,
+                expires_days=welcome_service.usable_days(),
+                httponly=True, samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        await welcome_service.save_pending_action(claim_id, action)
+        self.write_json({"ok": True, "action_id": claim_id})
+
+
+class WelcomeConsumableHandler(BaseHandler):
+    """登录后取回并消费待执行动作。"""
+
+    async def get(self) -> None:
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        action = await welcome_service.consume_pending_action(claim_id)
+        self.write_json({"ok": True, "action": action})
+
+
+class QuotaHandler(BaseHandler):
+    """返回当前登录用户的 token 余额。"""
+
+    async def get(self) -> None:
+        user = await _login_owner_id(self)
+        if user is None:
+            self.write_error(ApiErrorCode.LOGIN_REQUIRED)
+            return
+        remaining = await quota_gate().remaining(user)
+        config = await user_llm.load_config(user)
+        own_key = user_llm.has_own_key(config)
+        admin = user_llm.is_admin(config)
+        exempt = own_key or admin
+        expired = (not exempt) and free_token_expired()
+        _log("quota_api_state",
+             user_id=user,
+             own_key=int(own_key),
+             admin=int(admin),
+             exempt=int(exempt),
+             expired=int(expired))
+        self.write_json({
+            "ok": True,
+            "user_tokens": remaining.get("user_tokens", 0),
+            "user_limit_tokens": remaining.get("user_limit_tokens", 0),
+            "token_expired": expired,
+            "token_expire_at": int(free_token_expire_at().timestamp()),
+        })
+
+
+class TestGrantQuotaHandler(BaseHandler):
+    """测试模式：直接设置指定用户的 token 余额。"""
+
+    async def post(self) -> None:
+        if not welcome_service.test_mode_enabled():
+            self.set_status(404)
+            self.finish('{"error": "not found"}')
+            return
+        body = self.json_body()
+        try:
+            user_id = int(body.get("user_id") or 0)
+            user_tokens = int(body.get("user_tokens") or 0)
+        except (TypeError, ValueError):
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID)
+            return
+        if user_id <= 0 or user_tokens < 0:
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID)
+            return
+        actual = await quota_gate().set_user_tokens(user_id, user_tokens)
+        self.affected("user", user_id, action="quota_test_grant")
+        self.write_json({"ok": True, "user_id": user_id,
+                         "user_tokens": actual})
 
 
 class IngestHandler(BaseHandler):
@@ -1004,17 +1157,25 @@ class PawnotesBooksHandler(BaseHandler):
 
         entries = await pipeline.list_accessible_books(owner_id)
 
-        # 笔记页只列有笔记的书 —— 没有笔记的书去书库页看。
-        noted = [e for e in entries if e["has_note"]]
+        # **侧边栏列的是「能读到的内容」，不是「所有笔记行」**：
+        #   - 公开的笔记：只算已完成的；
+        #   - 我自己的笔记：进行中与已完成都算（失败、取消、已删除的不算）。
+        # 进行中的任务由 `pipeline.list_accessible_books` 附在
+        # `in_progress_task` 上，这里不重复查库。
+        readable = [
+            e for e in entries
+            if e["has_note"] or e["in_progress_task"]
+        ]
 
-        # 「我的书」= 我有 `user_book` 关联，或我收藏了它。
+        # 「我的书」= 我有 `user_book` 关联、我收藏了它，或有我自己的任务。
         # 「公共库」= 有公共库那条关联（或已被某人公开）。
         if scope == "mine":
-            visible = [e for e in noted if e["is_mine"] or e["is_favorite"]]
+            visible = [e for e in readable
+                       if e["is_mine"] or e["is_favorite"]]
         elif scope == "public":
-            visible = [e for e in noted if e["is_public"]]
+            visible = [e for e in readable if e["is_public"]]
         else:
-            visible = noted
+            visible = readable
 
         visible = [{k: v for k, v in e.items() if k not in ("note_path", "file_path")} for e in visible]
         self.write_json({
@@ -1022,10 +1183,10 @@ class PawnotesBooksHandler(BaseHandler):
             "scope": scope,
             "total": len(visible),
             "counts": {
-                "all": len(noted),
-                "mine": sum(1 for e in noted
+                "all": len(readable),
+                "mine": sum(1 for e in readable
                             if e["is_mine"] or e["is_favorite"]),
-                "public": sum(1 for e in noted if e["is_public"]),
+                "public": sum(1 for e in readable if e["is_public"]),
             },
             "owner_id": owner_id,
         })
@@ -2524,3 +2685,220 @@ class JobsSocketHandler(tornado.websocket.WebSocketHandler):
             self.write_message(json.dumps(payload, ensure_ascii=False))
         except tornado.websocket.WebSocketClosedError:
             JOB_RUNNER.remove_client_message_callback(self._connection_id)
+
+
+class WelcomeAbAssignHandler(BaseHandler):
+    """返回当前匿名访客的 A/B 分组。"""
+
+    async def post(self) -> None:
+        raw = self.get_cookie(experiment.VISITOR_COOKIE, "")
+        visitor_id = str(raw or "")
+        if not visitor_id:
+            visitor_id = experiment.new_visitor_id()
+            self.set_cookie(
+                experiment.VISITOR_COOKIE, visitor_id,
+                expires_days=experiment.RETENTION_SECONDS / 86400,
+                samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        assignment = await experiment.ensure_assignment(visitor_id)
+        self.write_json({
+            "ok": True,
+            "visitor_id": visitor_id,
+            "assignment": assignment,
+        })
+
+
+class WelcomeAbEventHandler(BaseHandler):
+    """接收前端埋点事件并写入 Redis Stream。"""
+
+    async def post(self) -> None:
+        body = self.json_body()
+        if len(self.request.body) > 4096:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        event_name = str(body.get("event_name") or "")
+        if event_name not in experiment.ALLOWED_EVENTS:
+            _log("ab_event_rejected", event_name=event_name,
+                 reason="event_not_allowed", path=self.request.path)
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        event_id = str(body.get("event_id") or "")
+        if not event_id or len(event_id) > 128:
+            _log("ab_event_rejected", event_name=event_name,
+                 reason="invalid_event_id", event_id_length=len(event_id))
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        raw = self.get_cookie(experiment.VISITOR_COOKIE, "")
+        visitor_id = str(raw or "")
+        if not visitor_id:
+            visitor_id = experiment.new_visitor_id()
+            self.set_cookie(
+                experiment.VISITOR_COOKIE, visitor_id,
+                expires_days=experiment.RETENTION_SECONDS / 86400,
+                samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        extra = body.get("extra") or {}
+        if not isinstance(extra, dict):
+            extra = {}
+        allowed_extra_keys = (
+            "experiment", "variant", "source", "book_id", "book_title",
+            "language", "copied", "copy_method", "provider_name",
+            "search_term", "target_book_title", "matched", "reason",
+            "remaining_tokens", "invite_reward_tokens", "duration_ms",
+            "count", "task_id",
+        )
+        extra = {key: extra[key] for key in allowed_extra_keys
+                 if key in extra}
+        user = await auth.current_user(self)
+        user_id = int((user or {}).get("id") or 0)
+        assignment = await experiment.read_assignment(visitor_id)
+        payload = {
+            "event_id": event_id,
+            "event_name": event_name,
+            "visitor_id": visitor_id,
+            "user_id": user_id,
+            "assignment": assignment,
+            "page_path": str(body.get("page_path") or "")[:255],
+            "client_time": str(body.get("client_time") or "")[:64],
+            "server_time": int(time.time()),
+            "elapsed_ms": int(body.get("elapsed_ms") or 0),
+            "extra": extra,
+        }
+        await experiment.record_event(payload)
+        self.write_json({"ok": True})
+
+
+class TestWelcomeStateHandler(BaseHandler):
+    """测试模式：直接设置当前访客的匿名领取状态。"""
+
+    async def post(self) -> None:
+        if not welcome_service.test_mode_enabled():
+            self.set_status(404)
+            self.finish('{"error": "not found"}')
+            return
+        if len(self.request.body) > 4096:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        body = self.json_body()
+        raw = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw.decode("utf-8") if raw else ""
+        if not claim_id:
+            claim_id = welcome_service.new_claim_id()
+            self.set_secure_cookie(
+                welcome_service.CLAIM_COOKIE, claim_id,
+                expires_days=welcome_service.usable_days(),
+                httponly=True, samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        status = str(body.get("claim_state") or body.get("status") or "unclaimed")
+        if status == "expired":
+            status = "expired"
+        elif status == "claimed":
+            status = "claimed"
+        elif status in ("unclaimed", "none", "reset"):
+            status = "unclaimed"
+        else:
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID, 400)
+            return
+        try:
+            expires_at = int(body["expires_at"]) if "expires_at" in body else None
+            token_amount = int(body["token_amount"]) if "token_amount" in body else None
+            bound_user_id = int(body.get("bound_user_id") or 0)
+            usable_days = int(body["usable_days"]) if "usable_days" in body else None
+        except (TypeError, ValueError):
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID, 400)
+            return
+        try:
+            claim = await welcome_service.set_claim_for_test(
+                claim_id, status=status, expires_at=expires_at,
+                token_amount=token_amount, bound_user_id=bound_user_id,
+                usable_days=usable_days)
+        except ValueError:
+            self.write_error(ApiErrorCode.WELCOME_CLAIM_INVALID, 400)
+            return
+        self.affected("welcome_claim", claim_id, action="test_set_state",
+                      claim_state=status)
+        _log("welcome_test_state_set", claim_id=claim_id,
+             claim_state=status, expires_at=claim["expires_at"],
+             token_amount=claim["token_amount"],
+             bound_user_id=claim["bound_user_id"])
+        self.write_json({"ok": True, **claim})
+
+
+class TestAbAssignmentHandler(BaseHandler):
+    """测试模式：直接设置当前访客的 A/B 分组。"""
+
+    async def post(self) -> None:
+        if not welcome_service.test_mode_enabled():
+            self.set_status(404)
+            self.finish('{"error": "not found"}')
+            return
+        body = self.json_body()
+        visitor_id = str(self.get_cookie(experiment.VISITOR_COOKIE, "") or "")
+        if not visitor_id:
+            visitor_id = experiment.new_visitor_id()
+            self.set_cookie(
+                experiment.VISITOR_COOKIE, visitor_id,
+                expires_days=experiment.RETENTION_SECONDS / 86400,
+                samesite="Lax",
+                secure=(self.request.protocol == "https"))
+        raw_assignment = body.get("assignment")
+        # JSON 请求体里的分组已经是 dict；parse_assignment 接受的是
+        # Redis 里存的字符串，先序列化再交给它统一校验。
+        if isinstance(raw_assignment, dict):
+            raw_assignment = json.dumps(raw_assignment)
+        assignment = experiment.parse_assignment(raw_assignment)
+        if assignment is None:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        await experiment.set_assignment(visitor_id, assignment)
+        _log("ab_test_assignment_set", visitor_id=visitor_id,
+             assignment=assignment)
+        self.write_json({"ok": True, "visitor_id": visitor_id,
+                         "assignment": assignment})
+
+
+class TestAbAssignmentResetHandler(BaseHandler):
+    """测试模式：删除当前访客的 A/B 分组，后续请求重新随机。"""
+
+    async def post(self) -> None:
+        if not welcome_service.test_mode_enabled():
+            self.set_status(404)
+            self.finish('{"error": "not found"}')
+            return
+        body = self.json_body()
+        visitor_id = str(body.get("visitor_id") or "").strip()
+        if not visitor_id:
+            visitor_id = str(self.get_cookie(experiment.VISITOR_COOKIE, "") or "")
+        if not visitor_id:
+            self.write_json({"ok": True, "deleted": False})
+            return
+        from .redis_client import get_redis
+        deleted = await get_redis().hdel(
+            experiment.ASSIGNMENTS_KEY, visitor_id)
+        _log("ab_test_assignment_reset", visitor_id=visitor_id,
+             deleted=bool(deleted))
+        self.write_json({"ok": True, "deleted": bool(deleted),
+                         "visitor_id": visitor_id})
+
+
+class TestQuotaStateHandler(BaseHandler):
+    """测试模式：读取指定用户的 token 余额。"""
+
+    async def get(self) -> None:
+        if not welcome_service.test_mode_enabled():
+            self.set_status(404)
+            self.finish('{"error": "not found"}')
+            return
+        try:
+            user_id = int(self.get_argument("user_id", "0"))
+        except ValueError:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        if user_id <= 0:
+            self.write_error(ApiErrorCode.GENERIC, 400)
+            return
+        key = quota_user_key(user_id)
+        from .redis_client import get_redis
+        raw = await get_redis().get(key)
+        self.write_json({"ok": True, "user_id": user_id,
+                         "key": key, "user_tokens": raw})

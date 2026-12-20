@@ -141,6 +141,20 @@ def get_session_factory() -> async_sessionmaker:
     return _SESSION_FACTORY
 
 
+def reset_engine() -> None:
+    """丢弃缓存的引擎与会话工厂。
+
+    **两者必须一起清**：只清 `_ENGINE` 的话，`get_session_factory`
+    仍会返回绑定在旧引擎上的工厂，下一次查询会连到旧目标库。
+
+    Returns:
+        无。
+    """
+    global _ENGINE, _SESSION_FACTORY
+    _ENGINE = None
+    _SESSION_FACTORY = None
+
+
 @asynccontextmanager
 async def db_session() -> AsyncIterator[AsyncSession]:
     """开一个数据库会话，用完自动关。
@@ -706,6 +720,28 @@ async def fetch_book(book_id: int) -> Optional[Dict[str, Any]]:
             select(Book).where(Book.id == book_id).limit(1))
         record = row.scalars().first()
     return record.to_dict() if record else None
+
+
+async def list_books_by_ids(book_ids: List[int]) -> List[Dict[str, Any]]:
+    """按 id 批量查书籍。
+
+    **侧边栏要它补上「只有任务、还没有权限关联」的书**：
+    任务已经建了，但书可能不在 `list_accessible_books` 的结果里，
+    这时按任务上的 `book_id` 直接取书名。
+
+    Args:
+        book_ids: 书籍 id 列表。
+
+    Returns:
+        书籍记录字典列表；不存在的 id 自动跳过。
+    """
+    if not book_ids:
+        return []
+    async with db_session() as session:
+        row = await session.execute(
+            select(Book).where(Book.id.in_(book_ids)))
+        records = row.scalars().all()
+    return [r.to_dict() for r in records]
 
 
 async def list_books_by_title(title: Any) -> List[Dict[str, Any]]:
@@ -2180,6 +2216,60 @@ async def list_unfinished_reading_tasks() -> List[Dict[str, Any]]:
             .order_by(ReadingTask.created_time, ReadingTask.task_id))
         records = row.scalars().all()
     return [r.to_dict() for r in records]
+
+
+#: 阅读页侧边栏里「进行中」任务排除的状态。
+#:
+#: `failed` / `unavailable` 是失败，`cancelled` 是用户取消，
+#: `noted` 是已完成 —— 它们都不该以「进行中」出现。
+#:
+#: **`paused` / `interrupted` 保留**：它们还在列表里，用户可以继续。
+_SIDEBAR_IN_PROGRESS_EXCLUDED_STATES = (
+    "noted", "failed", "unavailable", "cancelled")
+
+
+async def list_in_progress_book_tasks(owner_id: int) -> List[Dict[str, Any]]:
+    """列出当前用户仍在进行中的书籍任务。
+
+    **只返回书籍任务**：`video_id` 非空的是视频任务，视频有自己的
+    页面（`/videonotes`），不能混进书籍侧边栏。
+
+    **只返回自己的任务**：按 `owner_id` 过滤，不看 `submitted_by`。
+
+    失败、不可得、已取消、已完成的任务都不返回。
+
+    Args:
+        owner_id: 当前用户 id。未登录时传 `0`，直接返回空列表。
+
+    Returns:
+        任务记录字典列表，按更新时间降序；同一本书同一语言
+        只保留最新的一条。
+    """
+    if not owner_id:
+        return []
+    async with db_session() as session:
+        row = await session.execute(
+            select(ReadingTask)
+            .where(ReadingTask.owner_id == owner_id,
+                   # **书籍任务的 `video_id` 是 0，不是 NULL** ——
+                   # 只判 `is_(None)` 会把书籍任务全部排除。
+                   or_(ReadingTask.video_id.is_(None),
+                       ReadingTask.video_id == 0),
+                   ReadingTask.book_id.is_not(None),
+                   ReadingTask.is_deleted == 0,
+                   ReadingTask.state.notin_(
+                       _SIDEBAR_IN_PROGRESS_EXCLUDED_STATES))
+            .order_by(ReadingTask.updated_time.desc(),
+                      ReadingTask.task_id.desc()))
+        records = row.scalars().all()
+    latest_by_key: Dict[tuple, Dict[str, Any]] = {}
+    for record in records:
+        task = record.to_dict()
+        key = (int(task.get("book_id") or 0),
+               task.get("note_language") or "")
+        if key not in latest_by_key:
+            latest_by_key[key] = task
+    return list(latest_by_key.values())
 
 
 async def find_running_video_task(video_id: int, note_language: str,

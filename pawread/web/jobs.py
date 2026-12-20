@@ -4166,7 +4166,8 @@ class JobRunner:
 
         path = Path(file_path)
         _log("chunking_start", job.task_id, title=job.title,
-             file=path.name)
+             file=path.name, exists=path.exists(),
+             file_bytes=path.stat().st_size if path.exists() else 0)
         chunking_started = time.monotonic()
         # ★ 切块必须放到线程池里跑 ——
         # ★ `build_chunks` 对 PDF 逐页调 `pdftotext` 子进程，
@@ -4180,6 +4181,13 @@ class JobRunner:
         _log("chunking_done", job.task_id, title=job.title,
              chunk_count=len(chunks), chunking_ms=chunking_ms)
         if not chunks:
+            # 区分两种失败：文件在但抽不出文字，或文件本身读不到。
+            # 之前这里只说 noText，导致 pdftotext 缺失 / 文件丢失都看不出原因。
+            reason = "no_text" if path.exists() else "file_missing"
+            _log("chunking_failed", job.task_id, title=job.title,
+                 reason=reason, exists=path.exists(),
+                 file_bytes=path.stat().st_size if path.exists() else 0,
+                 pdftotext=(shutil.which("pdftotext") or "") if path.suffix.lower() == ".pdf" else "")
             await self._set_state(job, task_state.STATE_FAILED, 0,
                                   "文件里没有可读的文字",
                                   detail_key="job.detail.noText")

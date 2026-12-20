@@ -11,14 +11,18 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
+import types
 from typing import Any, Dict, Optional
 
+import tornado.template
 import tornado.web
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, db, pipeline, video_pipeline
+from . import auth, db, experiment, pipeline, video_pipeline, welcome as welcome_service
+from .quota import quota_gate
 
 
 def _is_api_request(handler: tornado.web.RequestHandler) -> bool:
@@ -429,12 +433,31 @@ class CallbackHandler(PageHandler):
             self.redirect(f"/?login=failed&reason=db_error:{exc.__class__.__name__}")
             return
 
+        raw_claim = self.get_secure_cookie(welcome_service.CLAIM_COOKIE)
+        claim_id = raw_claim.decode("utf-8") if raw_claim else ""
+        visitor_id = str(self.get_cookie(experiment.VISITOR_COOKIE, "") or "")
         auth.sign_in(self, record)
+        await experiment.record_server_event(
+            "login_success", visitor_id=visitor_id,
+            user_id=int(record["id"]),
+            extra={"source": "oauth_callback"})
+        self.clear_cookie(welcome_service.CLAIM_COOKIE)
+        if claim_id:
+            try:
+                await welcome_service.bind_claim_to_user(
+                    claim_id, int(record["id"]), quota_gate())
+            except Exception as exc:  # noqa: BLE001 - 绑定失败不能阻断登录
+                from ..logging_util import log as log_event
+                log_event("welcome_bind_failed", user_id=record["id"],
+                          error=f"{type(exc).__name__}: {exc}")
         next_url = self.get_secure_cookie("pawread_oauth_next")
         self.clear_cookie("pawread_oauth_next")
         target = next_url.decode("utf-8") if next_url else "/"
         if not target.startswith("/") or target.startswith("//"):
             target = "/"
+        if "welcome_pending=1" not in target:
+            separator = "&" if "?" in target else "?"
+            target = target + separator + "welcome_pending=1"
         self.redirect(target)
 
 
@@ -456,6 +479,35 @@ class LogoutHandler(PageHandler):
         self.redirect("/")
 
 
+class WelcomeHandler(PageHandler):
+    """欢迎礼包页（`/design/token`）。
+
+    页面是 `templates_pawread/token.html`，继承 `base.html` 的外壳。
+    动态值（token 数额、倒计时）全部通过模板变量传入，
+    登录态由外壳统一渲染。
+    """
+
+    page = "welcome"
+
+    def get(self) -> None:
+        """渲染页面。
+
+        Returns:
+            无。
+        """
+        token_amount = welcome_service.welcome_token_amount()
+        countdown_seconds = welcome_service.countdown_seconds()
+        self.render(
+            "token.html",
+            token_amount_text=f"{token_amount:,}",
+            countdown_hours_text=f"{countdown_seconds // 3600:02d}",
+            countdown_minutes_text=f"{countdown_seconds % 3600 // 60:02d}",
+            countdown_seconds_text=f"{countdown_seconds % 60:02d}",
+            countdown_seconds=countdown_seconds,
+            **self.shell_data(),
+        )
+
+
 class DesignPageHandler(tornado.web.RequestHandler):
     """设计原型页面。
 
@@ -472,9 +524,10 @@ class DesignPageHandler(tornado.web.RequestHandler):
         # 视频笔记工作台的页面原型。产品页 `/videonotes` 用它做外壳，
         # 这里保留原样访问，方便对照设计稿。
         "video": "video.html",
+        "outoftoken1": "outoftoken1.html",
     }
 
-    def get(self, page: str) -> None:
+    async def get(self, page: str) -> None:
         """返回页面。
 
         Args:
@@ -496,6 +549,7 @@ class DesignPageHandler(tornado.web.RequestHandler):
 
         with open(path, "r", encoding="utf-8") as handle:
             body = handle.read()
+        self.set_header("Cache-Control", "no-store")
         self.set_header("Content-Type", "text/html; charset=UTF-8")
         self.finish(body)
 

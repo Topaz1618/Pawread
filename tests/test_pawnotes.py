@@ -431,6 +431,86 @@ class AccessibleBooksQueryTest(AsyncTestCase):
         entry = next(b for b in books if b["title"] == "半本书")
         self.assertFalse(entry["has_note"])
 
+    async def test_in_progress_task_listed_without_note(self):
+        """进行中的任务 —— 即使没有完成笔记、没有权限关联，也列出来。
+
+        这就是「创建任务后侧边栏没有书名」的回归测试：
+        任务已经写进 `reading_task`，笔记还是 `none`，
+        `user_book` 关联也可能还没写。
+        """
+        book = await db.upsert_book(
+            owner_id=0, title="进行中的书",
+            normalized_title=pipeline.normalize_title("进行中的书"))
+        await db.upsert_reading_task(
+            "task-sidebar-running", owner_id=555, submitted_by=555,
+            book_id=book["id"], note_language="en", state="noting",
+            progress=40)
+
+        books = await pipeline.list_accessible_books(owner_id=555)
+        entry = next(b for b in books if b["title"] == "进行中的书")
+        self.assertFalse(entry["has_note"])
+        self.assertTrue(entry["is_mine"])
+        self.assertEqual(entry["in_progress_task"]["task_id"],
+                         "task-sidebar-running")
+        self.assertEqual(entry["in_progress_task"]["progress"], 40)
+
+    async def test_failed_task_not_listed(self):
+        """失败的任务 —— 不算进行中，也不带出书。"""
+        book = await db.upsert_book(
+            owner_id=0, title="失败的书",
+            normalized_title=pipeline.normalize_title("失败的书"))
+        await db.upsert_reading_task(
+            "task-sidebar-failed", owner_id=556, submitted_by=556,
+            book_id=book["id"], note_language="en", state="failed")
+
+        books = await pipeline.list_accessible_books(owner_id=556)
+        self.assertFalse(any(b["title"] == "失败的书" for b in books))
+
+    async def test_other_users_in_progress_task_not_listed(self):
+        """别人提交的进行中任务 —— 不出现。"""
+        book = await db.upsert_book(
+            owner_id=0, title="别人的进行中",
+            normalized_title=pipeline.normalize_title("别人的进行中"))
+        await db.upsert_reading_task(
+            "task-sidebar-other", owner_id=557, submitted_by=557,
+            book_id=book["id"], note_language="en", state="noting",
+            progress=10)
+
+        books = await pipeline.list_accessible_books(owner_id=558)
+        self.assertFalse(any(b["title"] == "别人的进行中" for b in books))
+
+    async def test_video_task_not_listed(self):
+        """视频任务 —— 不进书籍侧边栏。
+
+        **书籍任务的 `video_id` 是 0，视频任务才是真正的 id**：
+        只判 `NULL` 会把书籍任务也排除掉。
+        """
+        book = await db.upsert_book(
+            owner_id=0, title="视频对应的书",
+            normalized_title=pipeline.normalize_title("视频对应的书"))
+        await db.upsert_reading_task(
+            "task-sidebar-video", owner_id=559, submitted_by=559,
+            book_id=book["id"], video_id=1, note_language="en",
+            state="noting", progress=10)
+
+        books = await pipeline.list_accessible_books(owner_id=559)
+        self.assertFalse(any(b["title"] == "视频对应的书" for b in books))
+
+    async def test_book_task_with_zero_video_id_listed(self):
+        """书籍任务 `video_id = 0` —— 照常列出。"""
+        book = await db.upsert_book(
+            owner_id=0, title="video_id 为零的书",
+            normalized_title=pipeline.normalize_title("video_id 为零的书"))
+        await db.upsert_reading_task(
+            "task-sidebar-zero-video", owner_id=560, submitted_by=560,
+            book_id=book["id"], video_id=0, note_language="en",
+            state="noting", progress=20)
+
+        books = await pipeline.list_accessible_books(owner_id=560)
+        entry = next(b for b in books if b["title"] == "video_id 为零的书")
+        self.assertEqual(entry["in_progress_task"]["task_id"],
+                         "task-sidebar-zero-video")
+
     async def test_resolve_accessible_book_by_slug(self):
         """按 slug 能反查回书。"""
         book = await db.upsert_book(

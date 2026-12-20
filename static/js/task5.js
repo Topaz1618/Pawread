@@ -990,6 +990,10 @@
    */
   function upsert(job) {
     if (!job || !job.task_id) return;
+    if (job.detail_key === 'job.detail.freeQuotaExhausted'
+        && window.PawreadWelcome && typeof window.PawreadWelcome.showOutOfTokenModal === 'function') {
+      window.PawreadWelcome.showOutOfTokenModal();
+    }
     const previous = tasks.get(job.task_id);
     // 保留用户手动展开/收起的状态。
     if (previous) job.isOpen = previous.isOpen;
@@ -1258,6 +1262,12 @@
     }
 
     if (!isLoggedIn()) {
+      if (window.PawreadWelcome && typeof window.PawreadWelcome.handleLoginRequired === 'function') {
+        window.PawreadWelcome.handleLoginRequired({
+          kind: 'book_generate', source: 'home_submit'
+        });
+        return;
+      }
       toast(t('error.1001'), true);
       return;
     }

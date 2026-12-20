@@ -338,6 +338,11 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
     公开的书如果我没收藏也没关联，即使它有笔记也不列出来。
     `list_library_entries`（书库页）才展示全部可访问书籍。
 
+    **进行中的任务也列出来**：我自己提交、未失败未取消的书籍任务，
+    即使笔记还没完成、甚至 `user_book` 关联还没写入，也出现在列表里，
+    并在 `in_progress_task` 里带上任务状态与进度。侧边栏据此
+    显示「进行中」，而不是把刚创建任务的书藏起来。
+
     **归属字段的含义**：
 
     - `is_mine`：当前用户在 `user_book` 里有一条未软删的关联；
@@ -370,6 +375,17 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
     public_library_ids = {int(link["book_id"]) for link in links
                           if int(link["user_id"]) == PUBLIC_OWNER_ID}
 
+    # **自己的书籍任务可能还没有权限关联**：任务已经建了，
+    # 但 `user_book` 要到后续步骤才写。侧边栏必须凭任务本身
+    # 也能看到这本书，否则「刚创建任务、侧边栏没有书名」。
+    in_progress_by_book: Dict[int, List[Dict[str, Any]]] = {}
+    if owner_id:
+        for task in await db.list_in_progress_book_tasks(owner_id):
+            in_progress_by_book.setdefault(
+                int(task.get("book_id") or 0), []).append(task)
+        missing_ids = sorted(set(in_progress_by_book) - set(book_ids))
+        books = list(books) + await db.list_books_by_ids(missing_ids)
+
     entries: List[Dict[str, Any]] = []
     for book in books:
         book_id = int(book["id"])
@@ -391,19 +407,36 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
         if associated and readable_notes:
             chosen = sorted(readable_notes,
                             key=lambda n: n.get("id", 0))[-1]
+        # **进行中 = 我自己的、未失败未取消的书籍任务。**
+        # 它们是「我的」书，哪怕 `user_book` 关联还没写上。
+        in_progress = in_progress_by_book.get(book_id, [])
+        if in_progress:
+            associated = True
+        latest_task = max(in_progress,
+                          key=lambda t: (t.get("updated_time") or "",
+                                         t.get("task_id") or ""),
+                          default=None)
         entries.append({
             "reference": book_reference(book),
             "mysql_id": book_id,
             "title": book.get("title") or "",
             "author": book.get("author") or "",
             "created_by": int(book.get("owner_id") or 0),
-            "is_mine": book_id in my_links,
+            "is_mine": book_id in my_links or bool(in_progress),
             "is_favorite": book_id in favorite_ids,
             "visibility": my_link.get("visibility") or "private",
             "is_public": book_id in public_book_ids,
             "has_note": chosen is not None,
             "note_path": (chosen or {}).get("file_path") or "",
-            "note_language": (chosen or {}).get("language") or "",
+            "note_language": (chosen or {}).get("language")
+            or (latest_task or {}).get("note_language") or "",
+            #: 进行中任务的最新状态。空字典表示没有进行中的任务。
+            "in_progress_task": ({
+                "task_id": latest_task.get("task_id") or "",
+                "state": latest_task.get("state") or "",
+                "progress": int(latest_task.get("progress") or 0),
+                "note_language": latest_task.get("note_language") or "",
+            } if latest_task else {}),
         })
     # **同一本书不会重复出现两次** —— 归属在关联表里，`book` 行只有一条，
     # 所以这里不需要再按书名去重。按 id 升序保持稳定。

@@ -26,12 +26,15 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from redis.exceptions import RedisError
 
 from ..env import get_int, get_str
+from ..logging_util import log as _log
 from .redis_client import KEY_PREFIX, get_redis
 
 #: 全站免费预算的默认值，单位元人民币。
@@ -78,6 +81,52 @@ def free_quota_tokens() -> int:
     """
     return max(0, get_int("PAWREAD_FREE_QUOTA_TOKENS",
                           DEFAULT_FREE_QUOTA_TOKENS))
+
+
+DEFAULT_FREE_TOKEN_EXPIRE_AT = "2026-12-31T23:59:59+08:00"
+
+
+def _parse_expire_at(raw: str) -> datetime:
+    """解析到期时间，兼容 `2020-1-01` 这类非零填充写法。"""
+    normalized = raw.strip().replace(" ", "T")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        match = re.match(
+            r"^(\d{4})-(\d{1,2})-(\d{1,2})[T](\d{1,2}):(\d{2}):(\d{2})(.*)$",
+            normalized)
+        if match:
+            padded = (f"{int(match.group(1)):04d}-{int(match.group(2)):02d}"
+                      f"-{int(match.group(3)):02d}T{int(match.group(4)):02d}"
+                      f":{match.group(5)}:{match.group(6)}{match.group(7)}")
+            return datetime.fromisoformat(padded)
+        raise
+
+
+def free_token_expire_at() -> datetime:
+    """读取平台免费 token 的统一到期时间。"""
+    raw = get_str("PAWREAD_FREE_TOKEN_EXPIRE_AT",
+                  DEFAULT_FREE_TOKEN_EXPIRE_AT).strip()
+    try:
+        parsed = _parse_expire_at(raw)
+    except ValueError as exc:
+        _log("free_token_expire_parse_failed", raw=raw, error=str(exc))
+        parsed = _parse_expire_at(DEFAULT_FREE_TOKEN_EXPIRE_AT)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def free_token_expired() -> bool:
+    """判断平台免费 token 是否已过统一到期时间。"""
+    now = datetime.now(timezone.utc)
+    expire_at = free_token_expire_at()
+    expired = now >= expire_at
+    _log("free_token_expire_check",
+         now_utc=now.isoformat(),
+         expire_at_utc=expire_at.isoformat(),
+         expired=int(expired))
+    return expired
 
 
 def price_micro_cny_per_mtoken() -> int:
@@ -203,6 +252,40 @@ class QuotaGate:
     多进程部署也共享同一份账。
     """
 
+    async def initialize(self, owner_id: Any, token_amount: int) -> bool:
+        """只在用户额度键不存在时写入初始额度。
+
+        **不覆盖已有余额**：登录绑定时调用，保证老用户不会因为重新
+        领取欢迎礼包而丢失剩余额度。Redis 用 SET NX 保证并发安全。
+
+        Args:
+            owner_id: 用户 id。
+            token_amount: 初始 token 数。
+
+        Returns:
+            本次是否真的初始化了额度键。
+        """
+        amount = max(0, int(token_amount))
+        try:
+            return bool(await get_redis().set(
+                user_key(owner_id), amount, nx=True))
+        except RedisError:
+            return False
+
+    async def set_user_tokens(self, owner_id: Any, token_amount: int) -> int:
+        """直接设置用户余额，仅用于测试模式。
+
+        Args:
+            owner_id: 用户 id。
+            token_amount: 要设置的 token 数。
+
+        Returns:
+            实际写入的余额。
+        """
+        amount = max(0, int(token_amount))
+        await get_redis().set(user_key(owner_id), amount)
+        return amount
+
     async def reserve(self, owner_id: Any, estimated_tokens: int) -> Reservation:
         """检查并预占额度。
 
@@ -214,9 +297,11 @@ class QuotaGate:
             预占凭据，回填时原样传回 `settle`。
 
         Raises:
-            QuotaExceeded: 全站预算或个人额度不足时抛出。
+            QuotaExceeded: 全站预算、个人额度不足或免费 token 过期时抛出。
             RedisError: Redis 不可用时抛出，调用方按额度不足处理。
         """
+        if free_token_expired():
+            raise QuotaExceeded("expired")
         tokens = max(1, int(estimated_tokens))
         cost = tokens_to_micro_cny(tokens)
         # Lua 的 tonumber 只认浮点数，整数原样传进去会在比较时变成浮点，

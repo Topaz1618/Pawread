@@ -364,7 +364,7 @@
     } else if (state.viewMode === 'grid') {
       booksContainer.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5';
       booksContainer.innerHTML = pageItems.map(book => `
-        <article class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} min-h-[348px] rounded-2xl bg-gradient-to-b from-white/92 via-white/75 to-[#fdf2f8]/60 backdrop-blur-2xl border border-white/90 border-l-[3px] border-l-black/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_20px_rgba(22,28,39,0.025)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_12px_32px_rgba(22,28,39,0.055)] p-5 flex flex-col justify-between">
+        <article data-book-id="${book.id}" class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} min-h-[348px] rounded-2xl bg-gradient-to-b from-white/92 via-white/75 to-[#fdf2f8]/60 backdrop-blur-2xl border border-white/90 border-l-[3px] border-l-black/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_4px_20px_rgba(22,28,39,0.025)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_12px_32px_rgba(22,28,39,0.055)] p-5 flex flex-col justify-between">
           <!-- 顶部：EPUB/PDF + 语言 tag ｜ 权限 + 收藏 -->
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1">
@@ -401,7 +401,7 @@
       // 列表视图
       booksContainer.className = 'flex flex-col gap-3.5';
       booksContainer.innerHTML = pageItems.map(book => `
-        <article class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} bg-white/85 backdrop-blur-2xl rounded-2xl px-5 py-4 shadow-[0_4px_20px_rgba(22,28,39,0.025)] border border-white/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-white/95 hover:shadow-[0_10px_28px_rgba(22,28,39,0.05)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <article data-book-id="${book.id}" class="relative ${state.openDropdown === `gen:${book.id}` ? 'z-30' : ''} bg-white/85 backdrop-blur-2xl rounded-2xl px-5 py-4 shadow-[0_4px_20px_rgba(22,28,39,0.025)] border border-white/80 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-white/95 hover:shadow-[0_10px_28px_rgba(22,28,39,0.05)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="flex items-start sm:items-center gap-4 min-w-0 flex-1">
             <div class="w-11 h-16 rounded-lg bg-gradient-to-b from-white/95 to-[#fdf2f8]/60 border border-black/[0.06] border-l-[3px] border-l-black/[0.1] flex flex-col items-center justify-center gap-0.5 shrink-0 shadow-sm">
               <span class="text-[10px] font-medium text-on-surface">${esc(book.format)}</span>
@@ -506,9 +506,14 @@
 
   /** 从服务端重新加载书库。 */
   async function reload() {
+    console.log('[pawread][library] reload:start', window.location.href);
     const data = await api('/api/library');
     books = (data.books || []).map(adaptBook);
     ownerId = data.owner_id || 0;
+    console.log('[pawread][library] reload:done', {
+      count: books.length,
+      titles: books.map(b => b.title)
+    });
     renderAll();
   }
 
@@ -567,6 +572,49 @@
     }
   });
 
+  function trackEvent(eventName, extra) {
+    if (window.PawreadExperiment && typeof window.PawreadExperiment.trackWithAssignment === 'function') {
+      window.PawreadExperiment.trackWithAssignment(eventName, extra);
+    }
+  }
+
+  function loginError(error) {
+    const code = error && (error.data && error.data.error_code || error.errorCode || error.code);
+    const status = error && error.status;
+    return String(code) === '1001' || status === 401;
+  }
+
+  function toastLoginRequired() {
+    showToast(t('error.1001'), 'danger');
+  }
+
+  async function handleGenerateLoginRequired(book, language) {
+    trackEvent('login_required_seen', {
+      experiment: 'AB3', variant: 'AUTO',
+      book_id: book.id, book_title: book.title, language
+    });
+    const assignment = window.PawreadExperiment && typeof window.PawreadExperiment.getAssignment === 'function'
+      ? await window.PawreadExperiment.getAssignment()
+      : { login: 'A' };
+    if (assignment.login === 'A') {
+      toastLoginRequired();
+      return;
+    }
+    trackEvent('login_redirect', {
+      experiment: 'AB3', variant: assignment.login,
+      book_id: book.id, book_title: book.title, language
+    });
+    await postJson('/api/welcome/pending-action', {
+      kind: 'book_generate',
+      book_id: book.id,
+      book_title: book.title,
+      note_language: language,
+      source: 'library_generate',
+      variant: assignment.login
+    }).catch(() => {});
+    window.location.href = '/login?next=' + encodeURIComponent('/library');
+  }
+
   function bindBookActions() {
     booksContainer.querySelectorAll('button[data-action]').forEach(btn => {
       btn.addEventListener('click', async (e) => {
@@ -597,11 +645,19 @@
           book.generatingLang = langCode;
           state.openDropdown = null;
           renderBooks();
+          trackEvent('generate_click', {
+            experiment: 'AB3', variant: 'AUTO',
+            book_id: id, book_title: book.title, language: langCode
+          });
           try {
             await postJson(`/api/books/${id}/notes`, { language: langCode });
             showToast(t('library.toastGenerateStarted', { lang: LANG_LABEL_MAP[langCode] || langCode }));
           } catch (err) {
-            showToast(err.message, 'danger');
+            if (loginError(err)) {
+              await handleGenerateLoginRequired(book, langCode);
+            } else {
+              showToast(err.message, 'danger');
+            }
           } finally {
             book.generatingLang = null;
             await reload();
@@ -668,10 +724,122 @@
     renderCategoryTabs();
     renderFilterControls();
     renderBooks();
+    revealTargetBook();
+  }
+
+  function revealTargetBook() {
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get('book_id');
+    const targetTitle = params.get('book_title');
+    console.log('[pawread][library] reveal:start', {
+      href: window.location.href,
+      targetId,
+      targetTitle,
+      booksCount: books.length
+    });
+    if (!targetId && !targetTitle) {
+      console.log('[pawread][library] reveal:skip-no-param');
+      return;
+    }
+
+    const normalize = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const wantedId = normalize(targetId);
+    const wantedTitle = normalize(targetTitle);
+    const matchesWanted = (value) => {
+      const normalized = normalize(value);
+      return (wantedId && normalized === wantedId) ||
+        (wantedTitle && normalized === wantedTitle);
+    };
+
+    state.category = 'all';
+    state.onlyWithNotes = false;
+    state.selectedLangs = [];
+    state.search = '';
+    state.page = 1;
+    if (searchInput) searchInput.value = '';
+    if (clearSearchBtn) {
+      clearSearchBtn.classList.add('hidden');
+      clearSearchBtn.classList.remove('inline-flex');
+    }
+
+    const target = books.find(b => matchesWanted(b.id) || matchesWanted(b.title));
+    console.log('[pawread][library] reveal:target', target ? {
+      id: target.id,
+      title: target.title
+    } : null);
+
+    renderBooks();
+
+    // 目标书可能在第 N 页：先算它在当前筛选结果中的位置，再跳到那一页。
+    if (target) {
+      const filtered = getFilteredBooks();
+      const index = filtered.findIndex(b => normalize(b.id) === normalize(target.id));
+      if (index >= 0) {
+        state.page = Math.floor(index / PAGE_SIZE) + 1;
+        console.log('[pawread][library] reveal:page', {
+          index,
+          page: state.page,
+          total: filtered.length
+        });
+        renderBooks();
+      }
+    } else if (wantedTitle) {
+      state.search = wantedTitle;
+      if (searchInput) searchInput.value = targetTitle;
+      if (clearSearchBtn) {
+        clearSearchBtn.classList.remove('hidden');
+        clearSearchBtn.classList.add('inline-flex');
+      }
+      console.log('[pawread][library] reveal:fallbackSearch', state.search);
+      renderBooks();
+    }
+
+    const cards = Array.from(booksContainer.querySelectorAll('article[data-book-id]'));
+    console.log('[pawread][library] reveal:cards', {
+      count: cards.length,
+      cards: cards.map(el => ({
+        id: el.dataset.bookId,
+        title: el.querySelector('h3')?.textContent?.trim() || ''
+      }))
+    });
+
+    let card = target
+      ? cards.find(el => normalize(el.dataset.bookId) === normalize(target.id))
+      : null;
+    if (!card && target) {
+      const targetTitleNormalized = normalize(target.title);
+      card = cards.find(el => normalize(el.querySelector('h3')?.textContent) === targetTitleNormalized);
+    }
+    console.log('[pawread][library] reveal:matched-card', card ? {
+      id: card.dataset.bookId,
+      title: card.querySelector('h3')?.textContent?.trim() || ''
+    } : null);
+    if (!card) {
+      console.warn('[pawread][library] reveal:no-card');
+      trackEvent('library_target_match_failed', {
+        experiment: 'AB2', variant: 'AUTO',
+        target_book_title: targetTitle || '', reason: 'no_card'
+      });
+      return;
+    }
+    cards.forEach(el => el.classList.remove('library-target-highlight'));
+    card.classList.add('library-target-highlight');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    trackEvent('library_target_highlighted', {
+      experiment: 'AB2', variant: 'AUTO',
+      book_id: card.dataset.bookId, book_title: targetTitle || target.title, matched: true
+    });
+    console.log('[pawread][library] reveal:highlighted', {
+      id: card.dataset.bookId,
+      title: card.querySelector('h3')?.textContent?.trim() || ''
+    });
   }
 
   T.applyDom();
-  reload().catch(e => {
+  trackEvent('library_page_view', { experiment: 'AB2', variant: 'AUTO' });
+  reload().then(() => trackEvent('library_books_loaded', {
+    experiment: 'AB2', variant: 'AUTO', count: books.length
+  })).catch(e => {
     booksContainer.className = 'min-h-[280px] flex items-center justify-center';
     booksContainer.innerHTML = `
       <div class="text-center py-12 px-6 rounded-2xl bg-white/75 backdrop-blur-xl max-w-md w-full">

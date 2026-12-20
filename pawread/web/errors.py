@@ -88,6 +88,10 @@ class ApiErrorCode(StrEnum):
     BASE_URL_AND_KEY_REQUIRED = "6001"
     TEST_KEY_FAILED = "6002"
 
+    # ---- 7xxx 欢迎额度 ------------------------------------------
+    WELCOME_CLAIM_INVALID = "7001"
+    QUOTA_EXHAUSTED = "7002"
+
     # ---- 8xxx 数据写入 -------------------------------------------
     DELETE_FAILED = "8001"
 
@@ -153,6 +157,9 @@ DEFAULT_STATUS: Dict[ApiErrorCode, int] = {
 
     ApiErrorCode.BASE_URL_AND_KEY_REQUIRED: 400,
     ApiErrorCode.TEST_KEY_FAILED: 400,
+
+    ApiErrorCode.WELCOME_CLAIM_INVALID: 400,
+    ApiErrorCode.QUOTA_EXHAUSTED: 402,
 
     ApiErrorCode.DELETE_FAILED: 400,
 

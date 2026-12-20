@@ -182,7 +182,8 @@ class AuthFlowTest(AsyncHTTPTestCase):
         with mock.patch.object(auth, "oauth_enabled", return_value=True):
             resp = self._do_login()
         self.assertEqual(resp.code, 302)
-        self.assertEqual(resp.headers["Location"], "/library")
+        # 登录后带 welcome_pending=1，供 token 页恢复未登录时暂存的生成动作。
+        self.assertEqual(resp.headers["Location"], "/library?welcome_pending=1")
 
         session = self._cookies_from(resp)
         self.assertIn(auth.SESSION_COOKIE, session)

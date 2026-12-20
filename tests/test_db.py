@@ -144,6 +144,7 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
         head, _, _ = cls._orig_url().rpartition("/")
         db.database_url = lambda: head + f"/{TEST_DB_NAME}?charset=utf8mb4"
         db._ENGINE = None
+        db._SESSION_FACTORY = None
 
     @classmethod
     def tearDownClass(cls):
@@ -155,6 +156,7 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
             无。
         """
         db._ENGINE = None
+        db._SESSION_FACTORY = None
         db.database_url = cls._orig_url
 
     async def asyncSetUp(self):
@@ -179,17 +181,30 @@ class AsyncTestCase(unittest.IsolatedAsyncioTestCase):
                 stmt = stmt.strip()
                 if stmt:
                     await conn.execute(text(stmt))
-            for table in ("note", "book_version", "book", "user"):
+            # 清空全部业务表。只清了 note/book_version/book/user 时，
+            # user_book、book_favorite 等表的数据会跨用例累积，
+            # 前面的用例留下的一行会让后面的断言多出记录。
+            # 子表在前、父表在后，避免外键约束拦截。
+            for table in ("video_segment", "video_note", "video_transcript",
+                          "user_video", "video", "task_chunk",
+                          "reading_task", "book_favorite", "note",
+                          "book_version", "user_book", "usage_log",
+                          "user_usage", "book", "user"):
                 await conn.execute(text(f"DELETE FROM `{table}`"))
 
     async def asyncTearDown(self):
-        """删测试库。
+        """释放连接池。
+
+        **不在这里删库**：每个用例后删掉 `pawread_test`，其他同样指向
+        该库的测试类（如页面渲染测试）再连接就会报 Unknown database。
+        每个用例的表已在 `asyncSetUp` 里清空，库本身留到进程结束。
+        库是本地测试库，与生产库 `pawread` 无关。
 
         Returns:
             无。
         """
         db._ENGINE = None
-        await _drop_test_db()
+        db._SESSION_FACTORY = None
 
 
 class UserTableTest(AsyncTestCase):
