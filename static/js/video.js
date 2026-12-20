@@ -133,8 +133,25 @@
       initial.hidden = false;
       if (image) image.hidden = true;
     }
+    const profileLink = document.getElementById('userMenuProfileLink');
+    if (profileLink) profileLink.href = '/profile';
     const profileText = document.getElementById('userMenuProfileText');
     if (profileText) profileText.textContent = user.email || name;
+    const dropdownImage = document.getElementById('userMenuDropdownAvatarImage');
+    const dropdownInitial = document.getElementById('userMenuDropdownAvatarInitial');
+    const initialText = avatar.initial || (name[0] || '?').toUpperCase();
+    if (user.picture && dropdownImage) {
+      dropdownImage.src = user.picture;
+      dropdownImage.alt = name;
+      dropdownImage.hidden = false;
+      if (dropdownInitial) dropdownInitial.hidden = true;
+    } else if (dropdownInitial) {
+      dropdownInitial.textContent = initialText;
+      dropdownInitial.style.background = avatar.bg || '#fce7f3';
+      dropdownInitial.style.color = avatar.fg || '#9d5b74';
+      dropdownInitial.hidden = false;
+      if (dropdownImage) dropdownImage.hidden = true;
+    }
   }
 
   bindHeaderAccount();
@@ -636,10 +653,6 @@
 
   if (useSample) {
     renderSegments(SAMPLE_SEGMENTS);
-    // 样例模式不跑真实任务：按钮只用来重放样例字幕。
-    if (trigger) {
-      trigger.addEventListener('click', () => renderSegments(SAMPLE_SEGMENTS));
-    }
   } else if (list && segments.length > 0) {
     // **已有字幕就渲染**：打开一个有字幕的视频时，左栏不该是空的
     // 挂着「点击提取字幕」的提示。增量消息按段序号去重追加，
@@ -752,40 +765,6 @@
   const stage3PctEl = document.getElementById('stage3Pct');
   const stage3Bar = document.getElementById('stage3Bar');
   const stage3Detail = document.getElementById('stage3Detail');
-  const trigger = document.getElementById('startChineseNoteBtn');
-  // 临时暂停/恢复按钮：跟随当前 watchedTaskId 的任务状态切换文案。
-  const pauseResumeBtn = document.getElementById('pauseResumeVideoBtn');
-  const pauseResumeBtnIcon = document.getElementById('pauseResumeVideoBtnIcon');
-  const pauseResumeBtnLabel = document.getElementById('pauseResumeVideoBtnLabel');
-  const PAUSABLE_STATES = ['pending', 'searching', 'downloading', 'verifying',
-    'verified', 'transcribing', 'noting'];
-  const RESUMABLE_STATES = ['paused', 'interrupted', 'failed', 'cancelled'];
-
-  /**
-   * 按当前任务状态刷新暂停/恢复按钮。
-   * 可暂停阶段显示「暂停」，已暂停/失败显示「恢复」，其余禁用。
-   * @param {object} job 当前跟随的任务状态（无任务时为 null）。
-   */
-  function syncPauseResumeButton(job) {
-    if (!pauseResumeBtn) return;
-    const state = (job && job.task_id === watchedTaskId) ? (job.state || '') : '';
-    if (PAUSABLE_STATES.includes(state)) {
-      pauseResumeBtn.disabled = false;
-      pauseResumeBtn.dataset.action = 'pause';
-      if (pauseResumeBtnLabel) pauseResumeBtnLabel.textContent = tr('video.pauseTask');
-      if (pauseResumeBtnIcon) pauseResumeBtnIcon.textContent = 'pause';
-    } else if (RESUMABLE_STATES.includes(state)) {
-      pauseResumeBtn.disabled = false;
-      pauseResumeBtn.dataset.action = 'resume';
-      if (pauseResumeBtnLabel) pauseResumeBtnLabel.textContent = tr('video.resumeTask');
-      if (pauseResumeBtnIcon) pauseResumeBtnIcon.textContent = 'play_arrow';
-    } else {
-      pauseResumeBtn.disabled = true;
-      pauseResumeBtn.dataset.action = '';
-      if (pauseResumeBtnLabel) pauseResumeBtnLabel.textContent = tr('video.pauseTask');
-      if (pauseResumeBtnIcon) pauseResumeBtnIcon.textContent = 'pause';
-    }
-  }
 
   //: 进度卡本体与最新进度值。
   //: 最近一次任务状态，决定进度卡能否隐藏。
@@ -914,7 +893,6 @@
   function renderTaskProgress(job) {
     lastJobState = (job && job.state) || '';
     renderMetaTask(job);
-    syncPauseResumeButton(job);
     if (!job) {
       setStage2(0, '');
       setStage3(0, '');
@@ -940,8 +918,7 @@
       setStage3(job.stage2_progress, job.stage2_detail || '',
         job.stage2_detail_key, job.stage2_detail_params);
     }
-    if (job.state === 'failed' && trigger) {
-      trigger.disabled = false;
+    if (job.state === 'failed') {
       const detailArgs = [job.detail || '', job.detail_key, job.detail_params];
       if ((job.stage2_progress || 0) > 0) {
         setStage3(Number(stage3PctEl
@@ -954,7 +931,6 @@
     if (job.state === 'noted') {
       setStage2(100, tr('video.done'));
       setStage3(100, tr('video.done'));
-      if (trigger) trigger.disabled = false;
     }
   }
 
@@ -1628,127 +1604,11 @@
     }, onJob, onTranscript, onNoteDelta);
   }
 
-  // 生成模式的按钮：真实触发 ASR 任务。样例模式下由样例重放接管。
-  if (trigger && !useSample) {
-    trigger.addEventListener('click', async () => {
-      // 这个按钮固定生成中文笔记；字幕提取只是任务内部的共享阶段。
-      const noteLanguage = 'zh';
-      trigger.disabled = true;
-      pawreadLog('chinese_note_click', { video: info.mysql_id,
-        language: noteLanguage });
-      setStage2(0, tr('video.waiting'));
-      setStage3(0, tr('video.waiting'));
-      try {
-        const response = await fetch(`/api/videos/${info.mysql_id}/transcribe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ note_language: noteLanguage }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        pawreadLog('chinese_note_response', {
-          status: response.status, task: payload.task_id || '',
-          error: payload.error_code || '', video: info.mysql_id,
-        });
-        if (!response.ok) {
-          const text = (window.PawreadI18n && window.PawreadI18n.errorText)
-            ? window.PawreadI18n.errorText(payload, response.status)
-            : (payload.error_code || `HTTP ${response.status}`);
-          if (typeof toast === 'function') toast(text, true);
-          // **失败也要写在进度区**：否则 Stage 2 一直停在
-          // 「Waiting to start」，看不出点击到底有没有生效。
-          setStage2(0, text);
-          trigger.disabled = false;
-          return;
-        }
-        watchedTaskId = payload.task_id || watchedTaskId;
-        if (payload.task_id) currentTaskId = payload.task_id;
-        // 切到新任务就清掉上一语言的已完成笔记：新任务还没有 note_id，
-        // 若不清，面板会残留英文笔记直到中文任务完成。
-        if (payload.task_id) {
-          currentNoteId = 0;
-          info.note_id = 0;
-          info.note_language = noteLanguage;
-          currentNoteMarkdown = '';
-          if (!hasCurrentNoteChunks()) renderNote('');
-        }
-        // 后端对同一用户同一视频同一语言只保留一个未终结任务：
-        // 返回的可能是已有任务，先把它同步进下拉框再提示。
-        if (payload.task_id) syncRunningLangOption({
-          task_id: payload.task_id,
-          video_id: info.mysql_id,
-          note_language: noteLanguage,
-          state: payload.state || 'pending',
-          progress: 0,
-          owner_id: (info.user && info.user.id) || 0,
-          is_mine: true,
-        });
-        notifySubmitResult(payload);
-      } catch (error) {
-        pawreadLog('chinese_note_error', { message: String(error) });
-        if (typeof toast === 'function') toast(String(error), true);
-        trigger.disabled = false;
-      }
-    });
-  }
-
-  // 固定生成英文笔记。
-  // **字幕会被后端复用**：同一视频的字幕只提取一次，换语言只重做
-  // 翻译与笔记阶段，不会重跑 ASR。
-  const englishBtn = document.getElementById('startEnglishNoteBtn');
-  if (englishBtn) {
-    englishBtn.addEventListener('click', async () => {
-      englishBtn.disabled = true;
-      pawreadLog('english_note_click', { video: info.mysql_id,
-        language: 'en' });
-      try {
-        const response = await fetch(`/api/videos/${info.mysql_id}/transcribe`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ note_language: 'en' }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        pawreadLog('english_note_response', {
-          status: response.status, task: payload.task_id || '',
-          error: payload.error_code || '', video: info.mysql_id,
-        });
-        if (!response.ok) {
-          const text = (window.PawreadI18n && window.PawreadI18n.errorText)
-            ? window.PawreadI18n.errorText(payload, response.status)
-            : (payload.error_code || `HTTP ${response.status}`);
-          if (typeof toast === 'function') toast(text, true);
-          return;
-        }
-        watchedTaskId = payload.task_id || watchedTaskId;
-        if (payload.task_id) {
-          currentTaskId = payload.task_id;
-          currentNoteId = 0;
-          info.note_id = 0;
-          info.note_language = payload.note_language || 'en';
-          currentNoteMarkdown = '';
-          if (!hasCurrentNoteChunks()) renderNote('');
-          syncRunningLangOption({
-            task_id: payload.task_id,
-            video_id: info.mysql_id,
-            note_language: payload.note_language || 'en',
-            state: payload.state || 'pending',
-            progress: 0,
-            owner_id: (info.user && info.user.id) || 0,
-            is_mine: true,
-          });
-        }
-        notifySubmitResult(payload);
-      } finally {
-        englishBtn.disabled = false;
-      }
-    });
-  }
-
   renderMetaTask(null);
 
   // 切换界面语言后，下拉框里的文案（状态、计数）要按新语言重画。
   window.addEventListener('pawread:langchange', () => {
     renderLangOptions();
-    syncPauseResumeButton(taskStates[watchedTaskId]);
   });
 
   /* ------------------------------------------------ 语言与任务版本下拉框 */
@@ -2045,58 +1905,6 @@
 
   renderLangOptions();
 
-  /* ---------------------------------------------- 临时：暂停/恢复按钮 */
-
-  if (pauseResumeBtn) {
-    pauseResumeBtn.addEventListener('click', async () => {
-      const taskId = watchedTaskId;
-      const action = pauseResumeBtn.dataset.action || '';
-      if (!taskId || pauseResumeBtn.disabled) return;
-      if (action !== 'pause' && action !== 'resume') return;
-      pauseResumeBtn.disabled = true;
-      pawreadLog('video_task_pause_resume_click', {
-        task: taskId, action, video: info.mysql_id,
-      });
-      // 后端没有 /pause 接口：暂停走 /cancel（写 Redis 取消标记 + 取消在途 LLM），
-      // 恢复走 /resume。拼错路径会直接 404，任务不会停。
-      const endpoint = action === 'pause' ? 'cancel' : 'resume';
-      try {
-        const response = await fetch(`/api/jobs/${encodeURIComponent(taskId)}/${endpoint}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        });
-        const payload = await response.json().catch(() => ({}));
-        pawreadLog('video_task_pause_resume_response', {
-          status: response.status, task: payload.task_id || taskId,
-          error: payload.error_code || '', action,
-        });
-        if (!response.ok) {
-          const text = (window.PawreadI18n && window.PawreadI18n.errorText)
-            ? window.PawreadI18n.errorText(payload, response.status)
-            : (payload.error_code || `HTTP ${response.status}`);
-          if (typeof toast === 'function') toast(text, true);
-          syncPauseResumeButton(taskStates[taskId]);
-          return;
-        }
-        if (typeof toast === 'function') {
-          toast(tr(action === 'pause' ? 'video.taskPaused' : 'video.taskResumed'));
-        }
-        // 状态最终以 WS 广播为准；这里先按动作乐观切换，避免按钮文案停在旧动作。
-        const current = taskStates[taskId] || {};
-        syncPauseResumeButton({
-          ...current,
-          task_id: taskId,
-          state: action === 'pause' ? 'paused' : 'pending',
-        });
-      } catch (error) {
-        pawreadLog('video_task_pause_resume_error', { message: String(error) });
-        if (typeof toast === 'function') toast(String(error), true);
-        syncPauseResumeButton(taskStates[taskId]);
-      }
-    });
-  }
-
   /* ---------------------------------------------- 临时：还原任务状态按钮 */
 
   const resetBtn = document.getElementById('resetVideoStateBtn');
@@ -2124,7 +1932,6 @@
         // 旧的 WebSocket 状态又把「running」画回来。
         watchedTaskId = '';
         currentTaskId = '';
-        syncPauseResumeButton(null);
         currentNoteId = 0;
         info.notes = [];
         info.note_id = 0;

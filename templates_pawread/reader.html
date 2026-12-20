@@ -195,8 +195,6 @@
             </span>
             <span class="material-symbols-outlined text-[15px] text-on-surface shrink-0" style="line-height:1;">expand_more</span>
           </button>
-          <div id="noteTokenUsage" class="hidden absolute left-0 top-full mt-2 px-3 py-2 rounded-xl bg-white/90 backdrop-blur-xl border border-white/70 shadow-sm text-[11.5px] text-on-surface-variant whitespace-nowrap z-40"></div>
-
           <div id="noteTaskMenu" role="listbox" class="absolute left-0 top-full mt-2 w-[390px] rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/80 shadow-[0_20px_48px_-12px_rgba(22,28,39,0.16),0_4px_16px_rgba(244,114,182,0.1)] p-2 z-50 hidden">
             <style>
               /* Match header.html locally without changing the shared Tailwind theme. */
@@ -270,15 +268,21 @@
              `.user-dropdown-menu` 只负责定位与显隐。旧版裸 DOM
              在 `display:flex` 下没有任何卡片样式，就是一列散字。 #}
           <div id="userMenu" role="menu" class="user-dropdown-menu hidden w-[312px] rounded-[20px] bg-white/[0.97] backdrop-blur-2xl border border-black/[0.06] shadow-[0_20px_50px_-12px_rgba(22,28,39,0.16),0_4px_16px_rgba(22,28,39,0.05)] p-2 flex flex-col gap-1.5" aria-labelledby="userMenuButton">
-            <div class="px-2.5 py-2 flex items-center gap-2.5">
-              <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-[#0f172a] via-[#1e1b4b] to-[#312e81] flex items-center justify-center text-[#fde047] shrink-0">
-                <span class="material-symbols-outlined text-[15px]" style="font-variation-settings:'FILL' 1;">nights_stay</span>
-              </div>
+            <a class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-black/[0.04] transition-colors cursor-pointer"
+               href="/profile" role="menuitem">
+              {% if user['picture'] %}
+              <img src="{{ user['picture'] }}" alt="{{ user['name'] }}"
+                   class="w-8 h-8 rounded-full object-cover shrink-0"
+                   referrerpolicy="no-referrer"/>
+              {% else %}
+              <div class="w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0"
+                   style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</div>
+              {% end %}
               <div class="min-w-0 flex-1">
                 <div class="text-[13px] font-semibold text-[#161c27] truncate">{{ user['email'] }}</div>
                 <div class="text-[11px] text-[#646775]" data-i18n="header.personalWorkspace"></div>
               </div>
-            </div>
+            </a>
 
             <div id="headerTokenCard" class="mx-1 rounded-[14px] bg-gradient-to-br from-[#fdf2f8] via-[#faf5ff] to-[#f3e8ff] border border-[#e9d5ff]/80 p-3.5 flex flex-col gap-2.5" hidden>
               <div class="flex items-center justify-between gap-2">
@@ -391,6 +395,8 @@
   </main>
 </div>
 {% end %}
+
+{% block footer %}{% end %}
 
 {% block scripts %}
 <script src="/static/vendor/marked.min.js"></script>

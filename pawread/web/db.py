@@ -2218,25 +2218,27 @@ async def list_unfinished_reading_tasks() -> List[Dict[str, Any]]:
     return [r.to_dict() for r in records]
 
 
-#: 阅读页侧边栏里「进行中」任务排除的状态。
+#: 阅读页侧边栏任务卡片排除的状态。
 #:
-#: `failed` / `unavailable` 是失败，`cancelled` 是用户取消，
-#: `noted` 是已完成 —— 它们都不该以「进行中」出现。
-#:
+#: `unavailable` 与 `cancelled` 对用户没有继续操作价值；
+#: `noted` 是已完成，已经有笔记入口。
 #: **`paused` / `interrupted` 保留**：它们还在列表里，用户可以继续。
-_SIDEBAR_IN_PROGRESS_EXCLUDED_STATES = (
-    "noted", "failed", "unavailable", "cancelled")
+#: **`failed` 保留**：用户自己的失败任务也要能看到，失败占比要能
+#: 在侧边栏里体现；前端会把它显示成「失败」，而不是「进行中」。
+_SIDEBAR_TASK_EXCLUDED_STATES = (
+    "noted", "unavailable", "cancelled")
 
 
 async def list_in_progress_book_tasks(owner_id: int) -> List[Dict[str, Any]]:
-    """列出当前用户仍在进行中的书籍任务。
+    """列出当前用户的书籍任务，供侧边栏显示。
 
     **只返回书籍任务**：`video_id` 非空的是视频任务，视频有自己的
     页面（`/videonotes`），不能混进书籍侧边栏。
 
     **只返回自己的任务**：按 `owner_id` 过滤，不看 `submitted_by`。
 
-    失败、不可得、已取消、已完成的任务都不返回。
+    返回进行中、暂停、中断和失败的任务；已完成、不可得、已取消和
+    已删除的任务不返回。前端根据 `state` 区分显示。
 
     Args:
         owner_id: 当前用户 id。未登录时传 `0`，直接返回空列表。
@@ -2257,8 +2259,7 @@ async def list_in_progress_book_tasks(owner_id: int) -> List[Dict[str, Any]]:
                        ReadingTask.video_id == 0),
                    ReadingTask.book_id.is_not(None),
                    ReadingTask.is_deleted == 0,
-                   ReadingTask.state.notin_(
-                       _SIDEBAR_IN_PROGRESS_EXCLUDED_STATES))
+                   ReadingTask.state.notin_(_SIDEBAR_TASK_EXCLUDED_STATES))
             .order_by(ReadingTask.updated_time.desc(),
                       ReadingTask.task_id.desc()))
         records = row.scalars().all()

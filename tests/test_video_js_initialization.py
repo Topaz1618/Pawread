@@ -9,7 +9,7 @@
 - 所有在启动阶段被函数读取的顶层状态变量，声明行早于首次调用点；
 - 同一个变量没有重复声明（修复 TDZ 时很容易留下旧声明）；
 - 右侧笔记面板由 `renderNote()` 真正替换，并且脚本末尾会调用 `loadNote()`；
-- 三个按钮各自有事件绑定；
+- Reset 按钮有事件绑定；
 - 可用的 Node 运行时能成功执行 `node --check`。
 
 运行：
@@ -118,12 +118,16 @@ class VideoJsInitializationTest(unittest.TestCase):
         self.assertIn("loadNote();", self.source)
 
     def test_action_buttons_have_listeners(self):
-        """提取字幕 / English notes / Reset 三个按钮都要绑定。"""
-        for button_id in ("trigger", "englishBtn", "resetBtn"):
-            with self.subTest(button=button_id):
-                self.assertRegex(
-                    self.source,
-                    rf"{re.escape(button_id)}\.addEventListener\(['\"]click['\"]")
+        """Reset 按钮仍要绑定。"""
+        self.assertRegex(
+            self.source,
+            r"resetBtn\.addEventListener\(['\"]click['\"]")
+
+    def test_template_has_user_dropdown_styles(self):
+        """独立视频外壳要自带账号下拉菜单样式。"""
+        for selector in (".user-dropdown-menu", ".user-dropdown-item",
+                         ".user-dropdown-divider"):
+            self.assertIn(selector, self.template)
 
     def test_template_loads_video_js(self):
         """页面处理器必须实际加载 video.js。"""
@@ -147,24 +151,29 @@ class VideoJsInitializationTest(unittest.TestCase):
         harness = r"""
 const src = Buffer.from(process.argv[2], 'hex').toString('utf8');
 const ids = ['panelNotes','panelTldr','subtitleHint','panelTranscript',
-  'startChineseNoteBtn','startEnglishNoteBtn','resetVideoStateBtn',
+  'resetVideoStateBtn',
   'stageCard','metaDate','metaMedia','langTaskItems','langTriggerShort',
   'langTriggerStatus','langTriggerRing','langTriggerRingArc',
   'langTriggerDoneIcon','langTaskCount','toastHost','exportNoteBtn',
   'stage2Pct','stage2Bar','stage2Detail','stage3Pct','stage3Bar','stage3Detail',
-  'copySubtitlesBtn','userMenuWrap','headerSignIn'];
+  'copySubtitlesBtn','userMenuWrap','headerSignIn','userMenuButton',
+  'userMenuAvatarImage','userMenuAvatarInitial','userMenuProfileLink',
+  'userMenuProfileText','userMenuDropdownAvatarImage',
+  'userMenuDropdownAvatarInitial'];
 const listeners = {};
 const makeElement = (id) => ({
   id, hidden: false, disabled: false, textContent: '', innerHTML: '',
-  value: '', style: {}, dataset: {},
+  value: '', style: {}, dataset: {}, attrs: {},
   classList: {contains: () => false, toggle() {}, remove() {}, add() {}},
   addEventListener(name, fn) { listeners[id + ':' + name] = fn; this['on' + name] = fn; },
   querySelectorAll: () => [], querySelector: () => null,
-  setAttribute() {}, getAttribute() { return ''; }, closest() { return null; },
+  setAttribute(name, value) { this.attrs[name] = String(value); },
+  getAttribute(name) { return this.attrs[name] ?? ''; }, closest() { return null; },
   appendChild() {}, remove() {}, focus() {}, blur() {}, play() {}, pause() {},
 });
 const nodes = {};
 for (const id of ids) nodes[id] = makeElement(id);
+nodes.userMenuProfileLink.attrs.href = '/profile';
 const list = makeElement('subtitleList');
 list.querySelectorAll = () => [];
 nodes.panelTranscript.querySelector = () => list;
@@ -178,7 +187,9 @@ global.subscribeJobs = (onSnapshot, onJob) => { snapshots.push(onSnapshot); };
 global.window = {
   PAWREAD_VIDEO: {video: {mysql_id: 1, note_id: 0, notes: [], segments: [],
     created_time: '2026-12-13 10:00:00', file_bytes: 1, file_format: 'mp4',
-    file_duration: 180}, segments: [], notes: [], user: null},
+    file_duration: 180}, segments: [], notes: [],
+    user: {email: 'hangyan166@gmail.com', name: 'hangyan166@gmail.com', picture: ''},
+    avatar: {initial: 'H', bg: '#fce7f3', fg: '#9d5b74'}},
   addEventListener() {}, PawreadI18n: null,
 };
 global.document = {
@@ -205,11 +216,12 @@ try { new Function(src)(); } catch (error) {
   process.exit(1);
 }
 (async () => {
-  await nodes.startChineseNoteBtn.onclick();
-  await nodes.startEnglishNoteBtn.onclick();
   await nodes.resetVideoStateBtn.onclick();
-  console.log('CLICK_OK', ['startChineseNoteBtn', 'startEnglishNoteBtn',
-    'resetVideoStateBtn'].every((id) => listeners[id + ':click']) ? 3 : 0);
+  console.log('CLICK_OK',
+    ['resetVideoStateBtn'].every((id) => listeners[id + ':click']) ? 1 : 0);
+  console.log('PROFILE_HREF', nodes.userMenuProfileLink.getAttribute('href'));
+  console.log('PROFILE_INITIAL', nodes.userMenuDropdownAvatarInitial.textContent);
+  console.log('PROFILE_TEXT', nodes.userMenuProfileText.textContent);
   console.log('PANEL_PLACEHOLDER', nodes.panelNotes.dataset.placeholder);
   snapshots.forEach((onSnapshot) => onSnapshot([
     {task_id: 'task-en', video_id: 1, note_language: 'en', state: 'noting',
@@ -240,10 +252,13 @@ try { new Function(src)(); } catch (error) {
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("CLICK_OK 3", result.stdout)
+        self.assertIn("CLICK_OK 1", result.stdout)
         self.assertIn("PANEL_PLACEHOLDER 0", result.stdout)
         self.assertIn("PROGRESS_AFTER_SWITCH 47% 0%", result.stdout)
         self.assertIn("PROGRESS_AFTER_SWITCH_BACK 100% 99%", result.stdout)
+        self.assertIn("PROFILE_HREF /profile", result.stdout)
+        self.assertIn("PROFILE_INITIAL H", result.stdout)
+        self.assertIn("PROFILE_TEXT hangyan166@gmail.com", result.stdout)
 
 
 if __name__ == "__main__":

@@ -47,7 +47,7 @@ class WelcomeOfferApiTest(RedisLoopMixin, AsyncHTTPTestCase):
         self.assertTrue(data["ok"])
         self.assertGreaterEqual(data["token_amount"], 0)
         self.assertGreaterEqual(data["countdown_seconds"], 0)
-        for path in ("/design/token", "/design/outoftoken1"):
+        for path in ("/welcome-gift", "/design/outoftoken1"):
             page = self.fetch(path)
             self.assertEqual(page.code, 200, path)
 

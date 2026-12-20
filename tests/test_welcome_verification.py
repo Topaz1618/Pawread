@@ -1,4 +1,4 @@
-"""欢迎礼包功能实测：A/B 分组、领取状态、token 配额、/design/token 登录态。
+"""欢迎礼包功能实测：A/B 分组、领取状态、token 配额、/welcome-gift 登录态。
 
 只使用本地测试库 pawread_test；Redis 只读写自己创建的 visitor 键和
 目标用户（hangyan166@gmail.com）的配额键，结束后逐条删除。
@@ -76,7 +76,7 @@ class WelcomeVerificationTest(RedisLoopMixin, AsyncHTTPTestCase):
 
     def test_ab_manual_set_and_reset(self):
         """手动设 B → 读回 B；重置 → 分组行被删。"""
-        page = self.fetch("/design/token")
+        page = self.fetch("/welcome-gift")
         self.assertEqual(page.code, 200)
         visitor_cookie = ""
         for header in page.headers.get_list("Set-Cookie"):
@@ -162,11 +162,11 @@ class WelcomeVerificationTest(RedisLoopMixin, AsyncHTTPTestCase):
                 lambda: quota_gate().set_user_tokens(
                     TARGET_USER_ID, original_tokens))
 
-    # ------------------------------------------------------- /design/token
+    # ------------------------------------------------------- /welcome-gift
 
     def test_design_page_renders_auth_payload_slot(self):
-        """/design/token 正常返回，并带上注入用的脚本位置。"""
-        page = self.fetch("/design/token")
+        """/welcome-gift 正常返回，并带上注入用的脚本位置。"""
+        page = self.fetch("/welcome-gift")
         self.assertEqual(page.code, 200)
         body = page.body.decode("utf-8")
         self.assertIn("PawreadDesignCountdown", body)

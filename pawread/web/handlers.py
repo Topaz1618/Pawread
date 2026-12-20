@@ -480,7 +480,7 @@ class LogoutHandler(PageHandler):
 
 
 class WelcomeHandler(PageHandler):
-    """欢迎礼包页（`/design/token`）。
+    """欢迎礼包页（`/welcome-gift`）。
 
     页面是 `templates_pawread/token.html`，继承 `base.html` 的外壳。
     动态值（token 数额、倒计时）全部通过模板变量传入，

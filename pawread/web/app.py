@@ -171,7 +171,7 @@ def make_app() -> tornado.web.Application:
         (r"/api/profile/usage", api.UsageApiHandler),
         (r"/ws/jobs", api.JobsSocketHandler),
         # 设计原型页面（不是产品页面）
-        (r"/design/token", handlers.WelcomeHandler),
+        (r"/welcome-gift", handlers.WelcomeHandler),
         (r"/design/([a-z0-9_-]+)", handlers.DesignPageHandler),
     ]
 

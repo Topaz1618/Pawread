@@ -45,6 +45,44 @@
       vertical-align: middle;
     }
     [hidden] { display: none !important; }
+    /* video.html 不继承 base.html，顶栏账号菜单的样式要在这里自带。 */
+    .user-dropdown-menu {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: 100%;
+      z-index: 1000;
+      margin-top: 8px;
+      min-width: 200px;
+      padding: 8px;
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.97);
+      box-shadow: 0 20px 50px -12px rgba(22, 28, 39, 0.16),
+        0 4px 16px rgba(22, 28, 39, 0.05);
+      backdrop-filter: blur(24px);
+    }
+    .user-dropdown-menu.user-menu-open { display: flex !important; }
+    .user-dropdown-menu.hidden { display: none !important; }
+    .user-dropdown-item {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 10px 20px;
+      color: #161c27;
+      font-size: 13px;
+      font-weight: 400;
+      text-align: left;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .user-dropdown-item:hover { background: rgba(244, 114, 182, 0.08); }
+    .user-dropdown-divider {
+      height: 1px;
+      margin: 0.5rem 0;
+      overflow: hidden;
+      background-color: #e9ecef;
+    }
     /* 字幕区要能看出「这里可以滚」—— 全局把滚动条藏了，
        这里单独放回来，细一点不抢内容。 */
     .subtitle-scroll::-webkit-scrollbar { display: block; width: 6px; }
@@ -162,17 +200,26 @@
              所以这里只能放静态结构与 id，不能写模板指令。 -->
         <div class="relative" id="userMenuWrap" hidden>
           <button class="transition-transform hover:scale-105" id="userMenuButton" type="button"
-                  aria-haspopup="true" aria-expanded="false">
+                    aria-haspopup="true" aria-expanded="false">
             <img id="userMenuAvatarImage" src="" alt="" hidden
                  class="w-9 h-9 rounded-full object-cover shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
                  referrerpolicy="no-referrer"/>
             <div id="userMenuAvatarInitial" class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shadow-[0_2px_8px_rgba(216,208,255,0.4)]"></div>
           </button>
           <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
-            <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
-              <span id="userMenuProfileText" style="display: inline-block; vertical-align: middle;"></span>
+            <a id="userMenuProfileLink" class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-black/[0.04] transition-colors"
+               href="/profile">
+              <img id="userMenuDropdownAvatarImage" src="" alt="" hidden
+                   class="w-8 h-8 rounded-full object-cover shrink-0"
+                   referrerpolicy="no-referrer"/>
+              <div id="userMenuDropdownAvatarInitial"
+                   class="w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0"></div>
+              <div class="min-w-0 flex-1">
+                <div id="userMenuProfileText" class="text-[13px] font-semibold text-[#161c27] truncate"></div>
+                <div class="text-[11px] text-[#646775]" data-i18n="header.personalWorkspace">Personal Workspace</div>
+              </div>
             </a>
-            <div class="user-dropdown-divider"></div>
+            <div class="my-0.5 h-px bg-black/[0.05] mx-2"></div>
             <a class="user-dropdown-item" href="/user/logout">
               <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
               <span data-i18n="auth.signout"></span>
@@ -213,21 +260,6 @@
               <span class="material-symbols-outlined text-[14px] text-plum-accent">movie</span>
               <span id="metaMedia" class="tabular-nums">MP4 · 248 MB · 38:28</span>
             </span>
-            <!-- 固定生成中文笔记；字幕提取只是任务内部的共享阶段。 -->
-            <button type="button" id="startChineseNoteBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-obsidian text-white font-semibold shadow-[0_4px_14px_-4px_rgba(22,28,39,0.3)] hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer">
-              <span class="material-symbols-outlined text-[14px]">translate</span>
-              <span data-i18n="video.startChineseNote">中文笔记</span>
-            </button>
-            <!-- 固定生成英文笔记；字幕会被后端复用。 -->
-            <button type="button" id="startEnglishNoteBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl text-on-surface-variant font-medium shadow-[0_2px_10px_rgba(22,28,39,0.06)] hover:text-on-surface hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait">
-              <span class="material-symbols-outlined text-[14px]">translate</span>
-              <span data-i18n="video.startEnglishNote">英文笔记</span>
-            </button>
-            <!-- 临时按钮：暂停/恢复当前任务，方便反复测试 Stage 2/3 断点续跑。 -->
-            <button type="button" id="pauseResumeVideoBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl text-on-surface-variant font-medium shadow-[0_2px_10px_rgba(22,28,39,0.06)] hover:text-on-surface hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait" disabled>
-              <span class="material-symbols-outlined text-[14px]" id="pauseResumeVideoBtnIcon">pause</span>
-              <span id="pauseResumeVideoBtnLabel">暂停</span>
-            </button>
             <!-- 临时按钮：清空该视频的字幕与笔记，方便反复测试整条链路。 -->
             <button type="button" id="resetVideoStateBtn" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/70 backdrop-blur-xl text-on-surface-variant font-medium shadow-[0_2px_10px_rgba(22,28,39,0.06)] hover:text-on-surface hover:scale-[1.03] active:scale-[0.97] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait">
               <span class="material-symbols-outlined text-[14px]">restart_alt</span>

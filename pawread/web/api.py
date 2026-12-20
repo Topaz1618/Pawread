@@ -1717,18 +1717,22 @@ class LiveNoteHandler(BaseHandler):
         if task is None:
             task = await task_state.find_task_by_book_id(
                 mysql_book_id, note_language, owner_id=owner_id)
-        if task is None:
-            # 没有正在生成的任务 —— 走完整笔记。
+
+        # **已完成任务优先读正式笔记** —— `noted` 表示这份笔记已经
+        # 合并写盘；断点目录只剩标题或已经清理，不能当正文返回。
+        # 未完成任务才走下面的断点片段分支。
+        completed_note = None
+        if selected_note is not None and selected_note.get("status") == "complete":
+            completed_note = selected_note
+        if completed_note is None and completed:
+            language = note_language or ""
+            same_lang = [n for n in completed
+                         if (n.get("language") or "") == language]
+            completed_note = same_lang[-1] if same_lang else completed[-1]
+        if task is None or task.get("state") == task_state.STATE_NOTED:
             note = None
-            if selected_note is not None:
-                note = await pipeline.read_note_markdown_for_note(selected_note)
-            if note is None and lang_param:
-                # 用户语言优先：同一语言有多条时取最新完成的那条。
-                same_lang = [n for n in completed
-                             if (n.get("language") or "") == lang_param]
-                if same_lang:
-                    note = await pipeline.read_note_markdown_for_note(
-                        same_lang[-1])
+            if completed_note is not None:
+                note = await pipeline.read_note_markdown_for_note(completed_note)
             if note is None:
                 note = await pipeline.read_note_markdown(mysql_book_id,
                                                         owner_id=owner_id)
@@ -1737,15 +1741,15 @@ class LiveNoteHandler(BaseHandler):
                 return
             token_usage = {"prompt_tokens": 0, "completion_tokens": 0,
                            "total_tokens": 0}
-            if (selected_note is not None
-                    and int(selected_note.get("user_id") or 0) == owner_id
+            if (completed_note is not None
+                    and int(completed_note.get("user_id") or 0) == owner_id
                     and owner_id > 0):
-                task = await task_state.find_task_by_book_id(
-                    mysql_book_id, selected_note.get("language") or "",
+                usage_task = task or await task_state.find_task_by_book_id(
+                    mysql_book_id, completed_note.get("language") or "",
                     owner_id=owner_id)
-                if task is not None:
+                if usage_task is not None:
                     token_usage = await db.sum_usage_tokens_by_task(
-                        owner_id, task.get("id") or "")
+                        owner_id, usage_task.get("id") or "")
             self.write_json({
                 "book_id": book_id,
                 "task_id": "",
@@ -1790,6 +1794,9 @@ class LiveNoteHandler(BaseHandler):
             "markdown": partial["markdown"],
             "finished": partial["finished"],
             "total": partial["total"],
+            # 暂停、失败、中断的任务也有真实进度，不能因为不再
+            # 轮询就把它清零；前端用这个值保留未完成任务的进度条。
+            "progress": int(task.get("progress") or 0),
             "complete": complete,
             "live": still_running and not partial["complete"],
             "stage1_progress": stage1 if stage1 is not None else 0,

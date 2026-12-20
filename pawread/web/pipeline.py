@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..booklists import slugify  # noqa: F401 - 保留供既有调用方间接使用
-from . import db
+from . import db, task_state
 from .orm import PUBLIC_OWNER_ID
 
 #: 支持的笔记语言。生成前用户可手动改，默认跟随浏览器语言。
@@ -321,6 +321,32 @@ async def book_is_accessible(book: Dict[str, Any], owner_id: int) -> bool:
     return bool(owner_id) and owner_id in access_user_ids
 
 
+async def sidebar_task_progress(task: Dict[str, Any]) -> int:
+    """取侧边栏显示的综合进度。
+
+    **Redis 是进行中任务的实时进度**：每处理完一块就写一次，MySQL
+    只在状态切换时更新 `progress`。侧边栏必须优先读 Redis，否则
+    会一直显示进入阶段时的旧值（实测停在 40%）。
+
+    Redis 没有记录时退回 MySQL —— 服务重启后 Redis 可能过期，
+    MySQL 里最后一次落库的进度仍能显示。
+
+    Args:
+        task: `reading_task` 的任务记录。
+
+    Returns:
+        0 到 100 的进度百分比。
+    """
+    persisted = int(task.get("progress") or 0)
+    task_id = str(task.get("task_id") or task.get("id") or "")
+    if not task_id:
+        return persisted
+    live = await task_state.read_progress(task_id)
+    if live is None:
+        return persisted
+    return max(0, min(100, int(live)))
+
+
 async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
     """列出当前用户能访问的笔记所属的书。
 
@@ -338,10 +364,10 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
     公开的书如果我没收藏也没关联，即使它有笔记也不列出来。
     `list_library_entries`（书库页）才展示全部可访问书籍。
 
-    **进行中的任务也列出来**：我自己提交、未失败未取消的书籍任务，
+    **进行中或失败的任务也列出来**：我自己提交、未取消未完成的书籍任务，
     即使笔记还没完成、甚至 `user_book` 关联还没写入，也出现在列表里，
     并在 `in_progress_task` 里带上任务状态与进度。侧边栏据此
-    显示「进行中」，而不是把刚创建任务的书藏起来。
+    显示进度、暂停或失败状态，而不是把刚创建任务或失败的书藏起来。
 
     **归属字段的含义**：
 
@@ -407,8 +433,8 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
         if associated and readable_notes:
             chosen = sorted(readable_notes,
                             key=lambda n: n.get("id", 0))[-1]
-        # **进行中 = 我自己的、未失败未取消的书籍任务。**
-        # 它们是「我的」书，哪怕 `user_book` 关联还没写上。
+        # **任务卡片 = 我自己的、未取消未完成的书籍任务。**
+        # 失败任务也保留：它能说明这本书为什么没有笔记，以及卡在哪一步。
         in_progress = in_progress_by_book.get(book_id, [])
         if in_progress:
             associated = True
@@ -416,6 +442,8 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
                           key=lambda t: (t.get("updated_time") or "",
                                          t.get("task_id") or ""),
                           default=None)
+        sidebar_progress = await sidebar_task_progress(latest_task) \
+            if latest_task else 0
         entries.append({
             "reference": book_reference(book),
             "mysql_id": book_id,
@@ -434,7 +462,7 @@ async def list_accessible_books(owner_id: int) -> List[Dict[str, Any]]:
             "in_progress_task": ({
                 "task_id": latest_task.get("task_id") or "",
                 "state": latest_task.get("state") or "",
-                "progress": int(latest_task.get("progress") or 0),
+                "progress": sidebar_progress,
                 "note_language": latest_task.get("note_language") or "",
             } if latest_task else {}),
         })

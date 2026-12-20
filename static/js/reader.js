@@ -395,16 +395,22 @@
       const langBadge = b.note_language
         ? `<span class="font-label-sm text-[9px] uppercase tracking-wider text-on-surface-variant/60 shrink-0">${esc(b.note_language)}</span>`
         : '';
-      // **进行中与已完成分开表达**：
-      //   进行中 → 进度百分比，不带「没有笔记」的沙漏；
+      // **任务、失败与无任务分开表达**：
+      //   有任务 → 进度百分比，不带「没有笔记」的沙漏；
+      //   失败任务 → 显示任务状态，让失败原因可见；
       //   没笔记也没任务 → 沙漏。
       const task = b.in_progress_task || {};
       let badge = '';
       let progressLine = '';
       if (!b.has_note && task.task_id) {
         const percent = Math.max(0, Math.min(100, Number(task.progress) || 0));
-        badge = `<span class="font-label-sm text-[9px] tabular-nums text-[#9d5b74] shrink-0">${percent}%</span>`;
-        progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#e9d5ff] overflow-hidden"><span class="block h-full bg-[#c084fc]" style="width:${percent}%"></span></span>`;
+        if (task.state === 'failed' || task.state === 'unavailable') {
+          badge = `<span class="font-label-sm text-[9px] font-medium text-[#b42318] shrink-0">${esc(t(`state.${task.state}`))}</span>`;
+          progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#fecdca] overflow-hidden"><span class="block h-full bg-[#f04438]" style="width:${percent}%"></span></span>`;
+        } else {
+          badge = `<span class="font-label-sm text-[9px] tabular-nums text-[#9d5b74] shrink-0">${percent}%</span>`;
+          progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#e9d5ff] overflow-hidden"><span class="block h-full bg-[#c084fc]" style="width:${percent}%"></span></span>`;
+        }
       } else if (!b.has_note) {
         badge = `<span class="material-symbols-outlined text-[14px] shrink-0 opacity-40" title="${esc(t('reader.noNote'))}">hourglass_empty</span>`;
       }
@@ -971,8 +977,14 @@
    *
    * @param {object} data 接口返回的数据。
    */
+  function isTaskComplete(state) {
+    return !state || state === 'noted' || state === 'complete'
+      || state === 'cancelled' || state === 'unavailable';
+  }
+
   function paintProgress(data) {
     if (!liveProgress) return;
+    const overall = Number(data.progress) || 0;
     const stage1 = Number(data.stage1_progress) || 0;
     const stage2 = Number(data.stage2_progress) || 0;
     if (liveStage1Bar) liveStage1Bar.style.width = stage1 + '%';
@@ -993,6 +1005,21 @@
       liveChunkCount.textContent = data.total
         ? t('reader.chunksDone', { done: data.finished || 0, total: data.total })
         : '';
+    }
+    // 暂停 / 失败任务不再轮询，但真实进度要留在条上：
+    // 后端给 62% 就显示 62%，不能落在 stage1 的 100% 上。
+    if (data.state && !data.live && overall > 0) {
+      if (liveStage2Bar) liveStage2Bar.style.width = overall + '%';
+      if (liveStage2Percent) liveStage2Percent.textContent = overall + '%';
+    }
+    if (data.state) {
+      liveProgress.dataset.state = data.state;
+      const progressTitle = liveProgress.querySelector('[data-i18n="reader.generating"]');
+      if (progressTitle) {
+        const label = t(`state.${data.state}`);
+        progressTitle.textContent = label && label !== `state.${data.state}`
+          ? label : (data.state || '');
+      }
     }
   }
 
@@ -1043,9 +1070,12 @@
     });
     if (data.markdown) renderNote(data.markdown);
     if (!data.live) {
-      // 笔记生成完了 —— 进度条可以撤掉。
       stopLive();
-      if (liveProgress) liveProgress.classList.add('hidden');
+      // **只有完成态才撤掉进度条** —— 暂停 / 失败任务的正文照常可读，
+      // 但 62% 这类真实进度要继续留给用户看。
+      if (liveProgress && isTaskComplete(data.state)) {
+        liveProgress.classList.add('hidden');
+      }
       // 生成结束 —— 回到用户自己读到的那一页。
       //
       // ★ 这里不能再调 `scrollToTop()` ——
@@ -1212,16 +1242,6 @@
         markdown_len: (data.markdown || '').length,
       });
 
-      if (noteTokenUsage) {
-        const usage = data.token_usage || null;
-        const inputTokens = usage ? Number(usage.prompt_tokens) || 0 : 0;
-        const outputTokens = usage ? Number(usage.completion_tokens) || 0 : 0;
-        const hasUsage = usage && (inputTokens > 0 || outputTokens > 0);
-        noteTokenUsage.textContent = hasUsage
-          ? t('reader.tokenUsage', { input: inputTokens, output: outputTokens })
-          : '';
-        noteTokenUsage.classList.toggle('hidden', !hasUsage);
-      }
       if (data.live) {
         // 笔记还在生成 —— 显示进度条并持续轮询。
         showBody();
@@ -1241,7 +1261,13 @@
         // 没有正在生成的任务 —— 普通阅读。
         stopLive();
         liveAutoScrolling = false;
-        if (liveProgress) liveProgress.classList.add('hidden');
+        // 暂停 / 失败任务保留任务进度条与真实百分比。
+        if (liveProgress && !isTaskComplete(data.state)) {
+          liveProgress.classList.remove('hidden');
+        } else if (liveProgress) {
+          liveProgress.classList.add('hidden');
+        }
+        paintProgress(data);
         showBody();
         renderNote(data.markdown || '');
         restoreProgress();
@@ -1351,7 +1377,6 @@
   const noteTaskMeta = document.getElementById('noteTaskMeta');
   const noteTaskRing = document.getElementById('noteTaskRing');
   const noteTaskMetaWrap = document.getElementById('noteTaskMetaWrap');
-  const noteTokenUsage = document.getElementById('noteTokenUsage');
   const noteTaskOptions = document.getElementById('noteTaskOptions');
   const noteTaskCount = document.getElementById('noteTaskCount');
 

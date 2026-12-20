@@ -29,11 +29,12 @@ python3 -m pytest tests/test_pawnotes.py -v
 """
 
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Dict, List, Optional
 
 from pawread.booklists import slugify
-from pawread.web import db, pipeline
+from pawread.web import db, pipeline, task_state
 from pawread.web.pipeline import (
     book_is_accessible,
     book_reference,
@@ -226,6 +227,21 @@ class RouteTest(unittest.TestCase):
         self.assertIn(r'(r"/api/pawnotes/books"', self.app_source)
 
 
+class HeaderProfileLinkTest(unittest.TestCase):
+    """所有页面的顶栏账号区都显示用户头像，并能进入个人资料页。"""
+
+    def test_shared_headers_use_avatar_and_profile_link(self):
+        """base / 首页 / 阅读页的共享 header 不能再出现固定星星头像。"""
+        for name in ("base.html", "home.html", "reader.html"):
+            source = (ROOT / "templates_pawread" / name).read_text(
+                encoding="utf-8")
+            with self.subTest(template=name):
+                self.assertNotIn("nights_stay", source)
+                self.assertIn('href="/profile" role="menuitem"', source)
+                self.assertIn("user['picture']", source)
+                self.assertIn("data-i18n=\"header.personalWorkspace\"", source)
+
+
 class FrontendLinkTest(unittest.TestCase):
     """前端链接指向 `/pawnotes`。"""
 
@@ -353,6 +369,37 @@ class EmptyStateTest(unittest.TestCase):
         self.assertEqual(self.i18n.count("'reader.pickBookHint'"), 7)
 
 
+class SidebarTaskProgressTest(unittest.IsolatedAsyncioTestCase):
+    """侧边栏进度的来源。"""
+
+    async def test_live_progress_overrides_persisted_value(self):
+        """Redis 有实时值时覆盖 MySQL 的旧值。"""
+        task = {"id": "task-live", "task_id": "task-live",
+                "progress": 40}
+        with mock.patch.object(task_state, "read_progress",
+                               new=mock.AsyncMock(return_value=71)):
+            value = await pipeline.sidebar_task_progress(task)
+        self.assertEqual(value, 71)
+
+    async def test_persisted_value_is_fallback(self):
+        """Redis 没有记录时用 MySQL 的值。"""
+        task = {"id": "task-offline", "task_id": "task-offline",
+                "progress": 40}
+        with mock.patch.object(task_state, "read_progress",
+                               new=mock.AsyncMock(return_value=None)):
+            value = await pipeline.sidebar_task_progress(task)
+        self.assertEqual(value, 40)
+
+    async def test_live_progress_is_clamped(self):
+        """Redis 值越界时夹到 0–100。"""
+        task = {"id": "task-invalid", "task_id": "task-invalid",
+                "progress": 40}
+        with mock.patch.object(task_state, "read_progress",
+                               new=mock.AsyncMock(return_value=250)):
+            value = await pipeline.sidebar_task_progress(task)
+        self.assertEqual(value, 100)
+
+
 class AccessibleBooksQueryTest(AsyncTestCase):
     """可访问书籍的查询 —— 真连 MySQL。"""
 
@@ -454,17 +501,23 @@ class AccessibleBooksQueryTest(AsyncTestCase):
                          "task-sidebar-running")
         self.assertEqual(entry["in_progress_task"]["progress"], 40)
 
-    async def test_failed_task_not_listed(self):
-        """失败的任务 —— 不算进行中，也不带出书。"""
+    async def test_own_failed_task_listed_with_failed_state(self):
+        """自己的失败任务 —— 也显示在侧边栏，并保留 `failed` 状态。"""
         book = await db.upsert_book(
             owner_id=0, title="失败的书",
             normalized_title=pipeline.normalize_title("失败的书"))
         await db.upsert_reading_task(
             "task-sidebar-failed", owner_id=556, submitted_by=556,
-            book_id=book["id"], note_language="en", state="failed")
+            book_id=book["id"], note_language="en", state="failed",
+            progress=72)
 
         books = await pipeline.list_accessible_books(owner_id=556)
-        self.assertFalse(any(b["title"] == "失败的书" for b in books))
+        entry = next(b for b in books if b["title"] == "失败的书")
+        self.assertTrue(entry["is_mine"])
+        self.assertEqual(entry["in_progress_task"]["task_id"],
+                         "task-sidebar-failed")
+        self.assertEqual(entry["in_progress_task"]["state"], "failed")
+        self.assertEqual(entry["in_progress_task"]["progress"], 72)
 
     async def test_other_users_in_progress_task_not_listed(self):
         """别人提交的进行中任务 —— 不出现。"""
