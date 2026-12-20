@@ -157,11 +157,16 @@ def make_app() -> tornado.web.Application:
         (r"/api/welcome/ab/event", api.WelcomeAbEventHandler),
         (r"/api/quota", api.QuotaHandler),
         (r"/api/test/grant-quota", api.TestGrantQuotaHandler),
+        (r"/api/test/welcome-state", api.TestWelcomeStateHandler),
+        (r"/api/test/ab-assignment", api.TestAbAssignmentHandler),
+        (r"/api/test/ab-assignment/reset", api.TestAbAssignmentResetHandler),
+        (r"/api/test/quota-state", api.TestQuotaStateHandler),
         (r"/api/profile", api.ProfileApiHandler),
         (r"/api/profile/test-key", api.TestKeyApiHandler),
         (r"/api/profile/usage", api.UsageApiHandler),
         (r"/ws/jobs", api.JobsSocketHandler),
         # 设计原型页面（不是产品页面）
+        (r"/design/token", handlers.WelcomeHandler),
         (r"/design/([a-z0-9_-]+)", handlers.DesignPageHandler),
     ]
 

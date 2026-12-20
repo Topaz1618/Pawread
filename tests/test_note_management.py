@@ -59,9 +59,8 @@ class NoteManagementTest(AsyncTestCase):
     async def test_cannot_publish_when_note_incomplete(self):
         """笔记未完成时不能公开。"""
         _, note = await self._make_note(book_visibility="public")
-        await db.upsert_note(
-            note["book_version_id"], note["book_id"], 7, note["language"],
-            status="noting", chunk_total=10, chunk_done=6)
+        await db.update_note(note["id"], status="partial",
+                             chunk_total=10, chunk_done=6)
         with self.assertRaises(db.NoteNotCompleteError):
             await db.set_note_visibility(note["id"], 7, "public")
         self.assertEqual(

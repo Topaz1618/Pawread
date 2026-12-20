@@ -146,7 +146,19 @@ function showTransientToast(host, el, msg) {
 
   const messageEl = document.createElement('span');
   messageEl.className = 'block min-w-0 break-words';
-  messageEl.textContent = msg;
+  // 文案可能带受控 HTML 链接（例如生成中的 View progress）。
+  // 这里只允许 <a>，避免把任意 i18n 文案当成 HTML 注入。
+  if (/<a\b/i.test(msg)) {
+    const template = document.createElement('template');
+    template.innerHTML = msg;
+    Array.from(template.content.querySelectorAll('a')).forEach(link => {
+      link.setAttribute('target', '_blank');
+      link.setAttribute('rel', 'noopener noreferrer');
+    });
+    messageEl.appendChild(template.content);
+  } else {
+    messageEl.textContent = msg;
+  }
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
@@ -398,29 +410,49 @@ function bindUserMenu() {
   const btn = document.getElementById('userMenuButton');
   const menu = document.getElementById('userMenu');
   if (!btn || !menu) return;
+  const wrap = document.getElementById('userMenuWrap') || btn.parentElement;
+  const debug = !!(window.location && /[?&]debug=menu/.test(window.location.search));
+
+  function logMenu(event, fields) {
+    if (debug) pawreadLog(event, fields || {});
+  }
 
   function open() {
-    menu.style.display = 'block';
+    menu.classList.remove('hidden');
+    menu.classList.add('user-menu-open');
+    menu.style.removeProperty('display');
     btn.setAttribute('aria-expanded', 'true');
+    logMenu('user_menu_open', { source: 'button' });
   }
-  function close() {
+  function close(source) {
+    menu.classList.add('hidden');
+    menu.classList.remove('user-menu-open');
     menu.style.display = 'none';
     btn.setAttribute('aria-expanded', 'false');
+    logMenu('user_menu_close', { source: source || 'init' });
   }
   function toggle() {
-    menu.style.display === 'block' ? close() : open();
+    const isOpen = !menu.classList.contains('hidden') && menu.style.display !== 'none';
+    logMenu('user_menu_toggle', { before: isOpen ? 'open' : 'closed' });
+    if (isOpen) close('button'); else open();
   }
+  close('init');
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     toggle();
   });
   document.addEventListener('click', (e) => {
-    if (!btn.contains(e.target) && !menu.contains(e.target)) close();
+    if (!btn.contains(e.target) && !menu.contains(e.target)) close('outside_click');
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') close('escape');
   });
+  if (wrap) {
+    wrap.addEventListener('mouseenter', () => {
+      if (debug) pawreadLog('user_menu_wrap_mouseenter', {});
+    });
+  }
 }
 
 if (document.readyState === 'loading') {

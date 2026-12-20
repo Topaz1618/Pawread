@@ -48,6 +48,9 @@ SCOPE = "openid email profile"
 #: 会话 cookie 名。
 SESSION_COOKIE = "pawread_session"
 
+#: 未配置环境变量时复用的进程内签名密钥。
+_RUNTIME_COOKIE_SECRET: Optional[str] = None
+
 #: OAuth state 的 cookie 名。
 STATE_COOKIE = "pawread_oauth_state"
 
@@ -79,7 +82,14 @@ def cookie_secret() -> str:
         密钥字符串。
     """
     configured = get_str("PAWREAD_COOKIE_SECRET", "")
-    return configured or secrets.token_hex(32)
+    if configured:
+        return configured
+    # 未配置固定密钥时，进程级缓存随机值；不能每次调用都重新生成，
+    # 否则 make_app() 与后续请求会用不同密钥，所有会话立即失效。
+    global _RUNTIME_COOKIE_SECRET
+    if _RUNTIME_COOKIE_SECRET is None:
+        _RUNTIME_COOKIE_SECRET = secrets.token_hex(32)
+    return _RUNTIME_COOKIE_SECRET
 
 
 def oauth_config() -> Dict[str, str]:

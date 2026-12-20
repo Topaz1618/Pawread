@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 from redis.exceptions import RedisError
 
 from ..env import get_int, get_str
-from .quota import QuotaGate
+from .quota import QuotaGate, free_token_expire_at
 
 #: 领取凭证 Cookie 名。
 CLAIM_COOKIE = "pawread_welcome_grant"
@@ -83,7 +83,7 @@ async def create_or_get_claim(claim_id: str,
 
     now = int(time.time())
     amount = welcome_token_amount()
-    expires_at = now + usable_days() * 24 * 3600
+    expires_at = int(free_token_expire_at().timestamp())
     mapping = {
         "status": "claimed",
         "claim_id": claim_id,
@@ -222,6 +222,67 @@ def _claim_payload(claim_id: str,
         "bound_user_id": bound_user_id,
         "has_pending_action": bool(raw.get("pending_action_json")),
     }
+
+
+async def set_claim_for_test(claim_id: str, status: str = "claimed",
+                             expires_at: Optional[int] = None,
+                             token_amount: Optional[int] = None,
+                             bound_user_id: int = 0,
+                             usable_days: Optional[int] = None
+                             ) -> Dict[str, Any]:
+    """测试专用：直接改写一条领取凭证的状态。
+
+    **只用于本地测试**：接口层已用 `test_mode_enabled()` 把关。
+    只改调用者自己 Cookie 里的那一条凭证，不触碰其他凭证。
+
+    Args:
+        claim_id: 领取凭证 id。
+        status: `claimed` / `expired` / `unclaimed`。
+        expires_at: 过期时间戳；不传保留原值。
+        token_amount: 额度；不传保留原值。
+        bound_user_id: 绑定的用户 id。
+        usable_days: 可用天数；不传保留原值。
+
+    Raises:
+        ValueError: claim_id 为空或 status 非法。
+
+    Returns:
+        改后的凭证字典。
+    """
+    from .redis_client import get_redis
+
+    if not claim_id:
+        raise ValueError("claim_id required")
+    if status not in ("claimed", "expired", "unclaimed"):
+        raise ValueError("invalid status")
+
+    key = claim_key(claim_id)
+    client = get_redis()
+    raw = await client.hgetall(key) or {}
+    now = int(time.time())
+    if status == "expired":
+        # 过期态用过去的时间戳表达，读取方按时间判断即可。
+        expires_at = expires_at if expires_at is not None else now - 1
+    elif expires_at is None:
+        expires_at = int(free_token_expire_at().timestamp())
+    mapping = {
+        "status": "claimed" if status != "unclaimed" else "unclaimed",
+        "claim_id": claim_id,
+        "token_amount": str(token_amount if token_amount is not None
+                            else raw.get("token_amount")
+                            or welcome_token_amount()),
+        "created_at": raw.get("created_at") or str(now),
+        "expires_at": str(expires_at),
+        "usable_days": str(usable_days if usable_days is not None
+                           else raw.get("usable_days") or usable_days()),
+        "bound_user_id": str(bound_user_id or raw.get("bound_user_id") or ""),
+        "pending_action_json": raw.get("pending_action_json") or "",
+    }
+    await client.hset(key, mapping=mapping)
+    await client.expire(key, _CLAIM_TTL_SECONDS)
+    payload = _claim_payload(claim_id, mapping)
+    payload["claim_state"] = status
+    return payload
 
 
 def test_mode_enabled() -> bool:

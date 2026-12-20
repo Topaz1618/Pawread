@@ -1,0 +1,738 @@
+{% extends "base.html" %}
+{% block title %}Pawread — Welcome gift &amp; free tokens{% end %}
+
+{% block body %}
+<style>
+    html, body { margin: 0; padding: 0; }
+    body { overscroll-behavior: none; }
+    ::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .pawrune-sanctuary-bg {
+      background: radial-gradient(130% 90% at 50% -10%, #fce7f3 0%, #f3e8ff 40%, #faf5ff 75%, #ffffff 100%) fixed;
+    }
+    .book-spine {
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.45) 0%,
+        rgba(255, 255, 255, 0.12) 4%,
+        rgba(0, 0, 0, 0.08) 7.5%,
+        rgba(255, 255, 255, 0) 13%
+      );
+    }
+    @keyframes shockwave {
+      0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(3.8); opacity: 0; }
+    }
+    .animate-shockwave {
+      animation: shockwave 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes fadeSlideUp {
+      0% { opacity: 0; transform: translateY(14px) scale(0.985); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .animate-claim-in {
+      animation: fadeSlideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .token-book-card {
+      position: relative;
+    }
+    .token-book-card:hover > div:first-of-type {
+      box-shadow:
+        0 22px 44px -14px rgba(22, 28, 39, 0.24),
+        0 0 0 2px rgba(249, 168, 212, 0.38);
+    }
+    .pawread-user-menu { position: relative; }
+    .pawread-user-menu .user-dropdown-menu {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: 100%;
+      z-index: 1000;
+      margin-top: 8px;
+    }
+    .pawread-user-menu .user-dropdown-menu.hidden { display: none !important; }
+    .pawread-user-menu .user-dropdown-menu.user-menu-open { display: flex !important; }
+</style>
+
+  <!-- 全屏粒子爆炸画布与冲击波层（领取成功动画用） -->
+  <canvas id="confettiCanvas" class="pointer-events-none fixed inset-0 w-full h-full z-50"></canvas>
+  <div id="shockwaveLayer" class="pointer-events-none fixed inset-0 z-40 overflow-hidden"></div>
+
+  <main class="w-full pt-20 pb-24 relative overflow-x-hidden">
+    <!-- 柔和暖粉环境光晕 -->
+    <div class="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[720px] h-[340px] bg-gradient-to-b from-[#fce7f3] via-[#fdf2f8] to-transparent opacity-70 blur-3xl rounded-full -z-10"></div>
+
+    <div class="max-w-[1360px] mx-auto px-6 lg:px-10 flex flex-col gap-16 relative">
+
+      <!-- 1. 状态一：领取前（直接呼吸于粉白背景之上） -->
+      <section id="claimBeforeState" class="pt-4 flex flex-col items-center text-center">
+        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#fce7f3]/85 backdrop-blur-md shadow-sm mb-6">
+          <span class="w-1.5 h-1.5 rounded-full bg-obsidian animate-ping"></span>
+          <span class="font-label-sm text-[11px] uppercase tracking-[0.16em] text-obsidian font-semibold"><span data-i18n="welcome.badge">Limited-time welcome gift</span></span>
+        </div>
+
+        <h1 class="font-headline-xl text-[40px] md:text-[56px] font-bold tracking-[-0.03em] text-obsidian leading-[1.08] text-balance mb-4" data-i18n="welcome.heroTitle">
+          Your reading journey starts here
+        </h1>
+        <p class="text-[17px] md:text-[18px] text-on-surface-variant max-w-2xl leading-relaxed mb-10" data-i18n="welcome.heroSubtitle">
+          Turn your books into AI-powered reading notes.
+        </p>
+
+        <!-- 单层通透礼遇面板（去除了套娃内卡片） -->
+        <div class="w-full max-w-[820px] rounded-[32px] bg-white/75 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(244,162,140,0.18),0_4px_20px_rgba(167,139,250,0.08)] px-8 py-8 md:px-12 md:py-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-center text-left">
+          <div class="md:col-span-6 md:pr-8 md:border-r md:border-pink-200/50 flex flex-col gap-2">
+            <span class="font-label-sm text-[11px] uppercase tracking-[0.18em] text-rose-accent font-bold" data-i18n="welcome.freeTokens">Free tokens</span>
+            <div data-welcome-token-amount class="font-headline-xl text-[54px] md:text-[62px] font-bold tracking-tight text-obsidian leading-none tabular-nums">
+              {{ token_amount_text }}
+            </div>
+            <p class="text-[14.5px] text-on-surface-variant mt-1" data-i18n="welcome.giftDesc">
+              A welcome gift to explore Pawread.
+            </p>
+          </div>
+
+          <div class="md:col-span-6 flex flex-col items-start md:items-center text-left md:text-center gap-4">
+            <div class="flex flex-col md:items-center gap-1.5">
+              <span class="font-label-sm text-[11px] uppercase tracking-[0.16em] text-on-surface-variant font-semibold" data-i18n="welcome.claimBefore">Claim your tokens before</span>
+              <div class="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-white/90 shadow-[0_4px_14px_rgba(22,28,39,0.05)]">
+                <span id="cdHours" class="font-headline-xl text-[22px] font-bold text-obsidian tabular-nums">{{ countdown_hours_text }}</span>
+                <span id="cdHourColon" class="text-[17px] font-semibold text-rose-accent">:</span>
+                <span id="cdMinutes" class="font-headline-xl text-[22px] font-bold text-obsidian tabular-nums">{{ countdown_minutes_text }}</span>
+                <span class="text-[17px] font-semibold text-rose-accent">:</span>
+                <span id="cdSeconds" class="font-headline-xl text-[22px] font-bold text-obsidian tabular-nums">{{ countdown_seconds_text }}</span>
+              </div>
+              <span class="font-label-sm text-[12px] text-on-surface-variant mt-0.5" data-i18n="welcome.offerExpiresIn">Offer expires in</span>
+            </div>
+
+            <button type="button" id="claimBtn" class="w-full py-3.5 px-7 rounded-full bg-obsidian hover:bg-[#1a1a1a] text-white text-[14.5px] font-semibold shadow-[0_10px_28px_-4px_rgba(0,0,0,0.28)] hover:shadow-[0_14px_34px_-4px_rgba(0,0,0,0.38)] hover:scale-[1.015] active:scale-[0.985] transition-all inline-flex items-center justify-center gap-2 cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]">auto_awesome</span>
+              <span data-i18n="welcome.claimButton">Claim {{ token_amount_text }} free tokens</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 状态二：领取后（Tokens Claimed） -->
+      <section id="claimAfterState" class="hidden pt-4 flex-col items-center text-center">
+        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#ecfdf5] text-emerald-700 shadow-sm mb-6">
+          <span class="material-symbols-outlined text-[16px]" style="font-variation-settings: &#39;FILL&#39; 1;">check_circle</span>
+          <span class="font-label-sm text-[11px] uppercase tracking-[0.16em] font-bold" data-i18n="welcome.claimedBadge">Tokens claimed</span>
+        </div>
+
+        <h1 class="font-headline-xl text-[40px] md:text-[56px] font-bold tracking-[-0.03em] text-obsidian leading-[1.08] mb-4" data-i18n="welcome.allSet">
+          You’re all set!
+        </h1>
+        <p class="text-[17px] md:text-[18px] text-on-surface-variant max-w-xl leading-relaxed mb-10" data-i18n="welcome.claimedDesc">
+          Your free tokens are ready. Start turning your books into AI-powered notes.
+        </p>
+
+        <!-- 通透无套娃三指标横条 -->
+        <div class="w-full max-w-[820px] rounded-[32px] bg-white/75 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(244,162,140,0.16)] px-8 py-8 grid grid-cols-1 sm:grid-cols-3 gap-6 sm:gap-0 mb-8">
+          <div class="sm:border-r sm:border-pink-200/50 flex flex-col items-center justify-center gap-1 px-4">
+            <span id="claimedTokenAmount" class="font-headline-xl text-[36px] font-bold text-obsidian tabular-nums leading-tight">{{ token_amount_text }}</span>
+            <span class="text-[13.5px] font-semibold text-on-surface" data-i18n="welcome.availableTokens">Available tokens</span>
+            <span class="text-[12px] text-rose-accent font-medium" data-i18n="welcome.freeBalance">Free token balance</span>
+          </div>
+
+          <div class="sm:border-r sm:border-pink-200/50 flex flex-col items-center justify-center gap-1 px-4">
+            <span class="font-headline-xl text-[36px] font-bold text-obsidian tabular-nums leading-tight">7 Days</span>
+            <span class="text-[13.5px] font-semibold text-on-surface" data-i18n="welcome.timeRemaining">Time remaining</span>
+            <span class="text-[12px] text-on-surface-variant" data-i18n="welcome.fullAccess">Full AI notes access</span>
+          </div>
+
+          <div class="flex flex-col items-center justify-center gap-1 px-4">
+            <span class="font-headline-xl text-[36px] font-bold text-obsidian leading-tight" data-i18n="welcome.guestAccount">Guest account</span>
+            <span class="text-[13.5px] font-semibold text-on-surface" data-i18n="welcome.instantExplore">Instant exploration</span>
+            <span class="text-[12px] text-on-surface-variant">Instant exploration</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col items-center gap-3 w-full max-w-[340px]">
+          <button type="button" id="startCreatingNotesBtn" class="w-full py-3.5 px-7 rounded-full bg-obsidian hover:bg-[#1a1a1a] text-white text-[14.5px] font-semibold shadow-[0_10px_28px_-4px_rgba(0,0,0,0.28)] hover:scale-[1.015] active:scale-[0.985] transition-all inline-flex items-center justify-center gap-2 cursor-pointer">
+            <span data-i18n="welcome.startCreating">Start creating notes</span>
+            <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. 无卡片背景、舒展可滚动的选书陈列区 -->
+      <!-- 4. 已过期状态：token 可用期结束后展示 -->
+      <section id="claimExpiredState" class="hidden pt-4 flex-col items-center text-center">
+        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/85 backdrop-blur-md border border-pink-200/70 shadow-sm mb-6">
+          <span class="material-symbols-outlined text-[15px] text-mauve-accent">timer_off</span>
+          <span class="font-label text-[11px] uppercase tracking-[0.16em] text-on-surface-variant font-semibold" data-i18n="welcome.offerExpired">OFFER EXPIRED</span>
+        </div>
+
+        <h1 class="font-display text-[40px] md:text-[54px] font-bold tracking-[-0.03em] text-obsidian leading-[1.08] text-balance mb-4" data-i18n="welcome.giftExpiredTitle">
+          This Welcome Gift Has Expired
+        </h1>
+        <p class="text-[17px] md:text-[18px] text-on-surface-variant max-w-2xl leading-relaxed mb-10" data-i18n="welcome.giftExpiredDesc">
+          The limited-time {{ token_amount_text }} free token offer is no longer available to claim. You can still browse public book notes for free or upgrade anytime.
+        </p>
+
+        <div class="w-full max-w-[820px] rounded-[32px] bg-white/70 backdrop-blur-2xl border border-white/80 shadow-[0_20px_50px_-12px_rgba(22,28,39,0.08)] px-8 py-8 md:px-12 md:py-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-center text-left">
+          <div class="md:col-span-6 md:pr-8 md:border-r md:border-pink-200/50 flex flex-col gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-label text-[11px] uppercase tracking-[0.18em] text-ink-muted font-bold" data-i18n="welcome.freeTokens">FREE TOKENS</span>
+              <span class="px-2 py-0.5 rounded-full bg-black/[0.06] text-ink-muted text-[10.5px] font-semibold" data-i18n="welcome.expired">Expired</span>
+            </div>
+            <div data-welcome-token-amount class="font-display text-[52px] md:text-[60px] font-bold tracking-tight text-on-surface/30 line-through decoration-2 decoration-mauve-accent/45 leading-none tabular-nums select-none">
+              {{ token_amount_text }}
+            </div>
+            <p class="text-[14px] text-ink-muted mt-1" data-i18n="welcome.claimWindowClosed">
+              Claim window closed · Missed the deadline
+            </p>
+          </div>
+
+          <div class="md:col-span-6 flex flex-col items-start md:items-center text-left md:text-center gap-4">
+            <div class="flex flex-col md:items-center gap-1.5">
+              <span class="font-label text-[11px] uppercase tracking-[0.16em] text-ink-muted font-semibold" data-i18n="welcome.claimWindowEnded">CLAIM WINDOW ENDED</span>
+              <div class="inline-flex items-center gap-2.5 px-5 py-2 rounded-full bg-black/[0.04] border border-black/[0.05]">
+                <span class="font-display text-[22px] font-bold text-ink-muted/70 tabular-nums">00</span>
+                <span class="text-[17px] font-semibold text-ink-muted/40">:</span>
+                <span class="font-display text-[22px] font-bold text-ink-muted/70 tabular-nums">00</span>
+                <span class="text-[17px] font-semibold text-ink-muted/40">:</span>
+                <span class="font-display text-[22px] font-bold text-ink-muted/70 tabular-nums">00</span>
+              </div>
+              <span class="font-label text-[12px] text-ink-muted mt-0.5" data-i18n="welcome.offerNoLongerActive">Offer no longer active</span>
+            </div>
+
+            <div class="w-full flex flex-col gap-2.5">
+              <button type="button" id="browsePublicLibraryBtn" class="w-full py-3.5 px-7 rounded-full bg-obsidian hover:bg-[#1a1a1a] text-white text-[14.5px] font-semibold shadow-[0_10px_28px_-4px_rgba(0,0,0,0.22)] hover:scale-[1.01] active:scale-[0.985] transition-all inline-flex items-center justify-center gap-2 cursor-pointer">
+                <span data-i18n="welcome.browseFreePublicLibrary">Browse Free Public Library</span>
+                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </button>
+              <button type="button" id="getTokensViewPlansBtn" class="w-full py-3 px-6 rounded-full bg-white/90 hover:bg-white border border-pink-100 text-on-surface text-[13.5px] font-semibold shadow-[0_2px_10px_rgba(22,28,39,0.05)] transition-all inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                <span class="material-symbols-outlined text-[16px] text-mauve-accent">bolt</span>
+                <span data-i18n="welcome.getTokensViewPlans">Get Tokens / View Plans</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 无卡片背景、舒展可滚动的选书陈列区 -->
+      <section id="bookSelectionSection" class="flex flex-col gap-8 pt-2">
+        <!-- 标题栏 -->
+        <div class="flex flex-col gap-1.5">
+          <h2 class="font-headline-xl text-[26px] md:text-[30px] font-bold tracking-tight text-obsidian" data-i18n="welcome.startWithBook">
+            Start with a book you love
+          </h2>
+          <p class="text-[15px] text-on-surface-variant" data-i18n="welcome.noEbook">
+            No ebook? Choose from our public library or upload your own.
+          </p>
+        </div>
+
+        <!-- 舒展横向可滚动书架（左右两侧悬浮滚动按钮） -->
+        <div class="relative">
+          <button type="button" id="scrollLeftBtn" aria-label="Scroll books left" class="absolute -left-3 lg:-left-5 top-[180px] -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/90 hover:bg-white backdrop-blur-xl shadow-[0_10px_28px_rgba(22,28,39,0.14)] flex items-center justify-center text-obsidian transition-all hover:scale-105 active:scale-95 cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+          </button>
+          <button type="button" id="scrollRightBtn" aria-label="Scroll books right" class="absolute -right-3 lg:-right-5 top-[180px] -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-white/90 hover:bg-white backdrop-blur-xl shadow-[0_10px_28px_rgba(22,28,39,0.14)] flex items-center justify-center text-obsidian transition-all hover:scale-105 active:scale-95 cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">arrow_forward</span>
+          </button>
+
+          <div id="bookScroller" class="flex gap-8 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-4 -mx-2 px-2">
+
+          <!-- Book 1: The Psychology of Money -->
+          <article data-book-title="The Psychology of Money" class="book-item token-book-card group w-[250px] sm:w-[272px] shrink-0 snap-start flex flex-col gap-4 cursor-pointer">
+            <div class="relative w-full aspect-[3/4] rounded-[10px] bg-[#fcfaf5] shadow-[0_22px_40px_-14px_rgba(22,28,39,0.22),0_4px_12px_rgba(0,0,0,0.05)] overflow-hidden p-6 flex flex-col justify-between group-hover:-translate-y-2 transition-transform duration-300">
+              <div class="flex items-center justify-between text-[10px] font-label-sm uppercase tracking-[0.18em] text-on-surface-variant">
+                <span>FINANCE</span>
+                <span>01</span>
+              </div>
+              <div class="my-auto flex flex-col items-center text-center gap-3.5">
+                <div class="w-12 h-12 rounded-full bg-[#fef3c7] flex items-center justify-center">
+                  <div class="w-5 h-5 rounded-full border-2 border-[#b45309]"></div>
+                </div>
+                <div class="font-headline-xl text-[19px] font-bold tracking-tight text-obsidian leading-snug">
+                  The Psychology of Money
+                </div>
+              </div>
+              <div class="text-[10.5px] font-label-sm uppercase tracking-[0.16em] text-on-surface-variant text-center">Morgan Housel</div>
+              <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-5">
+                <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/20 backdrop-blur-2xl text-obsidian text-[12.5px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.08)] translate-y-2 group-hover:translate-y-0 transition-all duration-300">
+                  <span data-i18n="welcome.startReading">Start reading</span>
+                  <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 px-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-[16px] font-bold text-obsidian leading-snug">The Psychology of Money</h3>
+                <span class="book-selected-dot hidden w-2 h-2 rounded-full bg-mauve-accent shrink-0"></span>
+              </div>
+              <p class="text-[13.5px] leading-relaxed text-on-surface-variant" data-i18n="welcome.bookDesc.psychologyOfMoney">
+                Why do some people build wealth while others struggle, even with the same income?
+              </p>
+            </div>
+          </article>
+
+          <!-- Book 2: Thinking in Systems -->
+          <article data-book-title="Thinking in Systems" class="book-item token-book-card group w-[250px] sm:w-[272px] shrink-0 snap-start flex flex-col gap-4 cursor-pointer">
+            <div class="relative w-full aspect-[3/4] rounded-[10px] bg-[#161c27] text-white shadow-[0_22px_40px_-14px_rgba(22,28,39,0.34),0_4px_12px_rgba(0,0,0,0.08)] overflow-hidden p-6 flex flex-col justify-between group-hover:-translate-y-2 transition-transform duration-300">
+              <div class="absolute inset-0 book-spine pointer-events-none"></div>
+              <div class="flex items-center justify-between text-[10px] font-label-sm uppercase tracking-[0.18em] text-white/60">
+                <span>SYSTEMS</span>
+                <span>02</span>
+              </div>
+              <div class="my-auto flex flex-col gap-3">
+                <div class="flex gap-1.5">
+                  <span class="h-2 w-10 rounded-full bg-[#d1fae5]"></span>
+                  <span class="h-2 w-5 rounded-full bg-[#34d399]"></span>
+                </div>
+                <div class="font-headline-xl text-[20px] font-bold tracking-tight leading-snug">
+                  Thinking in Systems
+                </div>
+              </div>
+              <div class="text-[10.5px] font-label-sm uppercase tracking-[0.16em] text-white/60">Donella H. Meadows</div>
+              <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-5">
+                <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/20 backdrop-blur-2xl text-white text-[12.5px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.18)] translate-y-2 group-hover:translate-y-0 transition-all duration-300">
+                  <span data-i18n="welcome.startReading">Start reading</span>
+                  <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 px-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-[16px] font-bold text-obsidian leading-snug">Thinking in Systems</h3>
+                <span class="book-selected-dot hidden w-2 h-2 rounded-full bg-mauve-accent shrink-0"></span>
+              </div>
+              <p class="text-[13.5px] leading-relaxed text-on-surface-variant" data-i18n="welcome.bookDesc.thinkingInSystems">
+                How can you solve more problems by doing less?
+              </p>
+            </div>
+          </article>
+
+          <!-- Book 3: The Hard Thing About Hard Things -->
+          <article data-book-title="The Hard Thing About Hard Things" class="book-item token-book-card group w-[250px] sm:w-[272px] shrink-0 snap-start flex flex-col gap-4 cursor-pointer">
+            <div class="relative w-full aspect-[3/4] rounded-[10px] bg-gradient-to-br from-[#ffffff] to-[#f1f5f9] shadow-[0_22px_40px_-14px_rgba(22,28,39,0.2),0_4px_12px_rgba(0,0,0,0.05)] overflow-hidden p-6 flex flex-col justify-between group-hover:-translate-y-2 transition-transform duration-300">
+              <div class="flex items-center justify-between text-[10px] font-label-sm uppercase tracking-[0.18em] text-on-surface-variant">
+                <span>FOUNDERS</span>
+                <span>03</span>
+              </div>
+              <div class="my-auto flex flex-col gap-3">
+                <div class="w-9 h-0.5 bg-obsidian"></div>
+                <div class="font-headline-xl text-[19px] font-bold tracking-tight text-obsidian leading-snug">
+                  The Hard Thing About Hard Things
+                </div>
+              </div>
+              <div class="text-[10.5px] font-label-sm uppercase tracking-[0.16em] text-on-surface-variant">Ben Horowitz</div>
+              <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-5">
+                <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/20 backdrop-blur-2xl text-obsidian text-[12.5px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.08)] translate-y-2 group-hover:translate-y-0 transition-all duration-300">
+                  <span data-i18n="welcome.startReading">Start reading</span>
+                  <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 px-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-[16px] font-bold text-obsidian leading-snug">The Hard Thing About Hard Things</h3>
+                <span class="book-selected-dot hidden w-2 h-2 rounded-full bg-mauve-accent shrink-0"></span>
+              </div>
+              <p class="text-[13.5px] leading-relaxed text-on-surface-variant" data-i18n="welcome.bookDesc.hardThing">
+                What do you do when every decision feels wrong and there&#39;s no easy way out?
+              </p>
+            </div>
+          </article>
+
+          <!-- Book 4: Influence -->
+          <article data-book-title="Influence: The Psychology of Persuasion" class="book-item token-book-card group w-[250px] sm:w-[272px] shrink-0 snap-start flex flex-col gap-4 cursor-pointer">
+            <div class="relative w-full aspect-[3/4] rounded-[10px] bg-gradient-to-br from-[#7a5980] to-[#4c3552] text-white shadow-[0_22px_40px_-14px_rgba(122,89,128,0.36),0_4px_12px_rgba(0,0,0,0.08)] overflow-hidden p-6 flex flex-col justify-between group-hover:-translate-y-2 transition-transform duration-300">
+              <div class="absolute inset-0 book-spine pointer-events-none"></div>
+              <div class="flex items-center justify-between text-[10px] font-label-sm uppercase tracking-[0.18em] text-white/70">
+                <span>PSYCHOLOGY</span>
+                <span>04</span>
+              </div>
+              <div class="my-auto flex flex-col items-center text-center gap-3.5">
+                <div class="w-12 h-12 rounded-full border border-white/35 flex items-center justify-center">
+                  <div class="w-5 h-5 rounded-full border border-white/75"></div>
+                </div>
+                <div class="font-headline-xl text-[19px] font-bold tracking-tight leading-snug">
+                  Influence: Psychology of Persuasion
+                </div>
+              </div>
+              <div class="text-[10.5px] font-label-sm uppercase tracking-[0.16em] text-white/70 text-center">Robert Cialdini</div>
+              <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-5">
+                <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/20 backdrop-blur-2xl text-white text-[12.5px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.18)] translate-y-2 group-hover:translate-y-0 transition-all duration-300">
+                  <span data-i18n="welcome.startReading">Start reading</span>
+                  <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 px-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-[16px] font-bold text-obsidian leading-snug">Influence: The Psychology of Persuasion</h3>
+                <span class="book-selected-dot hidden w-2 h-2 rounded-full bg-mauve-accent shrink-0"></span>
+              </div>
+              <p class="text-[13.5px] leading-relaxed text-on-surface-variant" data-i18n="welcome.bookDesc.influence">
+                Why do people say yes even when they initially wanted to say no?
+              </p>
+            </div>
+          </article>
+
+          <!-- Book 5: $100M Offers -->
+          <article data-book-title="$100M Offers" class="book-item token-book-card group w-[250px] sm:w-[272px] shrink-0 snap-start flex flex-col gap-4 cursor-pointer">
+            <div class="relative w-full aspect-[3/4] rounded-[10px] bg-gradient-to-br from-[#9d5b74] to-[#6b354b] text-white shadow-[0_22px_40px_-14px_rgba(157,91,116,0.36),0_4px_12px_rgba(0,0,0,0.08)] overflow-hidden p-6 flex flex-col justify-between group-hover:-translate-y-2 transition-transform duration-300">
+              <div class="absolute inset-0 book-spine pointer-events-none"></div>
+              <div class="flex items-center justify-between text-[10px] font-label-sm uppercase tracking-[0.18em] text-white/70">
+                <span>GROWTH</span>
+                <span>05</span>
+              </div>
+              <div class="my-auto flex flex-col items-center text-center gap-2">
+                <span class="font-headline-xl text-[30px] font-extrabold tracking-tight leading-none">$100M</span>
+                <div class="font-headline-xl text-[19px] font-semibold tracking-tight leading-tight">Offers</div>
+              </div>
+              <div class="text-[10.5px] font-label-sm uppercase tracking-[0.16em] text-white/70 text-center">Alex Hormozi</div>
+              <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center p-5">
+                <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/20 backdrop-blur-2xl text-white text-[12.5px] font-semibold shadow-[0_8px_24px_rgba(0,0,0,0.18)] translate-y-2 group-hover:translate-y-0 transition-all duration-300">
+                  <span data-i18n="welcome.startReading">Start reading</span>
+                  <span class="material-symbols-outlined text-[15px]">arrow_forward</span>
+                </span>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 px-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-[16px] font-bold text-obsidian leading-snug">$100M Offers</h3>
+                <span class="book-selected-dot hidden w-2 h-2 rounded-full bg-mauve-accent shrink-0"></span>
+              </div>
+              <p class="text-[13.5px] leading-relaxed text-on-surface-variant" data-i18n="welcome.bookDesc.offers">
+                What makes an offer so valuable that customers can&#39;t resist?
+              </p>
+            </div>
+          </article>
+
+          </div>
+        </div>
+
+        <!-- 底部行动按钮（同样直接舒展地落在背景之上，无大卡片包裹） -->
+        <div class="w-full max-w-[680px] mx-auto flex flex-col gap-3 pt-2">
+          <button type="button" id="explorePublicBooksBtn" class="w-full py-3.5 px-6 rounded-full bg-obsidian hover:bg-[#1a1a1a] text-white text-[14.5px] font-semibold shadow-[0_10px_24px_-6px_rgba(0,0,0,0.25)] transition-all inline-flex items-center justify-center gap-2 cursor-pointer">
+            <span data-i18n="welcome.explorePublicBooks">Explore public books</span>
+            <span class="material-symbols-outlined text-[17px]">arrow_forward</span>
+          </button>
+
+          <button type="button" id="goBackHomeBtn" class="w-full py-3.5 px-6 rounded-full bg-white/85 hover:bg-white text-on-surface text-[14.5px] font-medium shadow-[0_4px_16px_rgba(22,28,39,0.06)] transition-all inline-flex items-center justify-center gap-2 cursor-pointer">
+            <span class="material-symbols-outlined text-[17px] text-rose-accent">home</span>
+            <span data-i18n="welcome.goBackHome">Go back home</span>
+          </button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+  <footer class="w-full border-t border-pink-100/80 bg-gradient-to-b from-white/40 via-[#fdf2f8]/50 to-[#f5f3ff]/80 backdrop-blur-xl">
+    <div class="max-w-[1440px] mx-auto px-6 lg:px-margin pt-14 pb-9">
+      <div class="flex flex-col md:flex-row justify-between gap-10 md:gap-12">
+        <div class="flex flex-col gap-3.5 max-w-sm">
+          <a href="/" class="inline-flex items-center gap-2.5 w-fit group">
+            <span class="w-8 h-8 rounded-full bg-[#000000] text-white flex items-center justify-center shadow-[0_4px_12px_rgba(0,0,0,0.16)] transition-transform group-hover:scale-105">
+              <span class="material-symbols-outlined text-[16px]">pets</span>
+            </span>
+            <span class="font-headline-sm text-[17px] font-bold text-[#000000] tracking-tight">Pawread</span>
+          </a>
+          <p class="font-body-md text-[13.5px] text-on-surface-variant leading-relaxed" data-i18n="t5.footerAbout"></p>
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/85 border border-pink-100/90 w-fit shadow-[0_2px_8px_rgba(244,114,182,0.06)]">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span class="font-label-sm-sm text-[11.5px] font-medium text-neutral-600" data-i18n="t5.footerStatus"></span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-10 lg:gap-16">
+          <div class="flex flex-col gap-3">
+            <span class="font-label-sm-sm text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9d5b74]" data-i18n="t5.footerProduct"></span>
+            <a href="/" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.navGenerate"></a>
+            <a href="/library" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerLibrary"></a>
+            <a href="/library" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerReader"></a>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <span class="font-label-sm-sm text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9d5b74]" data-i18n="t5.footerGuide"></span>
+            <a href="/#ingestDropBox" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerUpload"></a>
+            <a href="/#taskSection" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerTasks"></a>
+            <a href="/library" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerReuse"></a>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <span class="font-label-sm-sm text-[11px] font-semibold uppercase tracking-[0.08em] text-[#9d5b74]" data-i18n="t5.footerLegal"></span>
+            <a href="/privacy" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerPrivacy"></a>
+            <a href="/terms" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerTerms"></a>
+            <a href="/help" class="text-[13.5px] text-on-surface-variant hover:text-[#000000] transition-colors w-fit" data-i18n="t5.footerFaq"></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-12 pt-6 border-t border-pink-200/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-[12px] text-neutral-400">
+        <span data-i18n="t5.footerCopyright">© 2026 Pawread. All rights reserved.</span>
+        <div class="flex items-center gap-2 text-neutral-500">
+          <span class="material-symbols-outlined text-[14px] text-[#9d5b74]">lock</span>
+          <span data-i18n="t5.footerPrivacyNote"></span>
+        </div>
+      </div>
+    </div>
+  </footer>
+{% end %}
+
+{% block scripts %}
+  <script>
+    (function () {
+      let remainingSeconds = {{ countdown_seconds }};
+      let countdownStopped = false;
+      const cdH = document.getElementById('cdHours');
+      const cdM = document.getElementById('cdMinutes');
+      const cdS = document.getElementById('cdSeconds');
+
+      window.PawreadDesignCountdown = {
+        stop() {
+          countdownStopped = true;
+          console.log('[pawread][design] countdown_stopped', new Date().toISOString());
+        },
+        setRemainingSeconds(seconds) {
+          remainingSeconds = Math.max(0, Number(seconds) || 0);
+          renderCountdown();
+          console.log('[pawread][design] countdown_restored', new Date().toISOString(), {
+            remaining_seconds: remainingSeconds
+          });
+        }
+      };
+
+      // 截止时间由 welcome.js 在拿到分组后统一持久化；这里只负责显示。
+      // 刷新时若存在同分组的截止时间就沿用（包括已过期的情况），绝不重新开始。
+      const countdownStorageKey = 'pawread:welcome:claim';
+      let storedExpiresAt = 0;
+      let storedVariant = 'A';
+      try {
+        const raw = localStorage.getItem(countdownStorageKey);
+        const parsed = raw ? (JSON.parse(raw) || {}) : {};
+        storedExpiresAt = Number(parsed.countdown_expires_at || 0);
+        storedVariant = parsed.countdown_variant || 'A';
+      } catch (error) { /* 存储不可用时只使用页面初始值 */ }
+      let currentVariant = 'A';
+      try {
+        const assignmentRaw = sessionStorage.getItem('pawread:ab:assignment');
+        const assignment = assignmentRaw ? JSON.parse(assignmentRaw) : null;
+        if (assignment && assignment.countdown === 'B') currentVariant = 'B';
+      } catch (error) { /* 读不到分组时按 A 处理 */ }
+      if (storedExpiresAt && storedVariant === currentVariant) {
+        remainingSeconds = Math.max(0, Math.ceil((storedExpiresAt - Date.now()) / 1000));
+      }
+
+      function renderCountdown() {
+        if (countdownStopped || !document.body.contains(cdH) || !document.body.contains(cdM) || !document.body.contains(cdS)) return;
+        const h = Math.floor(remainingSeconds / 3600);
+        const m = Math.floor((remainingSeconds % 3600) / 60);
+        const s = remainingSeconds % 60;
+        cdH.textContent = String(h).padStart(2, '0');
+        cdM.textContent = String(m).padStart(2, '0');
+        cdS.textContent = String(s).padStart(2, '0');
+      }
+      // 启动时先渲染一次，页面显示的就是按截止时间算出的剩余值。
+      renderCountdown();
+      function persistExpired() {
+        // 过期是持久状态：写回 localStorage，刷新后不能重新获得时间。
+        try {
+          const raw = localStorage.getItem(countdownStorageKey);
+          const stored = raw ? (JSON.parse(raw) || {}) : {};
+          if (stored.claim_state === 'expired') return;
+          stored.claim_state = 'expired';
+          stored.usable_until = 0;
+          localStorage.setItem(countdownStorageKey, JSON.stringify(stored));
+        } catch (error) { /* 存储不可用时只切换界面 */ }
+      }
+      let expiredNotified = false;
+      function notifyExpired() {
+        if (expiredNotified) return;
+        expiredNotified = true;
+        persistExpired();
+        if (typeof window.showState === 'function') window.showState('expired');
+      }
+      setInterval(() => {
+        if (countdownStopped) return;
+        if (remainingSeconds <= 0) { notifyExpired(); return; }
+        remainingSeconds -= 1;
+        renderCountdown();
+        if (remainingSeconds <= 0) notifyExpired();
+      }, 1000);
+      // 加载时已经过期：先持久化过期状态，等 showState 绑定后再切到过期界面。
+      if (remainingSeconds <= 0) {
+        persistExpired();
+        setTimeout(notifyExpired, 0);
+      }
+
+      const canvas = document.getElementById('confettiCanvas');
+      const ctx = canvas.getContext('2d');
+      const shockwaveLayer = document.getElementById('shockwaveLayer');
+      let particles = [];
+      let animId = null;
+
+      function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+
+      const palette = ['#9d5b74', '#7a5980', '#f472b6', '#c084fc', '#000000', '#fbbf24', '#fce7f3', '#34d399'];
+
+      function launchExplosion(originX, originY) {
+        const ring = document.createElement('div');
+        ring.className = 'absolute w-28 h-28 rounded-full border-2 border-mauve-accent/60 bg-gradient-to-tr from-[#fce7f3]/40 to-[#f3e8ff]/40 animate-shockwave';
+        ring.style.left = originX + 'px';
+        ring.style.top = originY + 'px';
+        shockwaveLayer.appendChild(ring);
+        setTimeout(() => ring.remove(), 800);
+
+        for (let i = 0; i < 140; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 5 + Math.random() * 14;
+          particles.push({
+            x: originX,
+            y: originY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 3.5,
+            size: 4 + Math.random() * 6,
+            color: palette[Math.floor(Math.random() * palette.length)],
+            rotation: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 0.25,
+            alpha: 1,
+            shape: Math.random() > 0.35 ? 'rect' : 'circle'
+          });
+        }
+        if (!animId) tickParticles();
+      }
+
+      function tickParticles() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles = particles.filter(p => p.alpha > 0.02);
+        for (const p of particles) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.32;
+          p.vx *= 0.985;
+          p.rotation += p.vr;
+          p.alpha -= 0.012;
+
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.alpha);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rotation);
+          ctx.fillStyle = p.color;
+          if (p.shape === 'rect') {
+            ctx.fillRect(-p.size / 2, -p.size * 0.35, p.size, p.size * 0.7);
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (particles.length > 0) {
+          animId = requestAnimationFrame(tickParticles);
+        } else {
+          animId = null;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+
+      const beforeEl = document.getElementById('claimBeforeState');
+      const afterEl = document.getElementById('claimAfterState');
+      const expiredEl = document.getElementById('claimExpiredState');
+      const claimBtn = document.getElementById('claimBtn');
+
+      function showState(state) {
+        const isAfter = state === 'after';
+        const isExpired = state === 'expired';
+        beforeEl.classList.toggle('hidden', isAfter || isExpired);
+        beforeEl.classList.toggle('flex', !isAfter && !isExpired);
+        afterEl.classList.toggle('hidden', !isAfter || isExpired);
+        afterEl.classList.toggle('flex', isAfter);
+        expiredEl.classList.toggle('hidden', !isExpired);
+        expiredEl.classList.toggle('flex', isExpired);
+
+        if (isAfter || isExpired) {
+          const targetEl = isExpired ? expiredEl : afterEl;
+          targetEl.classList.remove('animate-claim-in');
+          void targetEl.offsetWidth;
+          targetEl.classList.add('animate-claim-in');
+        }
+        console.log('[pawread][design] showState', new Date().toISOString(), state);
+      }
+
+      claimBtn.addEventListener('click', () => {
+        const rect = claimBtn.getBoundingClientRect();
+        launchExplosion(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      });
+
+      window.showState = showState;
+
+      // 横向书架左右滚动控制
+      const scroller = document.getElementById('bookScroller');
+      document.getElementById('scrollLeftBtn').addEventListener('click', () => {
+        scroller.scrollBy({ left: -320, behavior: 'smooth' });
+      });
+      document.getElementById('scrollRightBtn').addEventListener('click', () => {
+        scroller.scrollBy({ left: 320, behavior: 'smooth' });
+      });
+
+      // 书籍点击选中微提示（无重边框卡片）
+      const bookItems = document.querySelectorAll('.book-item');
+      bookItems.forEach(item => {
+        item.addEventListener('click', () => {
+          bookItems.forEach(b => b.querySelector('.book-selected-dot').classList.add('hidden'));
+          item.querySelector('.book-selected-dot').classList.remove('hidden');
+        });
+      });
+    })();
+  </script>
+
+
+  <script>
+    (function () {
+      // 用户菜单的 HTML 由 Tornado 模板在服务端渲染（见 pawreadUserSlot），
+      // 这里只负责交互：展开 / 收起下拉菜单。
+      const button = document.getElementById('userMenuButton');
+      const menu = document.getElementById('userMenu');
+      if (!button || !menu) return;
+
+      function close() {
+        menu.classList.add('hidden');
+        menu.classList.remove('user-menu-open');
+        button.setAttribute('aria-expanded', 'false');
+      }
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (!menu.classList.contains('hidden')) {
+          close();
+          return;
+        }
+        menu.classList.remove('hidden');
+        menu.classList.add('user-menu-open');
+        button.setAttribute('aria-expanded', 'true');
+      });
+      document.addEventListener('click', (event) => {
+        if (!button.contains(event.target) && !menu.contains(event.target)) close();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') close();
+      });
+
+      if (window.PawreadWelcome && typeof window.PawreadWelcome.renderHeaderQuota === 'function') {
+        window.PawreadWelcome.renderHeaderQuota();
+      }
+    })();
+  </script>
+
+{% end %}

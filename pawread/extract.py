@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -144,10 +145,35 @@ class TextChunk:
         }
 
 
+def pdf_tool(name: str) -> str:
+    """定位 PDF 工具的可执行文件。
+
+    **为什么要找而不是直接用** —— 服务可能由 IDE、launchd、cron 启动，
+    这些环境的 `PATH` 往往不含 Homebrew 的 `/opt/homebrew/bin`，
+    直接调 `pdftotext` 会抛 `FileNotFoundError`，被上层当成「无文字」，
+    表现为任务在 0% 失败、日志却看不出原因。
+
+    Args:
+        name: 工具名，如 `pdftotext`、`pdfinfo`。
+
+    Returns:
+        可执行文件的绝对路径；找不到时返回工具名本身，交给
+        `subprocess` 抛出可被捕获的 `OSError`。
+    """
+    found = shutil.which(name)
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"):
+        path = Path(candidate) / name
+        if path.is_file():
+            return str(path)
+    return name
+
+
 def pdf_page_text(path: Path, page: int) -> str:
     """抽取 PDF 单页的文本。
 
-   Args:
+    Args:
         path: PDF 路径。
         page: 页码，从 1 起。
 
@@ -156,7 +182,8 @@ def pdf_page_text(path: Path, page: int) -> str:
     """
     try:
         out = subprocess.run(
-            ["pdftotext", "-f", str(page), "-l", str(page), str(path), "-"],
+            [pdf_tool("pdftotext"), "-f", str(page), "-l", str(page),
+             str(path), "-"],
             capture_output=True, text=True, timeout=120)
         return out.stdout or ""
     except (OSError, subprocess.SubprocessError):
@@ -187,7 +214,7 @@ def pdf_all_pages_text(path: Path) -> List[str]:
     """
     try:
         out = subprocess.run(
-            ["pdftotext", str(path), "-"],
+            [pdf_tool("pdftotext"), str(path), "-"],
             capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -212,7 +239,7 @@ def pdf_page_count(path: Path) -> int:
         页数；读取失败时返回 0。
     """
     try:
-        out = subprocess.run(["pdfinfo", str(path)], capture_output=True,
+        out = subprocess.run([pdf_tool("pdfinfo"), str(path)], capture_output=True,
                              text=True, timeout=60)
         match = re.search(r"^Pages:\s+(\d+)", out.stdout or "", re.M)
         return int(match.group(1)) if match else 0

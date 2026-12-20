@@ -11,10 +11,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
+import types
 from typing import Any, Dict, Optional
 
+import tornado.template
 import tornado.web
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -420,6 +423,35 @@ class LogoutHandler(PageHandler):
         self.redirect("/")
 
 
+class WelcomeHandler(PageHandler):
+    """欢迎礼包页（`/design/token`）。
+
+    页面是 `templates_pawread/token.html`，继承 `base.html` 的外壳。
+    动态值（token 数额、倒计时）全部通过模板变量传入，
+    登录态由外壳统一渲染。
+    """
+
+    page = "welcome"
+
+    def get(self) -> None:
+        """渲染页面。
+
+        Returns:
+            无。
+        """
+        token_amount = welcome_service.welcome_token_amount()
+        countdown_seconds = welcome_service.countdown_seconds()
+        self.render(
+            "token.html",
+            token_amount_text=f"{token_amount:,}",
+            countdown_hours_text=f"{countdown_seconds // 3600:02d}",
+            countdown_minutes_text=f"{countdown_seconds % 3600 // 60:02d}",
+            countdown_seconds_text=f"{countdown_seconds % 60:02d}",
+            countdown_seconds=countdown_seconds,
+            **self.shell_data(),
+        )
+
+
 class DesignPageHandler(tornado.web.RequestHandler):
     """设计原型页面。
 
@@ -431,16 +463,10 @@ class DesignPageHandler(tornado.web.RequestHandler):
 
     #: 允许访问的页面。键是 URL 里的名字，值是 `templates/` 下的文件名。
     ALLOWED = {
-        "task4": "task4.html",
-        "task5": "task5.html",
-        "token": "token.html",
         "outoftoken1": "outoftoken1.html",
-        # 视频笔记工作台的页面原型。产品页 `/videonotes` 用它做外壳，
-        # 这里保留原样访问，方便对照设计稿。
-        "video": "video.html",
     }
 
-    def get(self, page: str) -> None:
+    async def get(self, page: str) -> None:
         """返回页面。
 
         Args:
@@ -462,6 +488,7 @@ class DesignPageHandler(tornado.web.RequestHandler):
 
         with open(path, "r", encoding="utf-8") as handle:
             body = handle.read()
+        self.set_header("Cache-Control", "no-store")
         self.set_header("Content-Type", "text/html; charset=UTF-8")
         self.finish(body)
 

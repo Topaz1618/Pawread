@@ -50,7 +50,8 @@ from .errors import ApiErrorCode, resolve_code
 from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
                    VideoNoteAlreadyExists, VideoTaskAlreadyExists,
                    has_llm_credentials_async)
-from .quota import quota_gate, user_key as quota_user_key
+from .quota import (free_token_expire_at, free_token_expired, quota_gate,
+                    user_key as quota_user_key)
 from . import welcome as welcome_service
 from .security import encrypt_api_key, mask_api_key
 from ..llm import LLMClient, LLMError
@@ -285,10 +286,23 @@ class QuotaHandler(BaseHandler):
             self.write_error(ApiErrorCode.LOGIN_REQUIRED)
             return
         remaining = await quota_gate().remaining(user)
+        config = await user_llm.load_config(user)
+        own_key = user_llm.has_own_key(config)
+        admin = user_llm.is_admin(config)
+        exempt = own_key or admin
+        expired = (not exempt) and free_token_expired()
+        _log("quota_api_state",
+             user_id=user,
+             own_key=int(own_key),
+             admin=int(admin),
+             exempt=int(exempt),
+             expired=int(expired))
         self.write_json({
             "ok": True,
             "user_tokens": remaining.get("user_tokens", 0),
             "user_limit_tokens": remaining.get("user_limit_tokens", 0),
+            "token_expired": expired,
+            "token_expire_at": int(free_token_expire_at().timestamp()),
         })
 
 

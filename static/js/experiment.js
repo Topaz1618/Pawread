@@ -15,6 +15,18 @@
 
   let assignmentPromise = null;
 
+  function experimentLog(event, fields) {
+    const safeFields = fields || {};
+    const text = Object.keys(safeFields)
+      .map(key => `${key}=${typeof safeFields[key] === 'object'
+        ? JSON.stringify(safeFields[key]) : safeFields[key]}`)
+      .join(' ');
+    if (typeof pawreadLog === 'function') pawreadLog(event, text ? { detail: text } : {});
+    if (window.console && typeof console.log === 'function') {
+      console.log(`[pawread][ab] ${new Date().toISOString()} ${event}${text ? ' ' + text : ''}`);
+    }
+  }
+
   function defaultAssignment() {
     return { countdown: 'A', cta: 'A', login: 'A' };
   }
@@ -33,8 +45,12 @@
 
   async function getAssignment() {
     const cached = readCachedAssignment();
-    if (cached) return cached;
+    if (cached) {
+      experimentLog('ab_assignment_from_cache', cached);
+      return cached;
+    }
     if (assignmentPromise) return assignmentPromise;
+    experimentLog('ab_assignment_request_start', { url: ASSIGN_URL });
     assignmentPromise = fetch(ASSIGN_URL, {
       method: 'POST',
       credentials: 'same-origin',
@@ -49,9 +65,19 @@
         try {
           sessionStorage.setItem(ASSIGNMENT_STORAGE_KEY, JSON.stringify(value));
         } catch (e) { /* 存储不可用时仍使用本次返回的分组 */ }
+        experimentLog('ab_assignment_request_done', {
+          visitor_id: data && data.visitor_id,
+          assignment: value
+        });
         return value;
       })
-      .catch(() => defaultAssignment());
+      .catch(error => {
+        const fallback = defaultAssignment();
+        experimentLog('ab_assignment_request_failed', {
+          error: String(error), fallback
+        });
+        return fallback;
+      });
     return assignmentPromise;
   }
 
@@ -107,10 +133,59 @@
     }).catch(() => track(eventName, extra));
   }
 
+  function setCachedAssignment(assignment) {
+    try {
+      sessionStorage.setItem(ASSIGNMENT_STORAGE_KEY, JSON.stringify(assignment));
+    } catch (e) { /* 存储不可用时仍使用内存分组 */ }
+  }
+
+  function setAssignmentForTest(assignment) {
+    const parsed = parseAssignmentForTest(assignment);
+    if (!parsed) return Promise.reject(new Error('assignment must contain countdown, cta and login with A or B'));
+    setCachedAssignment(parsed);
+    assignmentPromise = Promise.resolve(parsed);
+    experimentLog('ab_test_assignment_set', parsed);
+    return fetch('/api/test/ab-assignment', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assignment: parsed })
+    }).then(response => response.json()).then(data => {
+      if (!data || !data.ok) throw new Error((data && data.error_code) || 'assignment API failed');
+      experimentLog('ab_test_assignment_synced', data);
+      return parsed;
+    }).catch(error => {
+      experimentLog('ab_test_assignment_sync_failed', { error: String(error) });
+      return parsed;
+    });
+  }
+
+  function resetAssignmentForTest() {
+    try {
+      sessionStorage.removeItem(ASSIGNMENT_STORAGE_KEY);
+    } catch (e) { /* ignore */ }
+    assignmentPromise = null;
+    experimentLog('ab_test_assignment_reset', {});
+    return getAssignment();
+  }
+
+  function parseAssignmentForTest(value) {
+    if (!value || typeof value !== 'object') return null;
+    const parsed = {};
+    for (const field of ['countdown', 'cta', 'login']) {
+      const variant = String(value[field] || '').toUpperCase();
+      if (variant !== 'A' && variant !== 'B') return null;
+      parsed[field] = variant;
+    }
+    return parsed;
+  }
+
   window.PawreadExperiment = {
     getAssignment,
     defaultAssignment,
     track,
-    trackWithAssignment
+    trackWithAssignment,
+    setAssignmentForTest,
+    resetAssignmentForTest
   };
 })();

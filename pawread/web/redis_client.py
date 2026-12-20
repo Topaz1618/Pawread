@@ -23,6 +23,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import weakref
 from typing import Any, Dict, List, Optional
 
 from redis.asyncio import Redis
@@ -51,8 +53,40 @@ PROGRESS_TTL = 3600
 #: 用户可能隔一天再补传中断的那一片。
 UPLOAD_TTL = 24 * 3600
 
-#: Redis 客户端单例。
+#: Redis 客户端单例（无事件循环时使用）。
 _redis: Optional[Redis] = None
+
+#: 按事件循环隔离的客户端。redis.asyncio 的连接绑定创建它的事件循环，
+#: 跨循环复用会报 “attached to a different loop”（测试里每个用例一个 loop）。
+_redis_by_loop: "weakref.WeakKeyDictionary[Any, Redis]" = weakref.WeakKeyDictionary()
+
+
+def _running_loop() -> Optional[Any]:
+    """取当前事件循环。
+
+    Returns:
+        正在运行的事件循环；不在异步上下文时返回 None。
+    """
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+
+
+def _new_redis_client() -> Redis:
+    """构造一个 Redis 客户端。
+
+    Returns:
+        Redis 异步客户端。
+    """
+    return Redis.from_url(
+        redis_url(),
+        encoding="utf-8",
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+        health_check_interval=30,
+    )
 
 
 def redis_host() -> str:
@@ -90,29 +124,34 @@ def redis_url() -> str:
 
 
 def get_redis() -> Redis:
-    """取 Redis 客户端（进程内单例）。
+    """取 Redis 客户端（按事件循环隔离的单例）。
 
     **懒连接**：这里只构造客户端对象，真正的连接在第一次命令时建立。
     Redis 不可用时不会在导入阶段炸掉。
 
+    **按循环隔离**：redis.asyncio 的连接池绑定首次使用时的事件循环，
+    跨越不同循环（每个测试用例一个新循环）复用会抛
+    `got Future attached to a different loop`。同一个循环内仍然
+    复用同一个客户端。
+
     Returns:
         Redis 异步客户端。
     """
-    global _redis
-    if _redis is None:
-        _redis = Redis.from_url(
-            redis_url(),
-            encoding="utf-8",
-            decode_responses=True,
-            socket_connect_timeout=5,
-            socket_timeout=5,
-            health_check_interval=30,
-        )
-    return _redis
+    loop = _running_loop()
+    if loop is None:
+        global _redis
+        if _redis is None:
+            _redis = _new_redis_client()
+        return _redis
+    client = _redis_by_loop.get(loop)
+    if client is None:
+        client = _new_redis_client()
+        _redis_by_loop[loop] = client
+    return client
 
 
 async def close_redis() -> None:
-    """关闭 Redis 连接。
+    """关闭当前事件循环的 Redis 连接。
 
     **用 `disconnect()` 而不是 `aclose()`** —— `aclose()` 会
     释放连接池里的连接，而释放动作要在事件循环里做。
@@ -124,12 +163,16 @@ async def close_redis() -> None:
         无。
     """
     global _redis
-    if _redis is not None:
+    loop = _running_loop()
+    client = _redis_by_loop.pop(loop, None) if loop is not None else None
+    if client is None:
+        client = _redis
+        _redis = None
+    if client is not None:
         try:
-            _redis.disconnect()
+            client.disconnect()
         except Exception:  # noqa: BLE001 - 关连接失败不影响主流程
             pass
-        _redis = None
 
 
 async def ping() -> bool:

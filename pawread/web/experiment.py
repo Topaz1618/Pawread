@@ -44,6 +44,8 @@ EVENT_ID_KEY_PREFIX = f"{KEY_PREFIX}:eventids:"
 #: 允许写入 Stream 的事件名。
 ALLOWED_EVENTS = frozenset({
     "welcome_page_view",
+    "ab_render_start",
+    "ab_render_done",
     "claim_click",
     "claim_success",
     "book_section_view",
@@ -123,6 +125,26 @@ async def ensure_assignment(visitor_id: str) -> Dict[str, str]:
         return assignment
     except RedisError:
         return default_assignment()
+
+
+async def set_assignment(visitor_id: str,
+                         assignment: Dict[str, str]) -> Dict[str, str]:
+    """测试专用：直接写入一个访客的分组。
+
+    Args:
+        visitor_id: 访客 id。
+        assignment: 已校验的分组字典。
+
+    Returns:
+        写入的分组。
+    """
+    client = get_redis()
+    await client.hset(
+        ASSIGNMENTS_KEY, visitor_id,
+        json.dumps(assignment, separators=(",", ":")))
+    if await client.ttl(ASSIGNMENTS_KEY) < 0:
+        await client.expire(ASSIGNMENTS_KEY, RETENTION_SECONDS)
+    return assignment
 
 
 async def read_assignment(visitor_id: str) -> Dict[str, str]:
