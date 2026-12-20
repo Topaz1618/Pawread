@@ -676,6 +676,43 @@ class BookFavorite(Base):
         }
 
 
+class NoteLike(Base):
+    """点赞表。
+
+    一行 = 某个用户点赞了一份笔记。
+    唯一键 `user_note` 保证同一用户对同一份笔记只有一条点赞记录。
+    """
+
+    __tablename__ = "note_like"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True,
+                                    autoincrement=True)
+    #: 点赞者 id。
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 被点赞的笔记 id。
+    note_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_time: Mapped[Any] = mapped_column(
+        DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_note_like_user_note", "user_id", "note_id", unique=True),
+        Index("idx_note_like_note", "note_id"),
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转为字典。
+
+        Returns:
+            含全部字段的字典。
+        """
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "note_id": self.note_id,
+            "created_time": str(self.created_time or ""),
+        }
+
+
 class ReadingTask(Base):
     """阅读任务表。
 

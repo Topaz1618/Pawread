@@ -512,11 +512,13 @@ class I18nStructureTest(unittest.TestCase):
         allowed = {"ingest.ph"}
         # 品牌文案七种语言本来就一样 —— 不是漏翻。
         brand = {"t5.badge", "t5.title"}
+        # 日文的句点本来就是「。」，不是漏翻。
+        punctuation = {"faq.sentencePeriod"}
         for lang in LANGUAGES:
             if lang == "cn":
                 continue
             for key, value in self.blocks[lang].items():
-                if key in allowed or key in brand:
+                if key in allowed or key in brand or key in punctuation:
                     continue
                 chinese_value = self.blocks["cn"].get(key)
                 self.assertNotEqual(value, chinese_value,

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>{% block title %}Pawread{% end %}</title>
+      <title data-page-title="Pawread"{% block title_attributes %} data-page-i18n="t5.title"{% end %}>{% block title %}Pawread — Read Less, know More.{% end %}</title>
 <link href="https://fonts.googleapis.com" rel="preconnect"/>
 <link href="https://fonts.gstatic.com" rel="preconnect" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@500;600;700&display=swap" rel="stylesheet"/>
@@ -296,10 +296,19 @@
 
 {% block body %}{% end %}
 
+{% block footer %}
+{% include "_site_footer.html" %}
+{% end %}
+
+{% block cookie_banner %}
+{% include "_cookie_banner.html" %}
+{% end %}
+
 <div class="fixed top-6 right-6 z-[100] flex flex-col items-end gap-2 max-w-[calc(100vw-3rem)]" id="toastHost"></div>
 
 <script src="/static/js/common.js"></script>
 <script src="/static/js/i18n.js"></script>
+<script src="/static/js/info-pages.js"></script>
 <script src="/static/js/header.js"></script>
 {% block scripts %}{% end %}
 </body>

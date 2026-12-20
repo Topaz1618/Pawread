@@ -1275,6 +1275,37 @@ class NoteManageHandler(BaseHandler):
                          "visibility": result.get("visibility")})
 
 
+class NoteLikeHandler(BaseHandler):
+    """切换一份当前用户可读笔记的点赞。"""
+
+    async def post(self, note_id: str) -> None:
+        """点赞或取消点赞。
+
+        Args:
+            note_id: 笔记 id（路径片段）。
+
+        Returns:
+            无。
+        """
+        user = await auth.current_user(self)
+        if not user:
+            self.write_json({"error_code": str(ApiErrorCode.LOGIN_REQUIRED)}, 401)
+            return
+        if not note_id.isdigit():
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
+            return
+        note = await db.fetch_note(int(note_id))
+        if note is None or not await pipeline.note_is_readable(
+                note, int(user["id"])):
+            self.write_error(ApiErrorCode.NOTE_NOT_FOUND)
+            return
+        is_liked = await db.toggle_note_like(int(user["id"]), int(note_id))
+        like_count = await db.count_note_likes([int(note_id)])
+        self.write_json({"ok": True, "note_id": int(note_id),
+                         "is_liked": is_liked,
+                         "like_count": like_count.get(int(note_id), 0)})
+
+
 class BookNoteHandler(BaseHandler):
     """为一本已在库里的书生成指定语言的笔记。"""
 
@@ -1472,6 +1503,10 @@ class LiveNoteHandler(BaseHandler):
             return
         mysql_book_id = resolved["mysql_id"]
         title = resolved["title"]
+        book = await db.fetch_book(mysql_book_id)
+        if book is None or not await pipeline.book_is_accessible(book, owner_id):
+            self.write_error(ApiErrorCode.BOOK_FORBIDDEN)
+            return
 
         # ★ 选版本的优先级：
         # ★ 1. URL 指定的 note_id / task_id（从任务点进来时带的就是它）；
@@ -1539,6 +1574,17 @@ class LiveNoteHandler(BaseHandler):
             if note is None:
                 self.write_error(ApiErrorCode.BOOK_NO_NOTES)
                 return
+            token_usage = {"prompt_tokens": 0, "completion_tokens": 0,
+                           "total_tokens": 0}
+            if (selected_note is not None
+                    and int(selected_note.get("user_id") or 0) == owner_id
+                    and owner_id > 0):
+                task = await task_state.find_task_by_book_id(
+                    mysql_book_id, selected_note.get("language") or "",
+                    owner_id=owner_id)
+                if task is not None:
+                    token_usage = await db.sum_usage_tokens_by_task(
+                        owner_id, task.get("id") or "")
             self.write_json({
                 "book_id": book_id,
                 "task_id": "",
@@ -1557,6 +1603,7 @@ class LiveNoteHandler(BaseHandler):
                 "stage1_detail_params": "",
                 "stage2_detail_params": "",
                 "state": "noted",
+                "token_usage": token_usage,
             })
             return
 

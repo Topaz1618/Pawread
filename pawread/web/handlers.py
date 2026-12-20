@@ -21,6 +21,18 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import auth, db, pipeline, video_pipeline
 
 
+def _is_api_request(handler: tornado.web.RequestHandler) -> bool:
+    """判断未匹配请求是否属于 API。
+
+    Args:
+        handler: 当前请求处理器。
+
+    Returns:
+        是 API 请求时返回 `True`。
+    """
+    return handler.request.path.startswith("/api/")
+
+
 class PageHandler(tornado.web.RequestHandler):
     """页面基类。
 
@@ -122,6 +134,36 @@ class LibraryHandler(PageHandler):
         Returns:
             无。
         """
+        self.render(self.get_template_name(), **self.shell_data())
+
+
+class PrivacyHandler(PageHandler):
+    """隐私政策页面（`/privacy`）。"""
+
+    page = "privacy"
+
+    def get(self) -> None:
+        """渲染页面。"""
+        self.render(self.get_template_name(), **self.shell_data())
+
+
+class TermsHandler(PageHandler):
+    """服务条款页面（`/terms`）。"""
+
+    page = "terms"
+
+    def get(self) -> None:
+        """渲染页面。"""
+        self.render(self.get_template_name(), **self.shell_data())
+
+
+class FaqHandler(PageHandler):
+    """常见问题页面（`/faq`）。"""
+
+    page = "help"
+
+    def get(self) -> None:
+        """渲染页面。"""
         self.render(self.get_template_name(), **self.shell_data())
 
 
@@ -242,8 +284,11 @@ class VideonotesHandler(PageHandler):
             video = await video_pipeline.resolve_accessible_video(
                 reference, owner_id)
             if video is None:
+                # 资源不存在和无权访问都保持 404，避免泄露私有视频是否存在。
+                # 页面展示统一的 404 状态页，不再走 video.html 的原型外壳。
                 self.set_status(404)
-                self._render_video_page(None, not_found=True)
+                self.render("not_found.html", **self.shell_data(),
+                            request_path=self.request.path)
                 return
 
         self._render_video_page(video, not_found=False)
@@ -288,7 +333,18 @@ class VideonotesHandler(PageHandler):
             + '<script src="/static/js/common.js"></script>\n'
             + '<script src="/static/js/i18n.js"></script>\n'
             + '<script src="/static/js/header.js"></script>\n'
-            + '<script src="/static/js/video.js"></script>\n</body>'
+            + '<script src="/static/js/video.js"></script>\n'
+            + ("<script>if (window.PAWREAD_VIDEO && window.PAWREAD_VIDEO.notFound) {"
+               "document.addEventListener('DOMContentLoaded', function () {"
+               "var main = document.querySelector('main') || document.body;"
+               "main.innerHTML = '<div class=\"mx-auto max-w-xl px-6 py-20 text-center\">"
+               "<h1 data-i18n=\"notFound.title\" class=\"font-headline-md text-2xl font-bold text-on-surface\"></h1>"
+               "<p data-i18n=\"notFound.description\" class=\"mt-3 text-sm text-on-surface-variant\"></p>"
+               "<a href=\"/\" class=\"mt-6 inline-block rounded-full bg-obsidian px-5 py-2 text-sm font-semibold text-white\" data-i18n=\"notFound.backHome\"></a>"
+               "</div>';"
+               "if (window.PawreadI18n) window.PawreadI18n.applyDom(main);"
+               "});}</script>\n" if not_found else "")
+            + '</body>'
         )
         html = html.replace("</body>", script, 1)
         self.set_header("Content-Type", "text/html; charset=UTF-8")
@@ -447,16 +503,57 @@ class DesignPageHandler(tornado.web.RequestHandler):
 class NotFoundHandler(tornado.web.RequestHandler):
     """404 兜底。
 
-    API 请求返回 JSON，页面请求返回 HTML。
+    API 请求返回 JSON，页面请求返回 HTML 404 模板。
     """
 
     def prepare(self) -> None:
-        """设置响应类型。
+        """按请求类型设置响应类型。
 
         Returns:
             无。
         """
+        if _is_api_request(self):
+            self.set_header("Content-Type", "application/json; charset=UTF-8")
+        else:
+            self.set_header("Content-Type", "text/html; charset=UTF-8")
+
+    def write_error(self, status_code: int, **kwargs: Any) -> None:
+        """Tornado 自动触发的 404 也走统一页面。"""
+        if status_code == 404 and not _is_api_request(self):
+            self._render_not_found()
+            return
         self.set_header("Content-Type", "application/json; charset=UTF-8")
+        self.set_status(status_code)
+        self.finish({"error": "not found" if status_code == 404 else "error"})
+
+    def _render_not_found(self) -> None:
+        """返回 404。
+
+        Returns:
+            无。
+        """
+        self.set_status(404)
+        if _is_api_request(self):
+            self.set_header("Content-Type", "application/json; charset=UTF-8")
+            self.finish('{"error": "not found"}')
+            return
+
+        self.set_header("Content-Type", "text/html; charset=UTF-8")
+        try:
+            self.render(
+                "not_found.html",
+                page="",
+                user=None,
+                avatar=auth.avatar_style("Pawread"),
+                oauth_enabled=auth.oauth_enabled(),
+                nav=[],
+                request_path=self.request.path,
+            )
+        except Exception:
+            self.finish(
+                "<!DOCTYPE html><html><head><title>404</title></head>"
+                "<body><h1>404 - Not Found</h1></body></html>"
+            )
 
     def get(self) -> None:
         """返回 404。
@@ -464,8 +561,7 @@ class NotFoundHandler(tornado.web.RequestHandler):
         Returns:
             无。
         """
-        self.set_status(404)
-        self.finish('{"error": "not found"}')
+        self._render_not_found()
 
     def post(self) -> None:
         """返回 404。
@@ -473,4 +569,28 @@ class NotFoundHandler(tornado.web.RequestHandler):
         Returns:
             无。
         """
-        self.get()
+        self._render_not_found()
+
+    def put(self) -> None:
+        """返回 404。
+
+        Returns:
+            无。
+        """
+        self._render_not_found()
+
+    def patch(self) -> None:
+        """返回 404。
+
+        Returns:
+            无。
+        """
+        self._render_not_found()
+
+    def delete(self) -> None:
+        """返回 404。
+
+        Returns:
+            无。
+        """
+        self._render_not_found()

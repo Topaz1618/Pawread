@@ -40,6 +40,7 @@ from .orm import (
     BookFavorite,
     BookVersion,
     Note,
+    NoteLike,
     ReadingTask,
     TaskChunk,
     UsageLog,
@@ -1680,6 +1681,140 @@ async def fetch_note(note_id: int) -> Optional[Dict[str, Any]]:
             select(Note).where(Note.id == note_id).limit(1))
         record = row.scalars().first()
     return record.to_dict() if record else None
+
+
+async def list_usernames(user_ids: List[int]) -> Dict[int, str]:
+    """批量查询用户显示名。
+
+    Args:
+        user_ids: 用户 id 列表。
+
+    Returns:
+        用户 id 到显示名的映射；查不到的用户不出现在结果里。
+    """
+    if not user_ids:
+        return {}
+    async with db_session() as session:
+        rows = await session.execute(
+            select(User.id, User.username, User.email)
+            .where(User.id.in_(user_ids)))
+        names = {}
+        for user_id, username, email in rows.all():
+            display_name = str(username or "")
+            if str(email or "").strip().lower() == "topaz1668@gmail.com":
+                display_name = "Pawread"
+            names[int(user_id)] = display_name
+        return names
+
+
+async def sum_usage_tokens_by_task(user_id: int, task_id: str
+                                   ) -> Dict[str, int]:
+    """按任务汇总当前用户的输入 / 输出 token。
+
+    Args:
+        user_id: 任务主人 id。
+        task_id: 任务 id。
+
+    Returns:
+        `prompt_tokens`、`completion_tokens`、`total_tokens` 三项统计。
+    """
+    if not user_id or not task_id:
+        return {"prompt_tokens": 0, "completion_tokens": 0,
+                "total_tokens": 0}
+    async with db_session() as session:
+        row = (await session.execute(
+            select(func.coalesce(func.sum(UsageLog.prompt_tokens), 0),
+                   func.coalesce(func.sum(UsageLog.completion_tokens), 0),
+                   func.coalesce(func.sum(UsageLog.total_tokens), 0))
+            .where(UsageLog.user_id == user_id,
+                   UsageLog.task_id == task_id))).first()
+    return {"prompt_tokens": int(row[0] or 0),
+            "completion_tokens": int(row[1] or 0),
+            "total_tokens": int(row[2] or 0)}
+
+
+async def list_liked_note_ids(user_id: int, note_ids: List[int]) -> set[int]:
+    """查询当前用户已经点赞的笔记。
+
+    Args:
+        user_id: 用户 id；未登录传 `0`。
+        note_ids: 笔记 id 列表。
+
+    Returns:
+        已点赞的笔记 id 集合。
+    """
+    if not user_id or not note_ids:
+        return set()
+    async with db_session() as session:
+        rows = await session.execute(
+            select(NoteLike.note_id).where(
+                NoteLike.user_id == user_id,
+                NoteLike.note_id.in_(note_ids)))
+        return {int(note_id) for note_id in rows.scalars().all()}
+
+
+async def count_note_likes(note_ids: List[int]) -> Dict[int, int]:
+    """统计一组笔记的点赞数。
+
+    Args:
+        note_ids: 笔记 id 列表。
+
+    Returns:
+        笔记 id 到点赞数的映射；没有点赞的笔记不出现在结果里。
+    """
+    if not note_ids:
+        return {}
+    async with db_session() as session:
+        rows = await session.execute(
+            select(NoteLike.note_id, func.count(NoteLike.id))
+            .where(NoteLike.note_id.in_(note_ids))
+            .group_by(NoteLike.note_id))
+        return {int(note_id): int(count) for note_id, count in rows.all()}
+
+
+async def is_note_liked_by(user_id: int, note_id: int) -> bool:
+    """判断用户是否已点赞某份笔记。
+
+    Args:
+        user_id: 用户 id；未登录传 `0`。
+        note_id: 笔记 id。
+
+    Returns:
+        已点赞返回 True。
+    """
+    if not user_id or not note_id:
+        return False
+    async with db_session() as session:
+        row = await session.execute(
+            select(NoteLike.id).where(
+                NoteLike.user_id == user_id,
+                NoteLike.note_id == note_id).limit(1))
+        return row.scalars().first() is not None
+
+
+async def toggle_note_like(user_id: int, note_id: int) -> bool:
+    """切换用户对一份笔记的点赞。
+
+    Args:
+        user_id: 点赞者 id。
+        note_id: 被点赞的笔记 id。
+
+    Returns:
+        操作完成后是否已点赞。
+    """
+    async with db_session() as session:
+        row = await session.execute(
+            select(NoteLike).where(
+                NoteLike.user_id == user_id,
+                NoteLike.note_id == note_id).limit(1))
+        record = row.scalars().first()
+        if record is None:
+            session.add(NoteLike(user_id=user_id, note_id=note_id))
+            await session.commit()
+            return True
+        await session.delete(record)
+        await session.commit()
+        return False
 
 
 async def find_note_for_user(book_id: int, user_id: int,

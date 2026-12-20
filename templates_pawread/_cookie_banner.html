@@ -1,0 +1,94 @@
+{# Cookie 同意横幅。
+   交互与 Pawrune 一致：首次访问显示，选择后写入 localStorage，
+   提供「Essential only」与「Accept all」两个按钮。 #}
+<div id="cookie-banner"
+     class="fixed inset-x-0 bottom-0 z-[100] hidden"
+     role="dialog"
+     aria-modal="false"
+     aria-labelledby="cookie-banner-title"
+     aria-describedby="cookie-banner-desc">
+  <div class="mx-auto max-w-5xl px-4 pb-4 sm:px-6 sm:pb-6">
+    <div class="rounded-2xl border border-pink-100 bg-white/95 p-5 shadow-[0_18px_48px_-12px_rgba(45,28,50,0.35)] backdrop-blur-xl sm:p-6">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="min-w-0 flex-1">
+          <h2 id="cookie-banner-title" data-i18n="cookie.title" class="font-headline-sm text-[18px] font-semibold text-on-surface"></h2>
+          <p id="cookie-banner-desc" class="mt-2 text-sm leading-relaxed text-on-surface-variant">
+            <span data-i18n="cookie.description"></span>
+            <a href="/privacy" data-i18n="t5.footerPrivacy" class="underline decoration-pink-300 underline-offset-2 hover:text-pink-700"></a>.
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <button type="button"
+                  id="cookie-banner-reject"
+                  class="w-full whitespace-nowrap rounded-full border border-pink-200 bg-white px-5 py-2.5 text-sm font-semibold text-on-surface transition hover:border-pink-300 hover:bg-pink-50 sm:w-auto">
+            <span data-i18n="cookie.essentialOnly"></span>
+          </button>
+          <button type="button"
+                  id="cookie-banner-accept"
+                  class="w-full whitespace-nowrap rounded-full bg-[#000000] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-800 sm:w-auto">
+            <span data-i18n="cookie.acceptAll"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var storageKey = 'pawread.consent';
+  var banner = document.getElementById('cookie-banner');
+  if (!banner) return;
+
+  function readConsent() {
+    try {
+      var raw = window.localStorage.getItem(storageKey);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.analytics !== 'boolean') return null;
+      return parsed;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeConsent(analytics) {
+    var payload = {
+      analytics: !!analytics,
+      decidedAt: new Date().toISOString()
+    };
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch (error) {
+      // 浏览器禁用存储时，只在当前页面生效。
+    }
+    window.pawreadConsent = function () { return payload; };
+    return payload;
+  }
+
+  window.pawreadConsent = function () {
+    return readConsent() || { analytics: false, decidedAt: null };
+  };
+
+  function decide(analytics) {
+    writeConsent(analytics);
+    banner.classList.add('hidden');
+    document.dispatchEvent(new CustomEvent('pawread:consent', {
+      detail: { analytics: !!analytics }
+    }));
+  }
+
+  var acceptButton = document.getElementById('cookie-banner-accept');
+  var rejectButton = document.getElementById('cookie-banner-reject');
+  if (acceptButton) acceptButton.addEventListener('click', function () { decide(true); });
+  if (rejectButton) rejectButton.addEventListener('click', function () { decide(false); });
+
+  if (!readConsent()) {
+    window.setTimeout(function () {
+      banner.classList.remove('hidden');
+    }, 900);
+  }
+})();
+</script>

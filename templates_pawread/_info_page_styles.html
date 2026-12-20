@@ -1,0 +1,43 @@
+{# 信息页共用的 Tailwind 风格与交互样式。 #}
+<style>
+  html { scroll-behavior: smooth; }
+  .info-page-hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 12% 20%, rgba(252, 231, 243, 0.78), transparent 30%),
+      radial-gradient(circle at 88% 10%, rgba(243, 232, 255, 0.72), transparent 32%);
+  }
+  .info-page-card {
+    border: 1px solid rgba(255, 255, 255, 0.86);
+    background: rgba(255, 255, 255, 0.78);
+    box-shadow: 0 12px 36px -20px rgba(157, 91, 116, 0.24);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  .info-page-copy h3 {
+    margin-top: 1.25rem;
+    margin-bottom: 0.35rem;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    font-weight: 650;
+    color: #302431;
+  }
+  .info-page-copy p + p { margin-top: 0.8rem; }
+  .info-page-copy a {
+    color: #9d5b74;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .info-page-copy a:hover { color: #6f3d52; }
+  .info-page-section:target {
+    outline: 2px solid rgba(244, 114, 182, 0.22);
+    outline-offset: 3px;
+  }
+  .faq-item[open] .faq-chevron { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+</style>

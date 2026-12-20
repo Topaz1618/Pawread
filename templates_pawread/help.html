@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+
+{% block title_attributes %} data-page-i18n="info.faqTitle"{% end %}
+{% block title %}Pawread — Frequently Asked Questions{% end %}
+
+{% block body %}
+{% include "_info_page_styles.html" %}
+
+<div class="relative min-h-screen overflow-x-clip pt-20 pb-20">
+  <div class="pointer-events-none absolute -top-24 left-1/2 h-[420px] w-[900px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#fce7f3]/80 via-[#f3e8ff]/55 to-transparent blur-3xl"></div>
+  <div class="pointer-events-none absolute top-[720px] -left-32 h-80 w-80 rounded-full bg-[#fce7f3]/40 blur-3xl"></div>
+  <div class="pointer-events-none absolute top-[980px] -right-32 h-80 w-80 rounded-full bg-[#f3e8ff]/40 blur-3xl"></div>
+
+  <main class="relative mx-auto w-full max-w-[1100px] px-6 lg:px-10">
+    <nav aria-label="Breadcrumb" class="mb-6 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#8b7587]">
+      <a class="hover:text-[#000000]" href="/" data-i18n="info.breadcrumbHome"></a>
+      <span class="text-[#c8aec3]">/</span>
+      <span class="text-[#3a2d3b]" data-i18n="info.breadcrumbHelp"></span>
+      <span class="text-[#c8aec3]">/</span>
+      <span class="text-[#000000]" data-i18n="t5.footerFaq"></span>
+      <span class="ml-auto rounded-full border border-white/80 bg-white/70 px-3 py-1 text-[10px] normal-case tracking-normal text-[#7d687b] shadow-sm" data-i18n="info.helpCenter"></span>
+    </nav>
+
+    <section class="relative mb-10 flex flex-col items-center text-center">
+      <div class="mb-6 inline-flex items-center gap-2 rounded-full bg-[#fce7f3]/80 px-4 py-1.5 shadow-sm backdrop-blur-md">
+        <span class="w-1.5 h-1.5 rounded-full bg-[#000000] animate-ping"></span>
+        <span class="font-label-sm text-label-sm uppercase tracking-widest text-[#000000] font-semibold" data-i18n="info.pawreadHelpCenter"></span>
+      </div>
+      <h1 class="font-headline-xl text-[40px] font-semibold tracking-tight text-[#000000] md:text-[52px]" data-i18n="info.faqTitle"></h1>
+      <p class="mt-4 max-w-2xl font-body-lg text-body-lg leading-relaxed text-on-surface-variant">
+        <span data-i18n="faq.intro"></span>
+      </p>
+      <div id="faq-search" class="mt-8 w-full max-w-2xl">
+        <label class="relative flex items-center rounded-full border border-white/80 bg-white/90 p-2 text-left shadow-[0_12px_36px_-8px_rgba(252,231,243,0.7)] backdrop-blur-2xl focus-within:shadow-[0_16px_44px_-6px_rgba(243,232,255,0.9)]">
+          <span class="material-symbols-outlined ml-1 flex h-11 w-11 items-center justify-center rounded-full bg-[#fdf2f8] text-[#000000]">search</span>
+          <span class="sr-only" data-i18n="faq.searchLabel"></span>
+          <input id="faq-search-input" class="w-full bg-transparent px-4 py-3 text-[#000000] placeholder:text-on-surface-variant/50 focus:outline-none" data-i18n-ph="faq.searchPlaceholder" type="search"/>
+        </label>
+      </div>
+    </section>
+
+    <section class="mb-10 flex items-center justify-center">
+      <div class="flex flex-wrap items-center justify-center gap-2.5 rounded-full bg-white/70 p-2 shadow-sm backdrop-blur-xl">
+        <button class="faq-filter bg-[#000000] px-5 py-2.5 rounded-full font-label-lg text-label-lg text-white shadow-md transition-all" data-category="all" type="button"><span data-i18n="faq.filterAll"></span> <span class="ml-1 text-xs opacity-60">(6)</span></button>
+        <button class="faq-filter bg-[#fce7f3]/60 hover:bg-[#fce7f3] px-5 py-2.5 rounded-full font-label-lg text-label-lg text-[#000000] transition-all" data-category="basics" type="button"><span data-i18n="faq.filterBasics"></span> <span class="ml-1 text-xs opacity-60">(2)</span></button>
+        <button class="faq-filter bg-[#fce7f3]/60 hover:bg-[#fce7f3] px-5 py-2.5 rounded-full font-label-lg text-label-lg text-[#000000] transition-all" data-category="notes" type="button"><span data-i18n="faq.filterNotes"></span> <span class="ml-1 text-xs opacity-60">(2)</span></button>
+        <button class="faq-filter bg-[#fce7f3]/60 hover:bg-[#fce7f3] px-5 py-2.5 rounded-full font-label-lg text-label-lg text-[#000000] transition-all" data-category="privacy" type="button"><span data-i18n="faq.filterPrivacy"></span> <span class="ml-1 text-xs opacity-60">(2)</span></button>
+      </div>
+    </section>
+
+    <div class="mx-auto mb-12 grid w-full max-w-5xl grid-cols-1 gap-4 md:grid-cols-3">
+      <div class="flex items-start gap-4 rounded-2xl bg-white/70 p-6 shadow-sm backdrop-blur-xl">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#fce7f3]"><span class="material-symbols-outlined text-xl text-[#000000]">auto_awesome</span></div>
+        <div><h2 class="mb-1 font-headline-sm text-headline-sm text-[#000000]" data-i18n="faq.featureTitleImport"></h2><p class="font-body-md text-body-md text-on-surface-variant"><span data-i18n="faq.featureImport"></span></p></div>
+      </div>
+      <div class="flex items-start gap-4 rounded-2xl bg-white/70 p-6 shadow-sm backdrop-blur-xl">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f3e8ff]"><span class="material-symbols-outlined text-xl text-[#000000]">description</span></div>
+        <div><h2 class="mb-1 font-headline-sm text-headline-sm text-[#000000]" data-i18n="faq.featureTitleNotes"></h2><p class="font-body-md text-body-md text-on-surface-variant"><span data-i18n="faq.featureNotes"></span></p></div>
+      </div>
+      <div class="flex items-start gap-4 rounded-2xl bg-white/70 p-6 shadow-sm backdrop-blur-xl">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#fdf2f8]"><span class="material-symbols-outlined text-xl text-[#000000]">shield_lock</span></div>
+        <div><h2 class="mb-1 font-headline-sm text-headline-sm text-[#000000]" data-i18n="faq.featureTitlePrivacy"></h2><p class="font-body-md text-body-md text-on-surface-variant"><span data-i18n="faq.featurePrivacy"></span></p></div>
+      </div>
+    </div>
+
+    <div id="faq-groups" class="mx-auto w-full max-w-4xl space-y-12 pb-16">
+      <section class="faq-group space-y-4" data-group="basics">
+        <div class="flex items-center gap-3 px-2">
+          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-[#fce7f3]"><span class="material-symbols-outlined text-base text-[#000000]">psychology_alt</span></div>
+          <div>
+            <h2 class="font-headline-lg text-headline-lg text-[#000000]"data-i18n="faq.sectionBasics"></h2>
+            <p class="font-body-md text-body-md text-on-surface-variant"><span data-i18n="faq.basicsDescription"></span></p>
+          </div>
+        </div>
+        <div class="space-y-3">
+          <details class="faq-item group bg-white/80 backdrop-blur-xl rounded-2xl shadow-sm transition-all hover:shadow-md [&amp;_summary::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer select-none items-center justify-between p-6"><span class="font-headline-sm text-headline-sm text-[#000000]"data-i18n="faq.qWhatIs"></span><span class="faq-chevron flex h-8 w-8 items-center justify-center rounded-full bg-[#fce7f3]/60 transition-transform duration-300"><span class="material-symbols-outlined text-lg text-[#000000]">keyboard_arrow_down</span></span></summary>
+            <div class="px-6 pb-6 pt-1 font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.whatIsAnswer"></span></div>
+          </details>
+          <details class="faq-item group bg-white/80 backdrop-blur-xl rounded-2xl shadow-sm transition-all hover:shadow-md [&amp;_summary::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer select-none items-center justify-between p-6"><span class="font-headline-sm text-headline-sm text-[#000000]"data-i18n="faq.qFormats"></span><span class="faq-chevron flex h-8 w-8 items-center justify-center rounded-full bg-[#fce7f3]/60 transition-transform duration-300"><span class="material-symbols-outlined text-lg text-[#000000]">keyboard_arrow_down</span></span></summary>
+            <div class="px-6 pb-6 pt-1 font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.formatsAnswer"></span></div>
+          </details>
+        </div>
+      </section>
+
+      <section class="faq-group space-y-4" data-group="notes">
+        <div class="flex items-center gap-3 px-2">
+          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-[#f3e8ff]"><span class="material-symbols-outlined text-base text-[#000000]">auto_awesome</span></div>
+          <div>
+            <h2 class="font-headline-lg text-headline-lg text-[#000000]"data-i18n="faq.sectionNotes"></h2>
+            <p class="font-body-md text-body-md text-on-surface-variant"><span data-i18n="faq.notesDescription"></span></p>
+          </div>
+        </div>
+        <div class="space-y-3">
+          <details class="faq-item group bg-white/80 backdrop-blur-xl rounded-2xl shadow-sm transition-all hover:shadow-md [&amp;_summary::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer select-none items-center justify-between p-6"><span class="font-headline-sm text-headline-sm text-[#000000]"data-i18n="faq.qWhyRunning"></span><span class="faq-chevron flex h-8 w-8 items-center justify-center rounded-full bg-[#f3e8ff]/60 transition-transform duration-300"><span class="material-symbols-outlined text-lg text-[#000000]">keyboard_arrow_down</span></span></summary>
+            <div class="px-6 pb-6 pt-1 font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.runningAnswer"></span></div>
+          </details>
+          <details class="faq-item group bg-white/80 backdrop-blur-xl rounded-2xl shadow-sm transition-all hover:shadow-md [&amp;_summary::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer select-none items-center justify-between p-6"><span class="font-headline-sm text-headline-sm text-[#000000]"data-i18n="faq.qAccuracy"></span><span class="faq-chevron flex h-8 w-8 items-center justify-center rounded-full bg-[#f3e8ff]/60 transition-transform duration-300"><span class="material-symbols-outlined text-lg text-[#000000]">keyboard_arrow_down</span></span></summary>
+            <div class="px-6 pb-6 pt-1 font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.accuracyAnswer"></span></div>
+          </details>
+        </div>
+      </section>
+
+      <section class="faq-group space-y-4" data-group="privacy">
+        <div class="flex items-center gap-3 px-2">
+          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-[#fdf2f8]"><span class="material-symbols-outlined text-base text-[#000000]">shield_lock</span></div>
+          <div>
+            <h2 class="font-headline-lg text-headline-lg text-[#000000]"data-i18n="faq.sectionPrivacy"></h2>
+            <p class="font-body-md text-body-md text-on-surface-variant"><span data-i18n="faq.privacyDescription"></span></p>
+          </div>
+        </div>
+        <div class="space-y-3">
+          <details class="faq-item group bg-white/80 backdrop-blur-xl rounded-2xl shadow-sm transition-all hover:shadow-md [&amp;_summary::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer select-none items-center justify-between p-6"><span class="font-headline-sm text-headline-sm text-[#000000]"data-i18n="faq.qUploadsPrivate"></span><span class="faq-chevron flex h-8 w-8 items-center justify-center rounded-full bg-[#fdf2f8]/60 transition-transform duration-300"><span class="material-symbols-outlined text-lg text-[#000000]">keyboard_arrow_down</span></span></summary>
+            <div class="px-6 pb-6 pt-1 font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.uploadsAnswer"></span><a data-i18n="t5.footerPrivacy" class="font-semibold text-[#000000] underline" href="/privacy"></a><span data-i18n="faq.sentencePeriod"></span></div>
+          </details>
+          <details class="faq-item group bg-white/80 backdrop-blur-xl rounded-2xl shadow-sm transition-all hover:shadow-md [&amp;_summary::-webkit-details-marker]:hidden">
+            <summary class="flex cursor-pointer select-none items-center justify-between p-6"><span class="font-headline-sm text-headline-sm text-[#000000]"data-i18n="faq.qNeedAccount"></span><span class="faq-chevron flex h-8 w-8 items-center justify-center rounded-full bg-[#fdf2f8]/60 transition-transform duration-300"><span class="material-symbols-outlined text-lg text-[#000000]">keyboard_arrow_down</span></span></summary>
+            <div class="px-6 pb-6 pt-1 font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.accountAnswer"></span></div>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <section class="mx-auto max-w-4xl pb-8">
+      <div class="relative overflow-hidden rounded-3xl bg-gradient-to-tr from-[#fdf2f8] via-white to-[#f3e8ff] p-8 shadow-[0_16px_40px_-12px_rgba(252,231,243,0.5)] md:p-12">
+        <div class="relative z-10 flex flex-col items-center justify-between gap-6 text-center md:flex-row md:text-left">
+          <div class="max-w-xl">
+            <div class="mb-3 inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1 font-label-sm text-label-sm text-on-surface-variant"><span class="material-symbols-outlined text-sm text-[#000000]">support_agent</span><span data-i18n="faq.needHand"></span></div>
+            <h2 class="mb-2 font-headline-lg text-headline-lg tracking-tight text-[#000000]" data-i18n="faq.stillQuestion"></h2>
+            <p class="font-body-lg text-body-lg leading-relaxed text-on-surface-variant"><span data-i18n="faq.moreAnswer"></span></p>
+          </div>
+          <div class="flex shrink-0 flex-col gap-3 sm:flex-row">
+            <a class="inline-flex items-center justify-center gap-2 rounded-full bg-[#000000] px-6 py-3.5 font-label-lg text-label-lg text-white transition-all hover:scale-[1.02] hover:bg-[#1f2937]" href="/"><span data-i18n="notFound.backHome"></span> <span class="material-symbols-outlined text-lg">arrow_forward</span></a>
+            <a class="inline-flex items-center justify-center rounded-full border border-pink-100 bg-white/80 px-6 py-3.5 font-label-lg text-label-lg text-[#000000] transition-all hover:bg-white" href="/terms" data-i18n="faq.viewTerms"></a>
+          </div>
+        </div>
+        <div class="pointer-events-none absolute -bottom-16 -right-16 h-64 w-64 rounded-full bg-[#fce7f3] opacity-50 blur-2xl"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const searchInput = document.getElementById('faq-search-input');
+  const filterButtons = Array.from(document.querySelectorAll('.faq-filter'));
+  const groups = Array.from(document.querySelectorAll('.faq-group'));
+  const activeClasses = ['bg-[#000000]', 'text-white', 'shadow-md'];
+  const inactiveClasses = ['bg-[#fce7f3]/60', 'hover:bg-[#fce7f3]', 'text-[#000000]'];
+  let activeCategory = 'all';
+
+  function applyFilters() {
+    const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+    groups.forEach(function (group) {
+      const categoryMatches = activeCategory === 'all' || group.dataset.group === activeCategory;
+      let visibleCount = 0;
+      group.querySelectorAll('.faq-item').forEach(function (item) {
+        const matches = categoryMatches && (!query || item.textContent.toLowerCase().includes(query));
+        item.classList.toggle('hidden', !matches);
+        if (matches) {
+          visibleCount += 1;
+          if (query) item.open = true;
+        } else {
+          item.open = false;
+        }
+      });
+      group.classList.toggle('hidden', visibleCount === 0);
+    });
+  }
+
+  filterButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      activeCategory = button.dataset.category || 'all';
+      filterButtons.forEach(function (candidate) {
+        const active = candidate === button;
+        candidate.setAttribute('aria-pressed', active ? 'true' : 'false');
+        activeClasses.forEach(function (className) { candidate.classList.toggle(className, active); });
+        inactiveClasses.forEach(function (className) { candidate.classList.toggle(className, !active); });
+      });
+      applyFilters();
+    });
+  });
+
+  if (searchInput) searchInput.addEventListener('input', applyFilters);
+  applyFilters();
+})();
+</script>
+{% end %}

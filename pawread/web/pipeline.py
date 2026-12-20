@@ -711,7 +711,9 @@ async def list_note_versions(book_id: int, owner_id: int
         版本列表，每项含 `note_id`、`task_id`、`language`、`status`、
         `running`、`progress`、`finished`、`total`、`owner_id`、
         `contributor_id`、`is_public`、`created_time`、`completed_time`、
-        `has_content`。
+        `has_content`、`author_id`、`author_name`、`like_count`、
+        `is_liked`。其中 `task_id`、进度和状态只对笔记主人返回，
+        避免公开笔记把别人的任务信息暴露出去。
     """
     from . import task_state
 
@@ -768,24 +770,33 @@ async def list_note_versions(book_id: int, owner_id: int
         note_complete = (note.get("status") in db.PUBLIC_NOTE_STATUSES
                          and (total_chunks == 0
                               or completed_chunks >= total_chunks))
+        is_mine = note_owner == owner_id and owner_id > 0
+        author_id = int(note.get("contributor_id") or note_owner or 0)
         versions.append({
             "note_id": note.get("id"),
-            "task_id": task_id,
+            # 任务 id 与进度属于任务主人。公开笔记的读者不需要知道
+            # 它是哪次任务生成的，也不该看到别人的任务进度。
+            "task_id": task_id if is_mine else "",
             "language": language,
-            "status": state,
-            "running": running,
-            "progress": progress,
-            "finished": finished,
-            "total": total,
+            "status": state if is_mine else (note.get("status") or ""),
+            "running": running if is_mine else False,
+            "progress": progress if is_mine else 0,
+            "finished": finished if is_mine else 0,
+            "total": total if is_mine else 0,
             "owner_id": note_owner,
             "contributor_id": note_owner,
+            "is_mine": is_mine,
             "is_public": is_public,
             "visibility": note.get("visibility") or "private",
-            "can_manage": note_owner == owner_id and owner_id > 0,
+            "can_manage": is_mine,
             "is_complete": note_complete,
             "created_time": note.get("created_time") or "",
             "completed_time": note.get("completed_time") or "",
             "has_content": bool(note.get("file_path")),
+            "author_id": author_id,
+            "author_name": "",
+            "like_count": 0,
+            "is_liked": False,
         })
         # **按「所有者 + 语言」去重**，不按语言去重。
         # 同一语言可以有不同用户的笔记（例如公共库和你各一条），
@@ -841,6 +852,20 @@ async def list_note_versions(book_id: int, owner_id: int
         0 if item["running"] else 1,
         -(int(item["note_id"] or 0)),
     ))
+
+    note_ids = [int(v["note_id"]) for v in versions
+                if v.get("note_id") and str(v["note_id"]).isdigit()]
+    author_ids = [int(v["author_id"]) for v in versions
+                  if v.get("author_id")]
+    usernames = await db.list_usernames(list(set(author_ids)))
+    like_counts = await db.count_note_likes(note_ids)
+    liked_ids = await db.list_liked_note_ids(owner_id, note_ids)
+    for version in versions:
+        note_id = int(version["note_id"] or 0)
+        author_id = int(version["author_id"] or 0)
+        version["author_name"] = usernames.get(author_id, "")
+        version["like_count"] = like_counts.get(note_id, 0)
+        version["is_liked"] = note_id in liked_ids
     return versions
 
 

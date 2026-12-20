@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title_attributes %} data-page-i18n="unauthorized.title"{% end %}
+{% block title %}Pawread — Access Denied{% end %}
+
+{% block body %}
+{% include "_info_page_styles.html" %}
+
+<div class="relative flex min-h-screen items-center justify-center overflow-x-clip px-6 py-20">
+  <div class="pointer-events-none absolute -top-24 left-1/2 h-[420px] w-[900px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#fce7f3]/80 via-[#f3e8ff]/55 to-transparent blur-3xl"></div>
+  <div class="pointer-events-none absolute bottom-0 left-1/4 h-80 w-80 rounded-full bg-[#fbcfe8]/30 blur-3xl"></div>
+
+  <main class="relative w-full max-w-2xl">
+    <section class="info-page-hero relative overflow-hidden rounded-3xl p-8 text-center md:p-12">
+      <div class="relative">
+        <div class="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-[#fce7f3] to-[#f3e8ff] shadow-[0_8px_24px_-8px_rgba(157,91,116,0.4)]">
+          <span class="material-symbols-outlined text-[40px] text-[#000000]">lock</span>
+        </div>
+        <p class="mb-3 font-label-md text-label-md font-semibold uppercase tracking-[0.18em] text-[#9d5b74]" data-i18n="unauthorized.code"></p>
+        <h1 class="text-3xl font-bold tracking-tight text-[#241c26] md:text-5xl" data-i18n="unauthorized.title"></h1>
+        <p class="mx-auto mt-4 max-w-lg text-base leading-7 text-[#756374] md:text-lg">
+          <span data-i18n="unauthorized.description"></span>
+        </p>
+
+        <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <a class="inline-flex items-center justify-center gap-2 rounded-full bg-[#000000] px-6 py-3.5 font-label-lg text-label-lg text-white transition-all hover:scale-[1.02] hover:bg-[#1f2937]" href="/">
+            <span class="material-symbols-outlined text-lg">home</span>
+            <span data-i18n="unauthorized.backHome"></span>
+          </a>
+          <a class="inline-flex items-center justify-center gap-2 rounded-full border border-pink-100 bg-white/85 px-6 py-3.5 font-label-lg text-label-lg text-[#000000] transition-all hover:bg-white" href="/library">
+            <span class="material-symbols-outlined text-lg">library_books</span>
+            <span data-i18n="unauthorized.visitLibrary"></span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+{% end %}

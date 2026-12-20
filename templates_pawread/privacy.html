@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+
+{% block title_attributes %} data-page-i18n="privacy.breadcrumb"{% end %}
+{% block title %}Pawread — Privacy Policy{% end %}
+
+{% block body %}
+{% include "_info_page_styles.html" %}
+
+<div class="relative min-h-screen overflow-x-clip pt-20 pb-16">
+  <div class="pointer-events-none absolute -top-24 left-1/2 h-[420px] w-[900px] -translate-x-1/2 rounded-full bg-gradient-to-b from-[#fce7f3]/80 via-[#f3e8ff]/55 to-transparent blur-3xl"></div>
+  <div class="pointer-events-none absolute left-0 top-[520px] h-72 w-72 rounded-full bg-[#fbcfe8]/25 blur-3xl"></div>
+
+  <main class="relative mx-auto w-full max-w-[1100px] px-6 lg:px-10">
+    <nav aria-label="Breadcrumb" class="mb-6 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#8b7587]">
+      <a class="hover:text-[#000000]" href="/" data-i18n="info.breadcrumbHome"></a>
+      <span class="text-[#c8aec3]">/</span>
+      <span class="text-[#3a2d3b]" data-i18n="privacy.breadcrumb"></span>
+      <span class="ml-auto rounded-full border border-white/80 bg-white/70 px-3 py-1 text-[10px] normal-case tracking-normal text-[#7d687b] shadow-sm" data-i18n="info.currentVersion"></span>
+    </nav>
+
+    <section class="info-page-hero relative mb-8 overflow-hidden rounded-3xl border border-white/80 bg-white/70 p-8 shadow-[0_20px_55px_-25px_rgba(151,95,137,0.35)] backdrop-blur-2xl md:p-12">
+      <div class="relative max-w-3xl">
+        <div class="mb-4 inline-flex items-center gap-2 rounded-full bg-[#fdf2f8] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#6b4e67]">
+          <span class="material-symbols-outlined text-base">shield_lock</span>
+          <span data-i18n="info.legalPrivacy"></span>
+        </div>
+        <h1 class="text-3xl font-bold tracking-tight text-[#241c26] md:text-5xl" data-i18n="privacy.breadcrumb"></h1>
+        <p class="mt-4 max-w-2xl text-base leading-7 text-[#756374] md:text-lg">
+          <span data-i18n="privacy.intro"></span>
+        </p>
+        <div class="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div class="rounded-xl border border-white/80 bg-white/70 px-4 py-3">
+            <div class="text-[11px] uppercase tracking-[0.14em] text-[#8a7285]" data-i18n="privacy.scope"></div>
+            <div class="mt-1 text-sm font-medium text-[#302431]">Pawread</div>
+          </div>
+          <div class="rounded-xl border border-white/80 bg-white/70 px-4 py-3">
+            <div class="text-[11px] uppercase tracking-[0.14em] text-[#8a7285]" data-i18n="privacy.accounts"></div>
+            <div class="mt-1 text-sm font-medium text-[#302431]" data-i18n="privacy.optionalSignIn"></div>
+          </div>
+          <div class="rounded-xl border border-white/80 bg-white/70 px-4 py-3">
+            <div class="text-[11px] uppercase tracking-[0.14em] text-[#8a7285]" data-i18n="info.lastUpdated"></div>
+            <div class="mt-1 text-sm font-medium text-[#302431]">Dec 16, 2026</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+      <aside class="lg:col-span-4">
+        <div class="info-page-card top-28 rounded-2xl p-4 lg:sticky">
+          <div class="mb-3 px-3">
+            <div class="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9a8195]" data-i18n="info.onThisPage"></div>
+            <div class="mt-1 text-base font-semibold text-[#302431]" data-i18n="info.contents"></div>
+          </div>
+          <nav class="flex flex-col gap-1">
+            <a class="flex items-start gap-3 rounded-xl px-3 py-3 text-sm text-[#6f5e6e] transition hover:bg-[#fdf2f8] hover:text-[#28202a]" href="#information-we-use"><span class="mt-0.5 text-[11px] tracking-widest text-[#b18aa7]">01</span><span data-i18n="privacy.sectionInfo"></span></a>
+            <a class="flex items-start gap-3 rounded-xl px-3 py-3 text-sm text-[#6f5e6e] transition hover:bg-[#fdf2f8] hover:text-[#28202a]" href="#how-we-use-it"><span class="mt-0.5 text-[11px] tracking-widest text-[#b18aa7]">02</span><span data-i18n="privacy.sectionUse"></span></a>
+            <a class="flex items-start gap-3 rounded-xl px-3 py-3 text-sm text-[#6f5e6e] transition hover:bg-[#fdf2f8] hover:text-[#28202a]" href="#sharing-and-retention"><span class="mt-0.5 text-[11px] tracking-widest text-[#b18aa7]">03</span><span data-i18n="privacy.sectionSharing"></span></a>
+            <a class="flex items-start gap-3 rounded-xl px-3 py-3 text-sm text-[#6f5e6e] transition hover:bg-[#fdf2f8] hover:text-[#28202a]" href="#your-choices"><span class="mt-0.5 text-[11px] tracking-widest text-[#b18aa7]">04</span><span data-i18n="privacy.sectionChoices"></span></a>
+          </nav>
+          <div class="mt-4 rounded-xl bg-gradient-to-br from-[#fdf2f8] to-[#f3e8ff]/70 p-4">
+            <div class="flex items-center gap-2 text-sm font-semibold text-[#3a2d3b]">
+              <span class="material-symbols-outlined text-lg">info</span>
+              <span data-i18n="privacy.note"></span>
+            </div>
+            <p class="mt-2 text-xs leading-5 text-[#786579]"><span data-i18n="privacy.copy1"></span></p>
+          </div>
+        </div>
+      </aside>
+
+      <div class="flex flex-col gap-4 lg:col-span-8">
+        <article id="information-we-use" class="info-page-card info-page-section scroll-mt-28 rounded-2xl p-6 md:p-8">
+          <div class="mb-5 flex items-start gap-3">
+            <div class="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#fce7f3] to-[#f3e8ff] text-xs font-semibold text-[#4b354a]">01</div>
+            <h2 class="text-2xl font-semibold tracking-tight text-[#29212b]" data-i18n="privacy.sectionInfo"></h2>
+          </div>
+          <div class="info-page-copy space-y-4 text-[15px] leading-7 text-[#514653]">
+            <p><span data-i18n="privacy.copy2"></span></p>
+            <p><span data-i18n="privacy.copy3"></span></p>
+            <p><span data-i18n="privacy.copy4"></span></p>
+          </div>
+        </article>
+
+        <article id="how-we-use-it" class="info-page-card info-page-section scroll-mt-28 rounded-2xl p-6 md:p-8">
+          <div class="mb-5 flex items-start gap-3">
+            <div class="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#fce7f3] to-[#f3e8ff] text-xs font-semibold text-[#4b354a]">02</div>
+            <h2 class="text-2xl font-semibold tracking-tight text-[#29212b]" data-i18n="privacy.sectionUse"></h2>
+          </div>
+          <div class="info-page-copy space-y-4 text-[15px] leading-7 text-[#514653]">
+            <p><span data-i18n="privacy.copy5"></span></p>
+            <ul class="my-3 ml-5 list-disc space-y-2">
+              <li><span data-i18n="privacy.copy6"></span></li>
+              <li><span data-i18n="privacy.copy7"></span></li>
+              <li><span data-i18n="privacy.copy8"></span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article id="sharing-and-retention" class="info-page-card info-page-section scroll-mt-28 rounded-2xl p-6 md:p-8">
+          <div class="mb-5 flex items-start gap-3">
+            <div class="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#fce7f3] to-[#f3e8ff] text-xs font-semibold text-[#4b354a]">03</div>
+            <h2 class="text-2xl font-semibold tracking-tight text-[#29212b]" data-i18n="privacy.sectionSharing"></h2>
+          </div>
+          <div class="info-page-copy space-y-4 text-[15px] leading-7 text-[#514653]">
+            <p><span data-i18n="privacy.copy9"></span></p>
+            <p><span data-i18n="privacy.copy10"></span></p>
+          </div>
+        </article>
+
+        <article id="your-choices" class="info-page-card info-page-section scroll-mt-28 rounded-2xl p-6 md:p-8">
+          <div class="mb-5 flex items-start gap-3">
+            <div class="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#fce7f3] to-[#f3e8ff] text-xs font-semibold text-[#4b354a]">04</div>
+            <h2 class="text-2xl font-semibold tracking-tight text-[#29212b]" data-i18n="privacy.sectionChoices"></h2>
+          </div>
+          <div class="info-page-copy space-y-4 text-[15px] leading-7 text-[#514653]">
+            <p><span data-i18n="privacy.copy11"></span></p>
+            <p><span data-i18n="privacy.copy12"></span></p>
+          </div>
+        </article>
+
+        <div class="rounded-2xl border border-white/80 bg-white/65 p-5 text-sm text-[#786579] shadow-sm backdrop-blur-xl">
+          <span class="font-semibold text-[#3a2d3b]">Pawread</span>
+          <span class="mx-2 text-[#c8aec3]">·</span>
+          <span data-i18n="privacy.footerNote"></span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+{% end %}

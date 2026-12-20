@@ -298,6 +298,22 @@ CREATE TABLE IF NOT EXISTS `book_favorite` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ---------------------------------------------------------------------------
+-- note_like
+-- ---------------------------------------------------------------------------
+-- 一行 = 某个用户点赞了一份笔记。
+--
+-- 唯一键 `user_note` 保证同一用户对同一份笔记只有一条点赞记录。
+CREATE TABLE IF NOT EXISTS `note_like` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int NOT NULL COMMENT '点赞者 id',
+  `note_id` int NOT NULL COMMENT '被点赞的笔记 id',
+  `created_time` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_note_like_user_note` (`user_id`, `note_id`),
+  KEY `idx_note_like_note` (`note_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ---------------------------------------------------------------------------
 -- reading_task
 -- ---------------------------------------------------------------------------
 -- 一行 = 一个阅读任务。**这是任务的持久化事实**。

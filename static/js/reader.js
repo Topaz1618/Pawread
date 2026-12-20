@@ -847,10 +847,21 @@
    *
    * @param {string} md Markdown 原文。
    */
+  function sanitizeNoteMarkdown(md) {
+    if (!md) return '';
+    return md.split('\n').filter(line => {
+      const trimmed = line.trim();
+      if (/^>?\s*(Source|来源|源文件|source)\s*:/i.test(trimmed)) return false;
+      if (/^>?\s*(Effective sections|有效章节|Secciones válidas|Sezioni valide|Wirksame Abschnitte|Sections efficaces|Seções válidas|Effectieve secties|Etkili bölümler|Phần hiệu lực|Действующие разделы|有効なセクション|유효한 섹션|الأقسام الفعالة|प्रभावी खंड|ส่วนที่มีประสิทธิภาพ)\b/i.test(trimmed)) return false;
+      if (/tokens? in total|token 合计|tokens? en total|token in totale|insgesamt \d+ token|tokens au total|tokens no total|tokens in totaal|toplam \d+ token|tổng \d+ token|всего токенов|トークン合計|토큰 합계|إجمالي الرموز|कुल टोकन|โทเค็นทั้งหมด/i.test(trimmed)) return false;
+      return true;
+    }).join('\n');
+  }
+
   function renderNote(md) {
     const beforeHeight = readerMain.scrollHeight;
     const beforeTop = readerMain.scrollTop;
-    mdRoot.innerHTML = renderMd(md || '');
+    mdRoot.innerHTML = renderMd(sanitizeNoteMarkdown(md));
     // 估算当前已加载正文的阅读时间：中日韩文字按字符计，其余按词计。
     // 这是展示用估算值，不代表用户的实际阅读速度。
     const text = mdRoot.textContent || '';
@@ -1157,6 +1168,16 @@
         markdown_len: (data.markdown || '').length,
       });
 
+      if (noteTokenUsage) {
+        const usage = data.token_usage || null;
+        const inputTokens = usage ? Number(usage.prompt_tokens) || 0 : 0;
+        const outputTokens = usage ? Number(usage.completion_tokens) || 0 : 0;
+        const hasUsage = usage && (inputTokens > 0 || outputTokens > 0);
+        noteTokenUsage.textContent = hasUsage
+          ? t('reader.tokenUsage', { input: inputTokens, output: outputTokens })
+          : '';
+        noteTokenUsage.classList.toggle('hidden', !hasUsage);
+      }
       if (data.live) {
         // 笔记还在生成 —— 显示进度条并持续轮询。
         showBody();
@@ -1286,6 +1307,7 @@
   const noteTaskMeta = document.getElementById('noteTaskMeta');
   const noteTaskRing = document.getElementById('noteTaskRing');
   const noteTaskMetaWrap = document.getElementById('noteTaskMetaWrap');
+  const noteTokenUsage = document.getElementById('noteTokenUsage');
   const noteTaskOptions = document.getElementById('noteTaskOptions');
   const noteTaskCount = document.getElementById('noteTaskCount');
 
@@ -1373,12 +1395,15 @@
               data-version-index="${index}" aria-label="${esc(t('reader.versionDelete'))}" title="${esc(t('reader.versionDelete'))}">
            <span class="material-symbols-outlined text-[13px] text-on-surface">delete</span>
          </button>`
-      : `<span class="inline-flex items-center gap-1 text-[11.5px] font-semibold ${v.running ? 'text-rose-accent' : 'text-on-surface'} tabular-nums shrink-0">
-           ${v.running ? '' : (isComplete ? '<span class="material-symbols-outlined text-[13px] text-emerald-600">check_circle</span>' : '<span class="material-symbols-outlined text-[13px] text-on-surface-variant">block</span>')}
-           ${esc(versionStatusText(v))}
-         </span>`;
-    const kindLabel = v.running || !isComplete
-      ? t('reader.versionTask') : t('reader.versionHistory');
+      : '';
+    const authorName = v.author_name || t('reader.versionUnknownAuthor');
+    const kindLabel = t('reader.versionCreatedBy', { name: authorName });
+    const noteId = v.note_id && isComplete
+      ? `<button type="button" class="note-like-toggle inline-flex items-center gap-0.5 text-[11.5px] hover:text-rose-accent ${v.is_liked ? 'text-rose-accent font-medium' : 'text-on-surface-variant'}"
+              data-version-index="${index}" aria-label="${esc(v.is_liked ? t('reader.versionUnlike') : t('reader.versionLike'))}">
+           <span class="material-symbols-outlined text-[13px] ${v.is_liked ? '' : 'opacity-75'}" style="${v.is_liked ? 'font-variation-settings: "FILL" 1;' : ''}">favorite</span>
+         </button>`
+      : '';
     return `
       <div role="option" data-version-index="${index}" class="note-task-opt flex flex-col gap-1 px-3 py-2.5 text-left transition-all cursor-pointer ${active ? 'bg-rose-soft/80' : 'hover:bg-surface-container-low/80'}">
         <div class="flex items-center justify-between gap-2">
@@ -1387,7 +1412,10 @@
             ${visibilityControl}
             ${taskId}
           </div>
-          ${statusControl}
+          <div class="flex items-center gap-2 shrink-0">
+            ${statusControl}
+            ${noteId}
+          </div>
         </div>
         ${v.running ? `
         <div class="w-full h-1 rounded-full bg-white/90 overflow-hidden">
@@ -1491,8 +1519,31 @@
         ? noteVersions[Number(versionIndex.dataset.versionIndex)] : null;
       if (!version) return;
 
-      // 公开 / 私密、删除是卡片里的独立按钮 —— 不切换当前版本。
+      // 公开 / 私密、删除、点赞是卡片里的独立按钮 —— 不切换当前版本。
       const btn = event.target.closest('button');
+      if (btn && btn.classList.contains('note-like-toggle')) {
+        event.stopPropagation();
+        if (!version.note_id) return;
+        try {
+          const data = await api(
+            `/api/notes/${encodeURIComponent(version.note_id)}/like`, {
+              method: 'POST', body: {},
+            });
+          const clickedIndex = Number(versionIndex.dataset.versionIndex);
+          if (noteVersions[clickedIndex] === version) {
+            version.is_liked = data.is_liked;
+            version.like_count = data.like_count;
+          }
+          if (selectedVersion.note_id === version.note_id) {
+            selectedVersion = { ...selectedVersion,
+              is_liked: data.is_liked, like_count: data.like_count };
+          }
+          renderNoteTaskMenu();
+        } catch (e) {
+          toast(e && e.message ? e.message : t('reader.versionActionFailed'), true);
+        }
+        return;
+      }
       if (btn && btn.classList.contains('note-visibility-toggle')) {
         event.stopPropagation();
         if (!version.can_manage || !version.note_id || version.running) return;
