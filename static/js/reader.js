@@ -364,11 +364,16 @@
 
   /** 渲染侧边栏书单 —— 结构照搬 Pawrune 的 `#recentReadingsList`。 */
   function renderSide() {
-    // 有笔记的排前面，没笔记的排后面 —— 用户先看能读的。
-    const sorted = books.slice().sort((a, b) => {
-      if (a.has_note !== b.has_note) return a.has_note ? -1 : 1;
-      return 0;
-    });
+    // **排序按「我能先读什么」**：
+    //   1. 有已完成笔记的；
+    //   2. 有进行中任务的（还没内容，但它在跑）；
+    //   3. 其余的。
+    function rank(book) {
+      if (book.has_note) return 0;
+      if (book.in_progress_task && book.in_progress_task.task_id) return 1;
+      return 2;
+    }
+    const sorted = books.slice().sort((a, b) => rank(a) - rank(b));
     if (!sorted.length) {
       sideList.innerHTML = `<div class="px-3 py-2 text-xs text-on-surface-variant/70 leading-relaxed">${esc(t('reader.noNote'))}</div>`;
       return;
@@ -390,7 +395,19 @@
       const langBadge = b.note_language
         ? `<span class="font-label-sm text-[9px] uppercase tracking-wider text-on-surface-variant/60 shrink-0">${esc(b.note_language)}</span>`
         : '';
-      const badge = b.has_note ? '' : `<span class="material-symbols-outlined text-[14px] shrink-0 opacity-40" title="${esc(t('reader.noNote'))}">hourglass_empty</span>`;
+      // **进行中与已完成分开表达**：
+      //   进行中 → 进度百分比，不带「没有笔记」的沙漏；
+      //   没笔记也没任务 → 沙漏。
+      const task = b.in_progress_task || {};
+      let badge = '';
+      let progressLine = '';
+      if (!b.has_note && task.task_id) {
+        const percent = Math.max(0, Math.min(100, Number(task.progress) || 0));
+        badge = `<span class="font-label-sm text-[9px] tabular-nums text-[#9d5b74] shrink-0">${percent}%</span>`;
+        progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#e9d5ff] overflow-hidden"><span class="block h-full bg-[#c084fc]" style="width:${percent}%"></span></span>`;
+      } else if (!b.has_note) {
+        badge = `<span class="material-symbols-outlined text-[14px] shrink-0 opacity-40" title="${esc(t('reader.noNote'))}">hourglass_empty</span>`;
+      }
 
       // **目录挂在当前这本书的名下** —— 侧边栏是书的列表，
       // 目录是那本书的内部结构。当前书的那一行后面直接接目录，
@@ -407,6 +424,7 @@
             <span class="min-w-0 flex-1">
               <span class="block truncate">${esc(title)}</span>
               ${sub}
+              ${progressLine}
             </span>
           </a>
           ${langBadge}
@@ -560,16 +578,42 @@
         books = data.books || [];
         renderScopeOptions(data.counts);
         renderSide();
+        scheduleSideRefresh();
       })
       .catch(err => {
         // 侧边栏失败不阻塞正文 —— 但要明确告诉用户是接口失败，
         // 否则空列表会被误认为「书库里没有书」。
         books = [];
+        scheduleSideRefresh();
         sideList.innerHTML = `<div class="font-body-md text-body-md text-on-surface-variant px-space-sm py-space-sm">
           <div class="text-[#9d5b74]">${esc(err.message || t('reader.loadFailed'))}</div>
           <div class="mt-1 font-label-sm text-label-sm opacity-70">${esc(t('reader.loadFailed'))}</div>
         </div>`;
       });
+  }
+
+  /* ---------------------------------------------------------- 侧边栏刷新 */
+
+  //: 侧边栏自动刷新定时器。
+  let sideRefreshTimer = null;
+
+  /**
+   * 安排下一次书单刷新。
+   *
+   * **为什么要自动刷新**：任务在后台跑，进度写在 `reading_task` 里。
+   * 不刷新的话，侧边栏会一直停在打开页面那一刻的状态：
+   * 刚创建的书不出现，进度百分比不动，完成之后也不变。
+   *
+   * 间隔 15 秒；页面隐藏时跳过这一轮，回来后再拉。
+   *
+   * @returns {void}
+   */
+  function scheduleSideRefresh() {
+    if (sideRefreshTimer) return;
+    sideRefreshTimer = setInterval(() => {
+      if (document.hidden) return;
+      loadSide();
+    }, 15000);
   }
 
   /* ---------------------------------------------------------- 侧边栏收起 */

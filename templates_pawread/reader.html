@@ -257,24 +257,50 @@
                   aria-label="{{ user['name'] }}" aria-haspopup="true" aria-expanded="false">
             {% if user['picture'] %}
             <img src="{{ user['picture'] }}" alt="{{ user['name'] }}"
-                 class="w-8 h-8 rounded-full object-cover referrerpolicy="no-referrer"/>
+                 class="w-9 h-9 rounded-full object-cover shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
+                 referrerpolicy="no-referrer"/>
             {% else %}
-            <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
+            <div class="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shadow-[0_2px_8px_rgba(216,208,255,0.4)]"
                  style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</div>
             {% end %}
           </button>
-          <div id="userMenu" class="user-dropdown-menu" aria-labelledby="userMenuButton">
-            <a class="user-dropdown-item" href="/profile" style="display: inline-block;">
-{% if user['picture'] %}
-              <img src="{{ user['picture'] }}" alt="{{ user['name'] }}" class="user-menu-avatar object-cover" referrerpolicy="no-referrer"/>
-{% else %}
-              <span class="user-menu-avatar" style="background: {{ avatar['bg'] }}; color: {{ avatar['fg'] }};">{{ avatar['initial'] }}</span>
-{% end %}
-              <span style="display: inline-block; vertical-align: middle;"> {{ user['email'] }}</span>
-            </a>
-            <div class="user-dropdown-divider"></div>
-            <a class="user-dropdown-item" href="/user/logout">
-              <span class="material-symbols-outlined text-[16px] align-middle">logout</span>
+          {# **与 base.html 的新版下拉保持同一份结构**：
+             卡片的背景、圆角、阴影都由这里的 Tailwind 类提供，
+             `.user-dropdown-menu` 只负责定位与显隐。旧版裸 DOM
+             在 `display:flex` 下没有任何卡片样式，就是一列散字。 #}
+          <div id="userMenu" role="menu" class="user-dropdown-menu hidden w-[312px] rounded-[20px] bg-white/[0.97] backdrop-blur-2xl border border-black/[0.06] shadow-[0_20px_50px_-12px_rgba(22,28,39,0.16),0_4px_16px_rgba(22,28,39,0.05)] p-2 flex flex-col gap-1.5" aria-labelledby="userMenuButton">
+            <div class="px-2.5 py-2 flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-[#0f172a] via-[#1e1b4b] to-[#312e81] flex items-center justify-center text-[#fde047] shrink-0">
+                <span class="material-symbols-outlined text-[15px]" style="font-variation-settings:'FILL' 1;">nights_stay</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-[13px] font-semibold text-[#161c27] truncate">{{ user['email'] }}</div>
+                <div class="text-[11px] text-[#646775]" data-i18n="header.personalWorkspace"></div>
+              </div>
+            </div>
+
+            <div id="headerTokenCard" class="mx-1 rounded-[14px] bg-gradient-to-br from-[#fdf2f8] via-[#faf5ff] to-[#f3e8ff] border border-[#e9d5ff]/80 p-3.5 flex flex-col gap-2.5" hidden>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[16px] text-[#9d174d] shrink-0" style="font-variation-settings:'FILL' 1;">bolt</span>
+                  <span class="text-[15px] font-bold text-[#161c27] tabular-nums tracking-tight">
+                    <span id="headerTokenBalance">0</span> <span class="text-[11px] font-normal text-[#646775]" data-i18n="welcome.tokensSuffix"></span>
+                  </span>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-[#161c27] text-white text-[10.5px] font-semibold tabular-nums shadow-xs">Exp. <span id="headerTokenExpireDays">7</span>d</span>
+              </div>
+              <div class="w-full h-[4px] rounded-full bg-white/80 overflow-hidden p-[0.5px]">
+                <div id="headerTokenProgress" class="h-full w-[100%] rounded-full bg-gradient-to-r from-[#db2777] to-[#7c3aed]"></div>
+              </div>
+              <div class="pt-1 border-t border-[#e9d5ff]/60 flex items-center justify-between text-[11px]">
+                <span class="text-[#444652]" data-i18n="header.ownApiKeyComingSoon"></span>
+              </div>
+            </div>
+
+            <div class="my-0.5 h-px bg-black/[0.05] mx-2"></div>
+
+            <a href="/user/logout" role="menuitem" class="w-full px-3 py-2 rounded-xl hover:bg-black/[0.04] text-left text-[13px] font-medium text-[#161c27] transition-colors flex items-center gap-2.5 cursor-pointer">
+              <span class="material-symbols-outlined text-[17px] text-[#444652]">logout</span>
               <span data-i18n="auth.signout"></span>
             </a>
           </div>

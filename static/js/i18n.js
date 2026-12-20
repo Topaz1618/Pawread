@@ -14,6 +14,10 @@
   /** 文案表。 */
   const I18N = {
     cn: {
+      'header.personalWorkspace': '个人工作区',
+      'header.expIn': '到期',
+      'header.daysShort': '天',
+      'header.ownApiKeyComingSoon': '使用自己的 API Key — 即将推出',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': '操作',
       'nav.library': '书单',
@@ -166,7 +170,7 @@
       'library.toastDeleted': '已移入公共书库',
       'library.toastFavorited': '已添加至收藏',
       'library.toastUnfavorited': '已从收藏移除',
-      'library.toastGenerateStarted': '正在生成{lang}笔记',
+      'library.toastGenerateStarted': '正在生成{lang}笔记，<a href="/" class="underline font-semibold">查看进度</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': '书单',
@@ -209,6 +213,8 @@
       'reader.versionDone': '已完成 100%',
       'reader.versionFailed': '已失败',
       'reader.versionCancelled': '已中止',
+      'reader.versionPaused': '已暂停 {percent}%',
+      'reader.versionInterrupted': '已中断',
       'reader.versionPending': '等待中',
       'reader.versionPublic': '公开',
       'reader.versionPrivate': '私有',
@@ -573,7 +579,8 @@
       'error.1001': '请先登录后继续。',
       'error.7001': '领取凭证无效。',
       'error.7002': '免费测试额度已耗尽。',
-      'welcome.pageTitle': 'Pawread — 欢迎礼包与 Token 领取',      'welcome.pageTitle': 'Pawread — Welcome gift & free tokens',      'welcome.pageTitle': 'Pawread — Regalo de bienvenida y tokens gratis',      'welcome.pageTitle': 'Pawread — Willkommensgeschenk & kostenlose Tokens',      'welcome.pageTitle': 'Pawread — ウェルカムギフトと無料トークン',      'welcome.pageTitle': 'Pawread — 환영 선물과 무료 토큰',      'welcome.pageTitle': 'Pawread — Cadeau de bienvenue et tokens gratuits',      'welcome.title': '欢迎礼包与 Token 领取',
+      'welcome.pageTitle': 'Pawread — 欢迎礼包与 Token 领取',
+      'welcome.title': '欢迎礼包与 Token 领取',
       'welcome.badge': '限时欢迎礼',
       'welcome.heroTitle': '你的阅读旅程从这里开始',
       'welcome.heroSubtitle': '把你的书变成 AI 阅读笔记。',
@@ -613,7 +620,7 @@
       'welcome.tokensSuffix': ' Token',
       'welcome.close': '关闭',
       'welcome.bookDesc.psychologyOfMoney': '为什么有些人收入相同，却能积累财富，而另一些人却始终挣扎？',
-      'welcome.bookDesc.highOutputManagement': '怎样在不让团队更辛苦的情况下，完成更多事情？',
+      'welcome.bookDesc.thinkingInSystems': '如何用更少的投入解决更多的问题？',
       'welcome.bookDesc.hardThing': '当每个决定都像是错的、又没有简单出路时，你该怎么做？',
       'welcome.bookDesc.influence': '为什么人们会在最初想拒绝的时候说“是”？',
       'welcome.bookDesc.offers': '是什么让一个提议如此有价值，让客户难以拒绝？',
@@ -729,6 +736,10 @@
       'stateDetail.transcribed': '字幕已就绪',
     },
     en: {
+      'header.personalWorkspace': 'Personal Workspace',
+      'header.expIn': 'Exp.',
+      'header.daysShort': 'd',
+      'header.ownApiKeyComingSoon': 'Use your own API key — Coming soon',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': 'Ingest',
       'nav.library': 'Library',
@@ -881,7 +892,7 @@
       'library.toastDeleted': 'Moved to public library',
       'library.toastFavorited': 'Added to favorites',
       'library.toastUnfavorited': 'Removed from favorites',
-      'library.toastGenerateStarted': 'Generating {lang} notes...',
+      'library.toastGenerateStarted': '{lang} notes are being generated. <a href="/" class="underline font-semibold">View progress</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': 'Shelf',
@@ -924,6 +935,8 @@
       'reader.versionDone': 'Completed 100%',
       'reader.versionFailed': 'Failed',
       'reader.versionCancelled': 'Cancelled',
+      'reader.versionPaused': 'Paused {percent}%',
+      'reader.versionInterrupted': 'Interrupted',
       'reader.versionPending': 'Pending',
       'reader.versionPublic': 'Public',
       'reader.versionPrivate': 'Private',
@@ -1288,6 +1301,7 @@
       'error.1001': 'Please sign in to continue.',
       'error.7001': 'The welcome claim is invalid.',
       'error.7002': 'Free test tokens are exhausted.',
+            'welcome.pageTitle': 'Pawread — Welcome gift & free tokens',
       'welcome.title': 'Welcome Gift and Token Claim',
       'welcome.badge': 'Limited-time welcome gift',
       'welcome.heroTitle': 'Your reading journey starts here',
@@ -1328,7 +1342,7 @@
       'welcome.tokensSuffix': ' tokens',
       'welcome.close': 'Close',
       'welcome.bookDesc.psychologyOfMoney': 'Why do some people build wealth while others struggle, even with the same income?',
-      'welcome.bookDesc.highOutputManagement': 'How do you get more done without making your team work harder?',
+      'welcome.bookDesc.thinkingInSystems': 'How can you solve more problems by doing less?',
       'welcome.bookDesc.hardThing': 'What do you do when every decision feels wrong and there’s no easy way out?',
       'welcome.bookDesc.influence': 'Why do people say yes even when they initially wanted to say no?',
       'welcome.bookDesc.offers': 'What makes an offer so valuable that customers can’t resist?',
@@ -1444,6 +1458,10 @@
       'stateDetail.transcribed': 'Subtitles are ready',
     },
     es: {
+      'header.personalWorkspace': 'Espacio de trabajo personal',
+      'header.expIn': 'Exp.',
+      'header.daysShort': 'd',
+      'header.ownApiKeyComingSoon': 'Usa tu propia clave API — Próximamente',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': 'Ingesta',
       'nav.library': 'Biblioteca',
@@ -1596,7 +1614,7 @@
       'library.toastDeleted': 'Transferido a la biblioteca pública',
       'library.toastFavorited': 'Añadido a favoritos',
       'library.toastUnfavorited': 'Quitado de favoritos',
-      'library.toastGenerateStarted': 'Generación de notas en {lang} iniciada',
+      'library.toastGenerateStarted': 'Las notas en {lang} se están generando. <a href="/" class="underline font-semibold">Ver progreso</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': 'Estantería',
@@ -1639,6 +1657,8 @@
       'reader.versionDone': 'Completado 100%',
       'reader.versionFailed': 'Fallido',
       'reader.versionCancelled': 'Cancelado',
+      'reader.versionPaused': 'En pausa {percent}%',
+      'reader.versionInterrupted': 'Interrumpido',
       'reader.versionPending': 'Pendiente',
       'reader.versionPublic': 'Público',
       'reader.versionPrivate': 'Privado',
@@ -2003,6 +2023,7 @@
       'error.1001': 'Inicia sesión para continuar.',
       'error.7001': 'La recompensa de bienvenida no es válida.',
       'error.7002': 'Los tokens de prueba gratuitos se agotaron.',
+            'welcome.pageTitle': 'Pawread — Regalo de bienvenida y tokens gratis',
       'welcome.title': 'Regalo de bienvenida y tokens',
       'welcome.badge': 'Regalo de bienvenida por tiempo limitado',
       'welcome.heroTitle': 'Tu viaje de lectura empieza aquí',
@@ -2043,7 +2064,7 @@
       'welcome.tokensSuffix': ' tokens',
       'welcome.close': 'Cerrar',
       'welcome.bookDesc.psychologyOfMoney': '¿Por qué algunas personas acumulan riqueza y otras luchan, incluso con el mismo ingreso?',
-      'welcome.bookDesc.highOutputManagement': '¿Cómo logras hacer más sin que tu equipo trabaje más?',
+      'welcome.bookDesc.thinkingInSystems': '¿Cómo puedes resolver más problemas haciendo menos?',
       'welcome.bookDesc.hardThing': '¿Qué haces cuando cada decisión parece equivocada y no hay una salida fácil?',
       'welcome.bookDesc.influence': '¿Por qué la gente dice que sí cuando al principio quería decir no?',
       'welcome.bookDesc.offers': '¿Qué hace que una oferta sea tan valiosa que los clientes no puedan resistirla?',
@@ -2159,6 +2180,10 @@
       'video.taskResumed': 'Tarea reanudada',
     },
     de: {
+      'header.personalWorkspace': 'Persönlicher Arbeitsbereich',
+      'header.expIn': 'Exp.',
+      'header.daysShort': 'T',
+      'header.ownApiKeyComingSoon': 'Eigener API-Schlüssel — Demnächst verfügbar',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': 'Eingabe',
       'nav.library': 'Bibliothek',
@@ -2311,7 +2336,7 @@
       'library.toastDeleted': 'An die öffentliche Bibliothek übergeben',
       'library.toastFavorited': 'Zu Favoriten hinzugefügt',
       'library.toastUnfavorited': 'Aus Favoriten entfernt',
-      'library.toastGenerateStarted': 'Erzeugung von {lang}-Notizen gestartet',
+      'library.toastGenerateStarted': 'Die {lang}-Notizen werden erstellt. <a href="/" class="underline font-semibold">Fortschritt ansehen</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': 'Regal',
@@ -2354,6 +2379,8 @@
       'reader.versionDone': 'Abgeschlossen 100%',
       'reader.versionFailed': 'Fehlgeschlagen',
       'reader.versionCancelled': 'Abgebrochen',
+      'reader.versionPaused': 'Pausiert {percent}%',
+      'reader.versionInterrupted': 'Unterbrochen',
       'reader.versionPending': 'Ausstehend',
       'reader.versionPublic': 'Öffentlich',
       'reader.versionPrivate': 'Privat',
@@ -2718,6 +2745,7 @@
       'error.1001': 'Bitte melde dich an, um fortzufahren.',
       'error.7001': 'Der Willkommensgutschein ist ungültig.',
       'error.7002': 'Die kostenlosen Test-Tokens sind aufgebraucht.',
+            'welcome.pageTitle': 'Pawread — Willkommensgeschenk & kostenlose Tokens',
       'welcome.title': 'Willkommensgeschenk und Token-Einlösung',
       'welcome.badge': 'Zeitlich begrenztes Willkommensgeschenk',
       'welcome.heroTitle': 'Deine Lese-Reise beginnt hier',
@@ -2758,7 +2786,7 @@
       'welcome.tokensSuffix': ' Tokens',
       'welcome.close': 'Schließen',
       'welcome.bookDesc.psychologyOfMoney': 'Warum bauen manche Menschen Vermögen auf, während andere trotz gleichem Einkommen kämpfen?',
-      'welcome.bookDesc.highOutputManagement': 'Wie erreichst du mehr, ohne dein Team härter arbeiten zu lassen?',
+      'welcome.bookDesc.thinkingInSystems': 'Wie kannst du mehr Probleme lösen, indem du weniger tust?',
       'welcome.bookDesc.hardThing': 'Was tust du, wenn jede Entscheidung falsch wirkt und es keinen einfachen Ausweg gibt?',
       'welcome.bookDesc.influence': 'Warum sagen Menschen ja, obwohl sie zunächst nein sagen wollten?',
       'welcome.bookDesc.offers': 'Was macht ein Angebot so wertvoll, dass Kunden nicht widerstehen können?',
@@ -2874,6 +2902,10 @@
       'video.taskResumed': 'Aufgabe fortgesetzt',
     },
     ja: {
+      'header.personalWorkspace': 'パーソナルワークスペース',
+      'header.expIn': '有効期限',
+      'header.daysShort': '日',
+      'header.ownApiKeyComingSoon': '自分の API キーを使用 — 近日公開',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': '取り込み',
       'nav.library': 'ライブラリ',
@@ -3026,7 +3058,7 @@
       'library.toastDeleted': '公開ライブラリへ移管しました',
       'library.toastFavorited': 'お気に入りに追加しました',
       'library.toastUnfavorited': 'お気に入りから削除しました',
-      'library.toastGenerateStarted': '{lang} ノートの生成を開始しました',
+      'library.toastGenerateStarted': '{lang} ノートを生成中です。<a href="/" class="underline font-semibold">進捗を見る</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': '本棚',
@@ -3069,6 +3101,8 @@
       'reader.versionDone': '完了 100%',
       'reader.versionFailed': '失敗',
       'reader.versionCancelled': '中止',
+      'reader.versionPaused': '一時停止 {percent}%',
+      'reader.versionInterrupted': '中断しました',
       'reader.versionPending': '待機中',
       'reader.versionPublic': '公開',
       'reader.versionPrivate': '非公開',
@@ -3433,6 +3467,7 @@
       'error.1001': '続ける前にログインしてください。',
       'error.7001': 'ウェルカム特典が無効です。',
       'error.7002': '無料テストトークンが不足しています。',
+            'welcome.pageTitle': 'Pawread — ウェルカムギフトと無料トークン',
       'welcome.title': 'ウェルカムギフトとトークン受け取り',
       'welcome.badge': '期間限定ウェルカムギフト',
       'welcome.heroTitle': '読書の旅はここから始まります',
@@ -3473,7 +3508,7 @@
       'welcome.tokensSuffix': ' トークン',
       'welcome.close': '閉じる',
       'welcome.bookDesc.psychologyOfMoney': '同じ収入でも、なぜ富を築ける人と苦しい人がいるのでしょうか？',
-      'welcome.bookDesc.highOutputManagement': 'チームをより懸命に働かせずに、どうやって成果を増やせますか？',
+      'welcome.bookDesc.thinkingInSystems': 'どうすればより少ない労力で、より多くの問題を解決できるのでしょうか？',
       'welcome.bookDesc.hardThing': 'すべての判断が間違っているように感じ、簡単な出口がないとき、あなたはどうしますか？',
       'welcome.bookDesc.influence': '最初はノーと言いたかったのに、なぜ人はイエスと言うのでしょうか？',
       'welcome.bookDesc.offers': '顧客が抵抗できないほど価値のあるオファーとは何でしょうか？',
@@ -3589,6 +3624,10 @@
       'video.taskResumed': 'タスクを再開しました',
     },
     ko: {
+      'header.personalWorkspace': '개인 작업 공간',
+      'header.expIn': '만료',
+      'header.daysShort': '일',
+      'header.ownApiKeyComingSoon': '자체 API 키 사용 — 곧 제공 예정',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': '수집',
       'nav.library': '라이브러리',
@@ -3741,7 +3780,7 @@
       'library.toastDeleted': '공개 라이브러리로 이전됨',
       'library.toastFavorited': '즐겨찾기에 추가됨',
       'library.toastUnfavorited': '즐겨찾기에서 제거됨',
-      'library.toastGenerateStarted': '{lang} 노트 생성을 시작했습니다',
+      'library.toastGenerateStarted': '{lang} 노트를 생성 중입니다. <a href="/" class="underline font-semibold">진행 상황 보기</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': '책장',
@@ -3784,6 +3823,8 @@
       'reader.versionDone': '완료 100%',
       'reader.versionFailed': '실패',
       'reader.versionCancelled': '중단됨',
+      'reader.versionPaused': '일시정지 {percent}%',
+      'reader.versionInterrupted': '중단됨',
       'reader.versionPending': '대기 중',
       'reader.versionPublic': '공개',
       'reader.versionPrivate': '비공개',
@@ -4148,6 +4189,7 @@
       'error.1001': '계속하려면 로그인해 주세요.',
       'error.7001': '웰컴 보상이 유효하지 않습니다.',
       'error.7002': '무료 테스트 토큰이 소진되었습니다.',
+            'welcome.pageTitle': 'Pawread — 환영 선물과 무료 토큰',
       'welcome.title': '환영 선물 및 토큰 받기',
       'welcome.badge': '기간 한정 환영 선물',
       'welcome.heroTitle': '독서 여정이 여기서 시작됩니다',
@@ -4188,7 +4230,7 @@
       'welcome.tokensSuffix': ' 토큰',
       'welcome.close': '닫기',
       'welcome.bookDesc.psychologyOfMoney': '같은 소득인데도 어떤 사람은 부를 쌓고, 어떤 사람은 어려움을 겪을까요?',
-      'welcome.bookDesc.highOutputManagement': '팀을 더 힘들게 하지 않고 어떻게 더 많은 일을 할 수 있을까요?',
+      'welcome.bookDesc.thinkingInSystems': '어떻게 하면 더 적게 일하면서 더 많은 문제를 해결할 수 있을까요?',
       'welcome.bookDesc.hardThing': '모든 결정이 틀린 것처럼 느껴지고 쉬운 출구가 없을 때 어떻게 할까요?',
       'welcome.bookDesc.influence': '처음에는 거절하고 싶었는데, 사람들은 왜 “예”라고 말할까요?',
       'welcome.bookDesc.offers': '고객이 거부할 수 없을 만큼 가치 있는 제안이란 무엇일까요?',
@@ -4304,6 +4346,10 @@
       'video.taskResumed': '작업이 재개되었습니다',
     },
     fr: {
+      'header.personalWorkspace': 'Espace de travail personnel',
+      'header.expIn': 'Exp.',
+      'header.daysShort': 'j',
+      'header.ownApiKeyComingSoon': 'Utilisez votre propre clé API — Bientôt disponible',
       /* ---- 导航与外壳 ---- */
       'nav.ingest': 'Acquisition',
       'nav.library': 'Bibliothèque',
@@ -4456,7 +4502,7 @@
       'library.toastDeleted': 'Transféré à la bibliothèque publique',
       'library.toastFavorited': 'Ajouté aux favoris',
       'library.toastUnfavorited': 'Retiré des favoris',
-      'library.toastGenerateStarted': 'Génération des notes en {lang} lancée',
+      'library.toastGenerateStarted': 'Les notes en {lang} sont en cours de génération. <a href="/" class="underline font-semibold">Voir la progression</a>',
 
       /* ---- 阅读页 ---- */
       'reader.shelf': 'Étagère',
@@ -4499,6 +4545,8 @@
       'reader.versionDone': 'Terminé 100%',
       'reader.versionFailed': 'Échec',
       'reader.versionCancelled': 'Annulé',
+      'reader.versionPaused': 'En pause {percent}%',
+      'reader.versionInterrupted': 'Interrompu',
       'reader.versionPending': 'En attente',
       'reader.versionPublic': 'Public',
       'reader.versionPrivate': 'Privé',
@@ -4863,6 +4911,7 @@
       'error.1001': 'Veuillez vous connecter pour continuer.',
       'error.7001': 'L’offre de bienvenue est invalide.',
       'error.7002': 'Les jetons de test gratuits sont épuisés.',
+            'welcome.pageTitle': 'Pawread — Cadeau de bienvenue et tokens gratuits',
       'welcome.title': 'Cadeau de bienvenue et réclamation de tokens',
       'welcome.badge': 'Cadeau de bienvenue limité dans le temps',
       'welcome.heroTitle': 'Votre parcours de lecture commence ici',
@@ -4903,7 +4952,7 @@
       'welcome.tokensSuffix': ' tokens',
       'welcome.close': 'Fermer',
       'welcome.bookDesc.psychologyOfMoney': 'Pourquoi certaines personnes bâtissent-elles un patrimoine quand d’autres peinent, malgré le même revenu ?',
-      'welcome.bookDesc.highOutputManagement': 'Comment faire plus sans demander à votre équipe de travailler plus dur ?',
+      'welcome.bookDesc.thinkingInSystems': 'Comment résoudre plus de problèmes en en faisant moins ?',
       'welcome.bookDesc.hardThing': 'Que faire quand chaque décision semble erronée et qu’il n’y a pas de sortie facile ?',
       'welcome.bookDesc.influence': 'Pourquoi les gens disent-ils oui alors qu’ils voulaient initialement dire non ?',
       'welcome.bookDesc.offers': 'Qu’est-ce qui rend une offre si précieuse que les clients ne peuvent pas y résister ?',
