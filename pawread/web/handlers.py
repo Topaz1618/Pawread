@@ -648,13 +648,11 @@ class NotFoundHandler(TornadoErrorBase):
             self.set_header("Content-Type", "text/html; charset=UTF-8")
 
     def write_error(self, status_code: int, **kwargs: Any) -> None:
-        """Tornado 自动触发的 404 也走统一页面。"""
+        """Tornado 自动触发的 404 也走统一页面；其余交给统一兜底。"""
         if status_code == 404 and not _is_api_request(self):
             self._render_not_found()
             return
-        self.set_header("Content-Type", "application/json; charset=UTF-8")
-        self.set_status(status_code)
-        self.finish({"error": "not found" if status_code == 404 else "error"})
+        super().write_error(status_code, **kwargs)
 
     def _render_not_found(self) -> None:
         """返回 404。
