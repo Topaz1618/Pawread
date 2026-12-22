@@ -637,7 +637,7 @@
     }
     const plansBtn = document.getElementById('getTokensViewPlansBtn');
     if (plansBtn) {
-      plansBtn.addEventListener('click', () => { window.location.href = '/profile'; });
+      plansBtn.addEventListener('click', () => { window.location.href = '/'; });
     }
     document.querySelectorAll('.book-item').forEach(item => {
       item.addEventListener('click', () => {

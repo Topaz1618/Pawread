@@ -1419,6 +1419,24 @@
     setLangMenuOpen(false);
   });
 
+  /** 把笔记深度按钮文字和选项文案同步成当前界面语言。 */
+  function syncNoteMode() {
+    if (!noteModeMenu) return;
+    if (noteModeSelectedLabel) {
+      noteModeSelectedLabel.textContent = t(
+        noteModeInput && noteModeInput.value === 'full'
+          ? 't5.noteDepthFull' : 't5.noteDepthKey');
+    }
+    noteModeMenu.querySelectorAll('.note-mode-option').forEach((item) => {
+      const mode = item.getAttribute('data-mode');
+      const labelEl = item.querySelector('[data-i18n]');
+      if (labelEl && labelEl.dataset.i18n) labelEl.textContent = t(labelEl.dataset.i18n);
+      const hintEl = item.querySelector('span[data-i18n] + div span');
+      if (hintEl && hintEl.dataset.i18n) hintEl.textContent = t(hintEl.dataset.i18n);
+      item.setAttribute('data-label', t(mode === 'full' ? 't5.noteDepthFull' : 't5.noteDepthKey'));
+    });
+  }
+
   // 笔记深度下拉：纯前端交互，选择结果写进 hidden input。
   if (noteModeTriggerBtn && noteModeMenu) {
     noteModeTriggerBtn.addEventListener('click', (event) => {
@@ -1434,9 +1452,7 @@
       const opt = event.target.closest('.note-mode-option');
       if (!opt) return;
       if (noteModeInput) noteModeInput.value = opt.getAttribute('data-mode') || 'key';
-      if (noteModeSelectedLabel) {
-        noteModeSelectedLabel.textContent = opt.getAttribute('data-label') || '';
-      }
+      syncNoteMode();
       noteModeMenu.querySelectorAll('.note-mode-option').forEach((item) => {
         const active = item === opt;
         item.setAttribute('aria-selected', active ? 'true' : 'false');
@@ -1583,6 +1599,7 @@
   renderLangOptions();
   // 按钮文字跟着隐藏域的初值走 —— 模板里写死的文字可能与它不一致。
   syncLangLabel();
+  syncNoteMode();
   renderFiles();
   renderTaskList();
 
@@ -1604,6 +1621,7 @@
     // 「笔记语言」按钮上的当前选项也要跟着重画 ——
     // 「自动语言」的文案跟着界面语言走。
     syncLangLabel();
+    syncNoteMode();
     renderFiles();
     renderTaskList();
   });

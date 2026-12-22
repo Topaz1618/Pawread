@@ -180,6 +180,11 @@
       't5.visibilityPrivate': '私有',
       't5.visibilityPublic': '公共库',
       't5.noteLangLabel': '笔记语言',
+      't5.noteDepthTitle': '笔记深度',
+      't5.noteDepthFull': '完整笔记',
+      't5.noteDepthFullHint': '最详尽的内容',
+      't5.noteDepthKey': '精华笔记',
+      't5.noteDepthKeyHint': '阅读时间减少 80%',
       't5.langAuto': '自动语言',
       't5.submit': '生成笔记',
       't5.countFiles': '已选 {n} 个文件',
@@ -1018,6 +1023,11 @@
       't5.visibilityPrivate': 'Private',
       't5.visibilityPublic': 'Public library',
       't5.noteLangLabel': 'Note language',
+      't5.noteDepthTitle': 'Note depth',
+      't5.noteDepthFull': 'Full notes',
+      't5.noteDepthFullHint': 'Maximum detail',
+      't5.noteDepthKey': 'Key notes',
+      't5.noteDepthKeyHint': '80% less reading time',
       't5.langAuto': 'Auto',
       't5.submit': 'Generate notes',
       't5.countFiles': '{n} files selected',
@@ -1856,6 +1866,11 @@
       't5.visibilityPrivate': 'Privado',
       't5.visibilityPublic': 'Biblioteca pública',
       't5.noteLangLabel': 'Idioma de las notas',
+      't5.noteDepthTitle': 'Profundidad de notas',
+      't5.noteDepthFull': 'Notas completas',
+      't5.noteDepthFullHint': 'Máximo detalle',
+      't5.noteDepthKey': 'Notas clave',
+      't5.noteDepthKeyHint': '80 % menos de tiempo de lectura',
       't5.langAuto': 'Automático',
       't5.submit': 'Generar notas',
       't5.countFiles': '{n} archivos seleccionados',
@@ -2675,6 +2690,11 @@
       't5.visibilityPrivate': 'Privat',
       't5.visibilityPublic': 'Öffentliche Bibliothek',
       't5.noteLangLabel': 'Notizsprache',
+      't5.noteDepthTitle': 'Notiztiefe',
+      't5.noteDepthFull': 'Vollständige Notizen',
+      't5.noteDepthFullHint': 'Maximales Detail',
+      't5.noteDepthKey': 'Kernnotizen',
+      't5.noteDepthKeyHint': '80 % weniger Lesezeit',
       't5.langAuto': 'Automatisch',
       't5.submit': 'Notizen erzeugen',
       't5.countFiles': '{n} Dateien ausgewählt',
@@ -3581,6 +3601,11 @@
       't5.visibilityPrivate': '非公開',
       't5.visibilityPublic': '公開ライブラリ',
       't5.noteLangLabel': 'ノート言語',
+      't5.noteDepthTitle': 'ノートの詳細度',
+      't5.noteDepthFull': '完全ノート',
+      't5.noteDepthFullHint': '最大限の詳細',
+      't5.noteDepthKey': '要点ノート',
+      't5.noteDepthKeyHint': '読書時間を 80% 削減',
       't5.langAuto': '自動',
       't5.submit': 'ノート生成',
       't5.countFiles': '{n} ファイルを選択中',
@@ -4418,6 +4443,11 @@
       't5.visibilityPrivate': '비공개',
       't5.visibilityPublic': '공개 라이브러리',
       't5.noteLangLabel': '노트 언어',
+      't5.noteDepthTitle': '노트 상세도',
+      't5.noteDepthFull': '전체 노트',
+      't5.noteDepthFullHint': '최대 상세',
+      't5.noteDepthKey': '핵심 노트',
+      't5.noteDepthKeyHint': '읽기 시간 80% 단축',
       't5.langAuto': '자동',
       't5.submit': '노트 생성',
       't5.countFiles': '파일 {n}개 선택됨',
@@ -5255,6 +5285,11 @@
       't5.visibilityPrivate': 'Privé',
       't5.visibilityPublic': 'Bibliothèque publique',
       't5.noteLangLabel': 'Langue des notes',
+      't5.noteDepthTitle': 'Niveau de détail',
+      't5.noteDepthFull': 'Notes complètes',
+      't5.noteDepthFullHint': 'Détail maximal',
+      't5.noteDepthKey': 'Notes essentielles',
+      't5.noteDepthKeyHint': '80 % de temps de lecture en moins',
       't5.langAuto': 'Automatique',
       't5.submit': 'Générer les notes',
       't5.countFiles': '{n} fichiers sélectionnés',
@@ -5927,8 +5962,13 @@
     },
   };
 
-  /** 当前语言。 */
+  /** 当前语言 —— 默认英语，声明时先从 localStorage 读出保存的语言，
+   * 保证所有脚本在解析阶段调用 getLang() 拿到的都是用户选的语言。 */
   let current = 'en';
+  try {
+    const saved = localStorage.getItem('pawread:lang');
+    current = (saved && Object.prototype.hasOwnProperty.call(I18N, saved)) ? saved : 'en';
+  } catch (e) { /* 忽略 */ }
 
   /** 取当前语言。 */
   function getLang() { return current; }
@@ -6024,10 +6064,6 @@
 
   /** 初始化。 */
   function init() {
-    let saved = null;
-    try { saved = localStorage.getItem('pawread:lang'); } catch (e) { /* 忽略 */ }
-    // 默认英语 —— 用户选过就按用户选的来。
-    current = (saved && Object.prototype.hasOwnProperty.call(I18N, saved)) ? saved : 'en';
     document.documentElement.lang = current === 'cn' ? 'zh-CN' : current;
 
     document.querySelectorAll('#langSwitch button').forEach(b => {
