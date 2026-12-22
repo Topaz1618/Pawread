@@ -177,6 +177,27 @@ class BaseHandler(tornado.web.RequestHandler):
         self.set_header("Content-Type", "application/json; charset=UTF-8")
         self.finish(json.dumps(data, ensure_ascii=False))
 
+    def log_exception(self, typ: type, value: BaseException,
+                      tb: Any) -> None:
+        """未捕获异常只记服务端日志，不给用户暴露原始 500。
+
+        Tornado 默认 `RequestHandler.log_exception` 会调用
+        `send_error(500)`，把 `500: Internal Server Error` 原文直接吐给
+        浏览器。所有 Handler 都挂上这个钩子后，异常细节留在 journal，
+        用户侧统一看到友好文案。
+
+        Args:
+            typ: 异常类型。
+            value: 异常实例。
+            tb: traceback 对象。
+
+        Returns:
+            无。
+        """
+        from ..logging_util import log as log_event
+        log_event("unhandled_exception", path=self.request.path,
+                  method=self.request.method, error=f"{typ.__name__}: {value}")
+
     def write_error(self, code: Any, status: int = 0,
                     **params: Any) -> None:
         """写带错误码的 JSON 响应。

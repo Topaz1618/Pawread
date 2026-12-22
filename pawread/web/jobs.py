@@ -1812,8 +1812,7 @@ class JobRunner:
             self._order.append(task_id)
         await self.register_task(job)
         self._enqueue(task_id, job, "为已有书籍生成笔记",
-                      book_id=book_id, language=note_language,
-                      note_depth=job.note_depth)
+                      book_id=book_id, language=note_language)
         return job
 
     async def submit_video_transcription(self, video: Dict[str, Any],

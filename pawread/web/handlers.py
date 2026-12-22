@@ -25,6 +25,65 @@ from . import auth, db, experiment, pipeline, video_pipeline, welcome as welcome
 from .quota import quota_gate
 
 
+class TornadoErrorBase(tornado.web.RequestHandler):
+    """Tornado 内建错误路径的统一兜底。
+
+    `default_handler_class` 与 `static_handler_class` 不继承
+    `PageHandler` / `BaseHandler`，未捕获异常时 Tornado 会调用
+    `RequestHandler.log_exception` → `send_error(500)`，把原始的
+    `500: Internal Server Error` 直接返回给浏览器。这里只覆盖日志钩子，
+    把异常记录到服务端日志并按请求类型返回友好响应。
+
+    `log_exception` 不调用 `send_error` 时 Tornado 不会自动写响应，
+    所以这里必须自己调用 `write_error(500)`。
+    """
+
+    def log_exception(self, typ: type, value: BaseException,
+                      tb: Any) -> None:
+        """记录异常并输出统一错误页 / JSON。
+
+        Args:
+            typ: 异常类型。
+            value: 异常实例。
+            tb: traceback 对象。
+
+        Returns:
+            无。
+        """
+        from ..logging_util import log as log_event
+        log_event("unhandled_exception", path=self.request.path,
+                  method=self.request.method, error=f"{typ.__name__}: {value}")
+        if self._finished:
+            return
+        self.write_error(500)
+
+    def write_error(self, status_code: int, **kwargs: Any) -> None:
+        """输出不含内部细节的统一错误响应。
+
+        Args:
+            status_code: HTTP 状态码。
+            **kwargs: Tornado 附加参数，含 `exc_info`。
+
+        Returns:
+            无。
+        """
+        self.set_status(status_code)
+        if _is_api_request(self):
+            self.set_header("Content-Type", "application/json; charset=UTF-8")
+            self.finish({"error_code": "1000",
+                         "error_params": {"status": status_code}})
+            return
+        self.set_header("Content-Type", "text/html; charset=UTF-8")
+        self.finish(
+            "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<title>Something went wrong</title></head><body>"
+            "<h1>Something went wrong</h1>"
+            "<p>Please try again later.</p>"
+            "<p><a href=\"/\">Back to Home</a></p>"
+            "</body></html>"
+        )
+
+
 def _is_api_request(handler: tornado.web.RequestHandler) -> bool:
     """判断未匹配请求是否属于 API。
 
@@ -37,7 +96,7 @@ def _is_api_request(handler: tornado.web.RequestHandler) -> bool:
     return handler.request.path.startswith("/api/")
 
 
-class PageHandler(tornado.web.RequestHandler):
+class PageHandler(TornadoErrorBase):
     """页面基类。
 
     提供外壳数据与通用渲染。
@@ -401,6 +460,23 @@ class CallbackHandler(PageHandler):
     async def get(self) -> None:
         """处理授权码，换取用户信息并建立会话。
 
+        回调中的任何异常都不能把原始 500 暴露给浏览器，统一跳回首页
+        显示本地化的登录失败提示；异常详情只写服务端日志。
+
+        Returns:
+            无。
+        """
+        try:
+            await self._handle_callback()
+        except Exception as exc:  # noqa: BLE001 - OAuth 失败不能暴露内部异常
+            from ..logging_util import log as log_event
+            log_event("oauth_callback_error", path=self.request.path,
+                      error=f"{type(exc).__name__}: {exc}")
+            self.redirect("/?login=failed")
+
+    async def _handle_callback(self) -> None:
+        """执行授权码交换、落库与会话签发。
+
         Returns:
             无。
         """
@@ -508,7 +584,7 @@ class WelcomeHandler(PageHandler):
         )
 
 
-class DesignPageHandler(tornado.web.RequestHandler):
+class DesignPageHandler(TornadoErrorBase):
     """设计原型页面。
 
     **这些页面不是产品的一部分** —— 它们是任务卡片的视觉方案，
@@ -554,7 +630,7 @@ class DesignPageHandler(tornado.web.RequestHandler):
         self.finish(body)
 
 
-class NotFoundHandler(tornado.web.RequestHandler):
+class NotFoundHandler(TornadoErrorBase):
     """404 兜底。
 
     API 请求返回 JSON，页面请求返回 HTML 404 模板。
