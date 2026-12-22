@@ -1682,19 +1682,32 @@ class LiveNoteHandler(BaseHandler):
         if task is None:
             task = await task_state.find_task_by_book_id(
                 mysql_book_id, note_language, owner_id=owner_id)
+        # **实际展示的是哪条笔记，响应里要如实告诉前端。**
+        # 下拉框（header）与正文是两条独立的渲染路径，只有这里
+        # 说清楚 note_id / language，两边才不会一个显示西语、一个英文。
+        displayed_note = None
         if task is None:
             # 没有正在生成的任务 —— 走完整笔记。
             note = None
+            # 候选顺序与上面选版本的口径一致：
+            # 1. URL 指定的那条；2. 界面语言的那条（同语言取最新）；
+            # 3. 最近完成的那条。
+            candidates = []
             if selected_note is not None:
-                note = await pipeline.read_note_markdown_for_note(selected_note)
-            if note is None and lang_param:
-                # 用户语言优先：同一语言有多条时取最新完成的那条。
+                candidates.append(selected_note)
+            if lang_param:
                 same_lang = [n for n in completed
                              if (n.get("language") or "") == lang_param]
                 if same_lang:
-                    note = await pipeline.read_note_markdown_for_note(
-                        same_lang[-1])
+                    candidates.append(same_lang[-1])
+            candidates.extend(reversed(completed))
+            for candidate in candidates:
+                note = await pipeline.read_note_markdown_for_note(candidate)
+                if note is not None:
+                    displayed_note = candidate
+                    break
             if note is None:
+                # 历史数据：没有 note 记录，但磁盘上还有笔记文件。
                 note = await pipeline.read_note_markdown(mysql_book_id,
                                                         owner_id=owner_id)
             if note is None:
@@ -1703,7 +1716,9 @@ class LiveNoteHandler(BaseHandler):
             self.write_json({
                 "book_id": book_id,
                 "task_id": "",
-                "note_id": (selected_note or {}).get("id"),
+                "note_id": (displayed_note or {}).get("id"),
+                "language": ((displayed_note or {}).get("language")
+                             or note_language),
                 "markdown": note,
                 "complete": True,
                 "live": False,
@@ -1740,6 +1755,9 @@ class LiveNoteHandler(BaseHandler):
             "book_id": book_id,
             "task_id": task_id,
             "note_id": (selected_note or {}).get("id"),
+            # 进行中的版本还没有 note 记录时，语言以任务为准。
+            "language": (task.get("note_language")
+                         or ((selected_note or {}).get("language") or "")),
             "markdown": partial["markdown"],
             "finished": partial["finished"],
             "total": partial["total"],

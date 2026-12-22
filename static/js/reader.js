@@ -1005,6 +1005,8 @@
       const query = params.toString() ? `?${params.toString()}` : '';
       data = await api(`/api/notes/${encodeURIComponent(reference)}/live${query}`);
       if (sequence !== requestSequence || reference !== currentReference) return;
+      // 轮询期间后端可能切到另一条（任务刚完成）—— 同样以它为准。
+      applyLiveVersion(data);
     } catch (e) {
       if (sequence !== requestSequence || reference !== currentReference) return;
       // 没有正在生成的任务 —— 停掉轮询，回到普通阅读。
@@ -1144,6 +1146,7 @@
       // 没有选中书籍 —— 回到阅读首页状态。
       currentReference = '';
       selectedVersion = { note_id: '', task_id: '' };
+      displayedVersion = { note_id: '', task_id: '', language: '' };
       noteVersions = [];
       renderNoteTaskMenu();
       stopLive();
@@ -1163,12 +1166,19 @@
     // 换书了 —— 之前选中的版本属于上一本书，清掉。
     // **首次打开保留 URL 指定的版本**（从任务卡片点进来时带的
     // `task_id` / `note_id`），不能一进来就被清掉。
+    // **URL 没带版本时，恢复这本书上次看的版本** —— 刷新后保持不变，
+    // 而不是每次都回到界面语言的那条。
     if (reference !== currentReference) {
-      if (!initialSelectionPending) {
-        selectedVersion = { note_id: '', task_id: '' };
+      if (initialSelectionPending) {
+        initialSelectionPending = false;
+      } else {
+        const saved = loadSavedNoteVersion(reference);
+        selectedVersion = saved
+          ? { note_id: saved.note_id, task_id: saved.task_id }
+          : { note_id: '', task_id: '' };
       }
-      initialSelectionPending = false;
       noteVersions = [];
+      displayedVersion = { note_id: '', task_id: '', language: '' };
       renderNoteTaskMenu();
     }
     currentReference = reference;
@@ -1187,6 +1197,9 @@
       const data = await api(`/api/notes/${encodeURIComponent(reference)}/live${query}`);
       // 过期响应 —— 用户已经切到别的书了，丢弃。
       if (sequence !== requestSequence) return;
+
+      // 后端实际返回的版本是唯一事实来源 —— 用它校正 header 与本地记录。
+      applyLiveVersion(data);
 
       // ★ 打开这本书时的一切 —— 存下来的进度是多少、
       // ★ 后端说是不是在生成、进度到哪了。
@@ -1340,8 +1353,115 @@
     note_id: INITIAL_NOTE_ID,
     task_id: INITIAL_TASK_ID,
   };
+  /**
+   * 后端最近一次实际返回的版本 `{ note_id, task_id, language }`。
+   *
+   * 正文由后端挑，下拉框由前端画 —— 只有把后端真实给出的那条
+   * 记下来，两边才不会一个显示西语、一个英文。
+   */
+  let displayedVersion = {
+    note_id: '',
+    task_id: '',
+    language: '',
+  };
   /** 首次打开时 URL 指定的版本还没被用掉。 */
   let initialSelectionPending = Boolean(INITIAL_TASK_ID || INITIAL_NOTE_ID);
+
+  /** 每本书记住的笔记版本在 localStorage 里的键。 */
+  const NOTE_VERSION_STORAGE_PREFIX = 'pawread:note_version:';
+
+  /**
+   * 读某本书上次看的版本。
+   *
+   * @param {string} reference 书籍标识。
+   * @returns {{note_id: string, task_id: string}|null} 没有记录时返回 null。
+   */
+  function loadSavedNoteVersion(reference) {
+    if (!reference) return null;
+    try {
+      const raw = localStorage.getItem(NOTE_VERSION_STORAGE_PREFIX + reference);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return {
+        note_id: String(parsed.note_id || ''),
+        task_id: String(parsed.task_id || ''),
+      };
+    } catch (e) {
+      // 隐私模式下读不了，或存的不是合法 JSON —— 当作没记录。
+      return null;
+    }
+  }
+
+  /**
+   * 记住某本书当前看的版本。
+   *
+   * @param {string} reference 书籍标识。
+   * @param {{note_id: string, task_id: string}} version 版本。
+   * @returns {void}
+   */
+  function saveNoteVersion(reference, version) {
+    if (!reference) return;
+    const noteId = String((version || {}).note_id || '');
+    const taskId = String((version || {}).task_id || '');
+    try {
+      if (!noteId && !taskId) {
+        localStorage.removeItem(NOTE_VERSION_STORAGE_PREFIX + reference);
+        return;
+      }
+      localStorage.setItem(NOTE_VERSION_STORAGE_PREFIX + reference,
+        JSON.stringify({ note_id: noteId, task_id: taskId }));
+    } catch (e) {
+      // 写不进去（隐私模式、配额满）就只影响「刷新后记住」，忽略。
+    }
+  }
+
+  /**
+   * 用后端返回的结果校正当前选中的版本。
+   *
+   * **后端是唯一事实来源**：本地记住的版本可能已被删除、
+   * 设为私密或不属于当前用户，此时后端会回落到别的版本。
+   * 前端必须以它实际给出的那条为准，否则 header 与正文会再次错位。
+   *
+   * @param {object} data `/live` 接口的响应。
+   * @returns {void}
+   */
+  function applyLiveVersion(data) {
+    if (!data) return;
+    const backendNoteId = String(data.note_id || '');
+    const backendTaskId = String(data.task_id || '');
+    displayedVersion = {
+      note_id: backendNoteId,
+      task_id: backendTaskId,
+      language: String(data.language || ''),
+    };
+    const currentNoteId = String(selectedVersion.note_id || '');
+    const currentTaskId = String(selectedVersion.task_id || '');
+    // 判定「还是同一条」的优先级与 versionMatchesSelection 一致：
+    // 有 note_id 比 note_id，否则比 task_id。
+    const sameSelection = currentNoteId
+      ? Boolean(backendNoteId) && backendNoteId === currentNoteId
+      : (Boolean(currentTaskId) && backendTaskId === currentTaskId);
+    if (!sameSelection) {
+      // 后端给的是另一条（过期、被删、无权限）或什么都没给。
+      if (!backendNoteId && !backendTaskId) return;
+      selectedVersion = { note_id: backendNoteId, task_id: backendTaskId };
+      saveNoteVersion(currentReference, selectedVersion);
+      renderNoteTaskMenu();
+      return;
+    }
+    // 还是同一条 —— 只补齐前端缺的字段，不丢已有信息。
+    const merged = {
+      note_id: backendNoteId || currentNoteId,
+      task_id: backendTaskId || currentTaskId,
+    };
+    if (merged.note_id === currentNoteId && merged.task_id === currentTaskId) {
+      return;
+    }
+    selectedVersion = merged;
+    saveNoteVersion(currentReference, selectedVersion);
+    renderNoteTaskMenu();
+  }
   /** 语言代码对应的显示名。 */
   const NOTE_LANG_NAMES = {
     zh: '中文', cn: '中文', en: 'English', es: 'Español',
@@ -1390,10 +1510,47 @@
     if (v.status === 'cancelled') return t('reader.versionCancelled');
     return t('reader.versionPending');
   }
+  /**
+   * 这一项是不是当前选中的版本。
+   *
+   * 有 `note_id` 时只认 `note_id`，否则认 `task_id` —— 进行中的版本
+   * 只有任务 id。不用「任一匹配」，否则同一个任务的「进行中」与
+   * 「已完成」两条会被同时高亮。
+   *
+   * @param {object} version 版本列表里的一项。
+   * @returns {boolean} 是否选中。
+   */
+  function versionMatchesSelection(version) {
+    if (!version) return false;
+    if (selectedVersion.note_id) {
+      return String(version.note_id || '') === String(selectedVersion.note_id);
+    }
+    if (selectedVersion.task_id) {
+      return String(version.task_id || '') === String(selectedVersion.task_id);
+    }
+    return false;
+  }
+
+  /**
+   * 这一项是不是后端实际返回的版本。
+   *
+   * @param {object} version 版本列表里的一项。
+   * @returns {boolean} 是否正在显示。
+   */
+  function versionMatchesDisplayed(version) {
+    if (!version) return false;
+    if (displayedVersion.note_id) {
+      return String(version.note_id || '') === String(displayedVersion.note_id);
+    }
+    if (displayedVersion.task_id) {
+      return String(version.task_id || '') === String(displayedVersion.task_id);
+    }
+    return false;
+  }
+
   /** 弹窗里的一项。 */
   function versionOptionHtml(v, index) {
-    const active = String(v.note_id || '') === String(selectedVersion.note_id || '')
-      && String(v.task_id || '') === String(selectedVersion.task_id || '');
+    const active = versionMatchesSelection(v);
     const canManage = Boolean(v.can_manage && v.note_id && !v.running);
     const isPublic = Boolean(v.is_public || String(v.visibility || '') === 'public');
     const isComplete = Boolean(v.is_complete || v.status === 'complete' || v.status === 'noted');
@@ -1452,13 +1609,21 @@
     if (noteTaskCount) {
       noteTaskCount.textContent = t('reader.versionsAvailable', { count: noteVersions.length });
     }
-    // 触发按钮显示当前选中的版本（没有选中就用第一条）。
-    const current = noteVersions.find(v =>
-      String(v.note_id || '') === String(selectedVersion.note_id || '')
-      && String(v.task_id || '') === String(selectedVersion.task_id || ''))
-      || noteVersions[0];
+    // 触发按钮显示当前选中的版本。
+    // **不再盲取第一条** —— 正文是后端按「URL → 上次选择 → 界面语言」
+    // 挑的，下拉框取第一条会和正文错位（一个西语、一个英文）。
+    // selectedVersion 没绑定时，用后端实际返回的那条。
+    const current = noteVersions.find(versionMatchesSelection)
+      || noteVersions.find(versionMatchesDisplayed);
     if (!current) {
-      if (noteTaskLabel) noteTaskLabel.classList.add('hidden');
+      // 列表里没有对应项（还在加载或已不可见）时，
+      // 至少显示后端实际返回的语言，而不是空着。
+      if (noteTaskLabel && displayedVersion.language) {
+        noteTaskLabel.textContent = noteLangName(displayedVersion.language);
+        noteTaskLabel.classList.remove('hidden');
+      } else if (noteTaskLabel) {
+        noteTaskLabel.classList.add('hidden');
+      }
       if (noteTaskMetaWrap) { noteTaskMetaWrap.classList.add('hidden'); noteTaskMetaWrap.classList.remove('inline-flex'); }
       return;
     }
@@ -1600,7 +1765,7 @@
             body: {},
           });
           noteVersions = noteVersions.filter(v => v !== version);
-          if (selectedVersion.note_id === version.note_id) {
+          if (versionMatchesSelection(version)) {
             selectedVersion = { note_id: '', task_id: '' };
             const remaining = noteVersions[0];
             if (remaining) {
@@ -1609,6 +1774,9 @@
                 task_id: remaining.task_id || '',
               };
             }
+            // 删掉的就是记住的那条 —— 本地记录要跟着更新，
+            // 否则刷新后又会指向一个已经不存在的版本。
+            saveNoteVersion(currentReference, selectedVersion);
           }
           renderNoteTaskMenu();
           toast(t('reader.versionDeleted'), false);
@@ -1623,6 +1791,8 @@
         note_id: version.note_id || '',
         task_id: version.task_id || '',
       };
+      // 记住这本书的选择 —— 刷新、换书再回来都保持不变。
+      saveNoteVersion(currentReference, selectedVersion);
       renderNoteTaskMenu();
       closeNoteSelectionMenus();
       // 地址栏同步选中的版本 —— 刷新后还是同一版本。
