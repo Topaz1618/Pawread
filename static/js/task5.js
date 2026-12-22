@@ -171,6 +171,11 @@
   const langChevron = document.getElementById('langChevron');
   const langMenu = document.getElementById('langMenu');
   const langOptionsEl = document.getElementById('langOptions');
+  const noteModeDropdown = document.getElementById('noteModeDropdown');
+  const noteModeTriggerBtn = document.getElementById('noteModeTriggerBtn');
+  const noteModeMenu = document.getElementById('noteModeMenu');
+  const noteModeInput = document.getElementById('noteModeInput');
+  const noteModeSelectedLabel = document.getElementById('noteModeSelectedLabel');
 
   // 顶栏的「界面语言」下拉框 —— 与输入区的「笔记语言」是两回事。
   const headerLangDropdown = document.getElementById('headerLangDropdown');
@@ -1047,6 +1052,11 @@
     return visibilityBtn.getAttribute('data-value') === 'public' ? 'public' : 'private';
   }
 
+  /** 当前笔记详细程度；隐藏字段由下拉框写入。 */
+  function currentNoteDepth() {
+    return noteModeInput && noteModeInput.value === 'full' ? 'full' : 'key';
+  }
+
   /** 提交书名 —— 走后端检索流程。 */
   async function submitTitles(titles) {
     const payload = await api('/api/ingest', {
@@ -1054,6 +1064,7 @@
       body: {
         titles: titles,
         note_language: langSelect.value || '',
+        note_depth: currentNoteDepth(),
         visibility: currentVisibility(),
       },
     });
@@ -1129,6 +1140,7 @@
           upload_id: info.upload_id,
           visibility: currentVisibility(),
           note_language: langSelect.value || '',
+          note_depth: currentNoteDepth(),
         },
       });
       pawreadLog('upload_complete', { task: item.taskId,
@@ -1210,6 +1222,7 @@
           })),
           visibility: currentVisibility(),
           note_language: langSelect.value || '',
+          note_depth: currentNoteDepth(),
         },
       });
     } catch (e) {
@@ -1406,6 +1419,40 @@
     setLangMenuOpen(false);
   });
 
+  // 笔记深度下拉：纯前端交互，选择结果写进 hidden input。
+  if (noteModeTriggerBtn && noteModeMenu) {
+    noteModeTriggerBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setLangMenuOpen(false);
+      setHeaderLangMenuOpen(false);
+      const open = noteModeMenu.classList.contains('hidden');
+      noteModeMenu.classList.toggle('hidden', !open);
+      noteModeMenu.classList.toggle('flex', open);
+      noteModeTriggerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    noteModeMenu.addEventListener('click', (event) => {
+      const opt = event.target.closest('.note-mode-option');
+      if (!opt) return;
+      if (noteModeInput) noteModeInput.value = opt.getAttribute('data-mode') || 'key';
+      if (noteModeSelectedLabel) {
+        noteModeSelectedLabel.textContent = opt.getAttribute('data-label') || '';
+      }
+      noteModeMenu.querySelectorAll('.note-mode-option').forEach((item) => {
+        const active = item === opt;
+        item.setAttribute('aria-selected', active ? 'true' : 'false');
+        item.classList.toggle('bg-[#fdf2f8]/90', active);
+        const check = item.querySelector('.mode-check');
+        if (check) {
+          check.classList.toggle('opacity-100', active);
+          check.classList.toggle('opacity-0', !active);
+        }
+      });
+      noteModeMenu.classList.add('hidden');
+      noteModeMenu.classList.remove('flex');
+      noteModeTriggerBtn.setAttribute('aria-expanded', 'false');
+    });
+  }
+
   // 顶栏界面语言下拉。
   headerLangTrigger.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -1433,11 +1480,21 @@
   document.addEventListener('click', (event) => {
     if (!langDropdown.contains(event.target)) setLangMenuOpen(false);
     if (!headerLangDropdown.contains(event.target)) setHeaderLangMenuOpen(false);
+    if (noteModeDropdown && noteModeMenu && !noteModeDropdown.contains(event.target)) {
+      noteModeMenu.classList.add('hidden');
+      noteModeMenu.classList.remove('flex');
+      if (noteModeTriggerBtn) noteModeTriggerBtn.setAttribute('aria-expanded', 'false');
+    }
   });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       setLangMenuOpen(false);
       setHeaderLangMenuOpen(false);
+      if (noteModeMenu && noteModeTriggerBtn) {
+        noteModeMenu.classList.add('hidden');
+        noteModeMenu.classList.remove('flex');
+        noteModeTriggerBtn.setAttribute('aria-expanded', 'false');
+      }
     }
   });
 

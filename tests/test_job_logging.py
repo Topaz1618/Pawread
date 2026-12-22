@@ -83,6 +83,24 @@ class LogFileTest(unittest.TestCase):
         self.assertIn("elapsed_ms=", content)
         self.assertIn("gap_ms=", content)
 
+    def test_prompt_selection_log_has_depth_and_prompt(self):
+        """提示词选择日志要记录详细程度与实际文件。
+
+        Returns:
+            无。
+        """
+        prompt_version = jobs.note_depth_prompt("full")
+        jobs._log("note_prompt_selected", "task-test-depth",
+                  note_depth="full", prompt_version=prompt_version,
+                  prompt_file=jobs.note_prompt_file(prompt_version))
+        content = self.log_path.read_text(encoding="utf-8")
+        self.assertIn("note_prompt_selected", content)
+        self.assertIn("note_depth=full", content)
+        self.assertIn("prompt_version=generate_note_full", content)
+        self.assertIn(
+            "prompt_file=pawread/prompts/reader/generate_note_full.txt",
+            content)
+
     def test_log_appends_not_truncates(self):
         """重启后追加，不覆盖历史。
 

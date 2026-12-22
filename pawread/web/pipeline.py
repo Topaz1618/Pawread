@@ -1177,7 +1177,8 @@ async def ensure_version(book_id: int, owner_id: int, file_path: str,
 
 async def ensure_note(book_version_id: int, book_id: int, language: str,
                       contributor_id: Optional[int] = None,
-                      prompt_version: str = "v1") -> Dict[str, Any]:
+                      prompt_version: str = "v1",
+                      note_depth: str = "key") -> Dict[str, Any]:
     """按名额规则确保 `note` 表里有这条笔记。
 
     **`contributor_id` 就是笔记所有者**：笔记属于用户自己的
@@ -1189,6 +1190,7 @@ async def ensure_note(book_version_id: int, book_id: int, language: str,
         language: 笔记语言。
         contributor_id: 笔记所有者 id。`None` 视为公共库（0）。
         prompt_version: 提示词版本。
+        note_depth: 笔记详细程度，`key` 或 `full`。
 
     Returns:
         笔记记录字典。
@@ -1202,6 +1204,7 @@ async def ensure_note(book_version_id: int, book_id: int, language: str,
         user_id=int(contributor_id or 0),
         language=language,
         prompt_version=prompt_version,
+        note_depth=note_depth,
     )
 
 

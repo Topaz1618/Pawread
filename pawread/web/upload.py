@@ -384,7 +384,8 @@ async def clear_task_upload_index(task_id: str) -> None:
 
 async def complete_upload(upload_id: str, owner_id: int = 0,
                           visibility: str = "private",
-                          note_language: str = "cn") -> Optional[Dict[str, Any]]:
+                          note_language: str = "cn",
+                          note_depth: str = "key") -> Optional[Dict[str, Any]]:
     """合并分片并把文件挂到任务上。
 
     **合并前先核对分片是否齐全** —— 缺片就不能合并，
@@ -399,6 +400,7 @@ async def complete_upload(upload_id: str, owner_id: int = 0,
         owner_id: 所有者 id。`0` 表示公共库。
         visibility: `private` 或 `public`。
         note_language: 笔记输出语言。
+        note_depth: 笔记详细程度。
 
     Returns:
         含 `file_path`、`file_bytes`、`task_id` 的字典；

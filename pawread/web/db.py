@@ -476,9 +476,10 @@ async def add_user_usage(user_id: int, prompt_tokens: int,
 async def add_usage_log(user_id: int, task_id: str, title: str,
                         language: str, models: str, prompt_tokens: int,
                         completion_tokens: int, total_tokens: int,
-                        cost_micro_cny: int, duration_ms: int = 0,
-                        book_id: Optional[int] = None,
-                        used_own_key: bool = False) -> None:
+                         cost_micro_cny: int, duration_ms: int = 0,
+                         book_id: Optional[int] = None,
+                         used_own_key: bool = False,
+                         note_depth: str = "key") -> None:
     """写一条用量明细。
 
     Args:
@@ -494,6 +495,7 @@ async def add_usage_log(user_id: int, task_id: str, title: str,
         duration_ms: 任务耗时毫秒。
         book_id: 书籍 id。
         used_own_key: 是否用了用户自带的 Key。
+        note_depth: 笔记详细程度。
 
     Returns:
         无。
@@ -505,6 +507,7 @@ async def add_usage_log(user_id: int, task_id: str, title: str,
             book_id=book_id,
             title=title,
             language=language,
+            note_depth=note_depth,
             models=models,
             prompt_tokens=max(0, prompt_tokens),
             completion_tokens=max(0, completion_tokens),
@@ -1377,6 +1380,7 @@ class NoteQuotaError(Exception):
 async def claim_note(book_version_id: int, book_id: int, user_id: int,
                      language: str = "cn",
                      prompt_version: str = "v3",
+                     note_depth: str = "key",
                      ) -> Dict[str, Any]:
     """按名额规则取得一份笔记记录。
 
@@ -1396,6 +1400,7 @@ async def claim_note(book_version_id: int, book_id: int, user_id: int,
         user_id: 笔记所有者 id。
         language: 笔记输出语言。
         prompt_version: 提示词版本。
+        note_depth: 笔记详细程度。
 
     Returns:
         笔记记录字典。
@@ -1416,6 +1421,7 @@ async def claim_note(book_version_id: int, book_id: int, user_id: int,
         if mine is not None:
             mine.book_version_id = book_version_id
             mine.prompt_version = prompt_version or mine.prompt_version
+            mine.note_depth = note_depth or mine.note_depth
             await session.flush()
             await session.refresh(mine)
             return mine.to_dict()
@@ -1439,6 +1445,7 @@ async def claim_note(book_version_id: int, book_id: int, user_id: int,
         record.deleted_time = None
         record.chunk_done = 0
         record.prompt_version = prompt_version
+        record.note_depth = note_depth
         await session.flush()
         await session.refresh(record)
         return record.to_dict()
@@ -1447,7 +1454,8 @@ async def claim_note(book_version_id: int, book_id: int, user_id: int,
 async def upsert_note(book_version_id: int, book_id: int,
                       language: str = "cn",
                       prompt_version: str = "v3",
-                      contributor_id: Optional[int] = None
+                      contributor_id: Optional[int] = None,
+                      note_depth: str = "key",
                       ) -> Dict[str, Any]:
     """写入或更新一条笔记记录（不带名额校验）。
 
@@ -1459,6 +1467,7 @@ async def upsert_note(book_version_id: int, book_id: int,
         language: 笔记输出语言。
         prompt_version: 提示词版本。
         contributor_id: 笔记贡献者 id，同时作为笔记所有者。
+        note_depth: 笔记详细程度。
 
     Returns:
         笔记记录字典。
@@ -1479,6 +1488,7 @@ async def upsert_note(book_version_id: int, book_id: int,
                 language=language,
                 status="none",
                 prompt_version=prompt_version,
+                note_depth=note_depth,
                 contributor_id=contributor_id,
             )
             session.add(record)
@@ -1487,6 +1497,7 @@ async def upsert_note(book_version_id: int, book_id: int,
             record.is_deleted = 0
             record.deleted_time = None
             record.prompt_version = prompt_version or record.prompt_version
+            record.note_depth = note_depth or record.note_depth
             if contributor_id is not None:
                 record.contributor_id = contributor_id
         await session.flush()
@@ -1656,6 +1667,7 @@ async def finalize_note_and_task(note_id: int, task_id: str = "",
                 book_id=usage.get("book_id"),
                 title=usage["title"],
                 language=usage["language"],
+                note_depth=usage.get("note_depth", "key"),
                 models=usage["models"],
                 prompt_tokens=max(0, int(usage["prompt_tokens"])),
                 completion_tokens=max(0, int(usage["completion_tokens"])),

@@ -42,6 +42,19 @@ class ReadingTaskPersistenceTest(AsyncTestCase):
         self.assertEqual(patched["title"], "测试书")
         self.assertEqual(patched["owner_id"], 7)
 
+    async def test_note_depth_defaults_to_key(self):
+        """旧任务没有详细程度时按 key 处理。"""
+        created = await db.upsert_reading_task("task-persist-depth", owner_id=1)
+        self.assertEqual(created["note_depth"], "key")
+
+    async def test_note_depth_persists(self):
+        """Full notes 的详细程度随任务落库。"""
+        created = await db.upsert_reading_task(
+            "task-persist-depth-full", owner_id=1, note_depth="full")
+        self.assertEqual(created["note_depth"], "full")
+        fetched = await db.fetch_reading_task("task-persist-depth-full")
+        self.assertEqual(fetched["note_depth"], "full")
+
     async def test_exists_and_fetch(self):
         """查得到、查不到两种结果都要对。"""
         self.assertFalse(await db.reading_task_exists("task-persist-none"))

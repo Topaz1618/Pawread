@@ -364,6 +364,11 @@
 
   /** 渲染侧边栏书单 —— 结构照搬 Pawrune 的 `#recentReadingsList`。 */
   function renderSide() {
+    //** 选中顶栏版本时传给当前书侧边栏的状态 **//
+    const activeBookVersion = noteVersions.find(v =>
+      String(v.note_id || '') === String(selectedVersion.note_id || '')
+      && String(v.task_id || '') === String(selectedVersion.task_id || ''))
+      || noteVersions[0];
     // **排序按「我能先读什么」**：
     //   1. 有已完成笔记的；
     //   2. 有进行中任务的（还没内容，但它在跑）；
@@ -387,31 +392,42 @@
       // 选中态比对的是 `currentReference` —— 动态切换后 `BOOK_ID` 不再准确。
       // **选中态不加圆角也不加阴影** —— 书名是纯文字列表项，
       // 加了阴影像浮起来一块卡片，列表就散了。
-      const active = b.reference === currentReference;
+      const isCurrentBook = b.reference === currentReference;
+      const active = isCurrentBook;
       const rowClass = active
         ? 'bg-white text-on-surface font-medium'
         : 'text-on-surface-variant hover:bg-white/70 hover:text-on-surface';
-      // 笔记语言 —— 标题是什么语言写的，标出来。
-      const langBadge = b.note_language
-        ? `<span class="font-label-sm text-[9px] uppercase tracking-wider text-on-surface-variant/60 shrink-0">${esc(b.note_language)}</span>`
+      const displayLanguage = isCurrentBook && activeBookVersion
+        ? activeBookVersion.language
+        : b.note_language;
+      const langBadge = displayLanguage
+        ? `<span class="font-label-sm text-[9px] uppercase tracking-wider text-on-surface-variant/60 shrink-0">${esc(displayLanguage)}</span>`
         : '';
       // **任务、失败与无任务分开表达**：
       //   有任务 → 进度百分比，不带「没有笔记」的沙漏；
       //   失败任务 → 显示任务状态，让失败原因可见；
       //   没笔记也没任务 → 沙漏。
       const task = b.in_progress_task || {};
+      const sidebarVersion = isCurrentBook ? activeBookVersion : null;
       let badge = '';
       let progressLine = '';
-      if (!b.has_note && task.task_id) {
-        const percent = Math.max(0, Math.min(100, Number(task.progress) || 0));
-        if (task.state === 'failed' || task.state === 'unavailable') {
+      const sidebarRunning = Boolean(sidebarVersion && sidebarVersion.running);
+      const sidebarPercent = sidebarVersion
+        ? Math.max(0, Math.min(100, Number(sidebarVersion.progress) || 0))
+        : Math.max(0, Math.min(100, Number(task.progress) || 0));
+      const showSidebarProgress = sidebarRunning
+        || (!sidebarVersion && sidebarPercent > 0 && !b.has_note && task.task_id);
+      if (showSidebarProgress) {
+        const failed = !sidebarVersion
+          && (task.state === 'failed' || task.state === 'unavailable');
+        if (failed) {
           badge = `<span class="font-label-sm text-[9px] font-medium text-[#b42318] shrink-0">${esc(t(`state.${task.state}`))}</span>`;
-          progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#fecdca] overflow-hidden"><span class="block h-full bg-[#f04438]" style="width:${percent}%"></span></span>`;
+          progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#fecdca] overflow-hidden"><span class="block h-full bg-[#f04438]" style="width:${sidebarPercent}%"></span></span>`;
         } else {
-          badge = `<span class="font-label-sm text-[9px] tabular-nums text-[#9d5b74] shrink-0">${percent}%</span>`;
-          progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#e9d5ff] overflow-hidden"><span class="block h-full bg-[#c084fc]" style="width:${percent}%"></span></span>`;
+          badge = `<span class="font-label-sm text-[9px] tabular-nums text-[#9d5b74] shrink-0">${sidebarPercent}%</span>`;
+          progressLine = `<span class="block h-0.5 mt-1 rounded-full bg-[#e9d5ff] overflow-hidden"><span class="block h-full bg-[#c084fc]" style="width:${sidebarPercent}%"></span></span>`;
         }
-      } else if (!b.has_note) {
+      } else if (!b.has_note || (sidebarVersion && !sidebarVersion.running)) {
         badge = `<span class="material-symbols-outlined text-[14px] shrink-0 opacity-40" title="${esc(t('reader.noNote'))}">hourglass_empty</span>`;
       }
 
@@ -1519,10 +1535,10 @@
       noteTaskLabel.textContent = noteLangName(current.language);
       noteTaskLabel.classList.remove('hidden');
     }
-    // 仅运行中的版本显示进度圆环与百分比；已完成 / 失败 / 待处理不显示，
-    // 避免「Completed 100%」这类静态终态残留在触发按钮上。
+    // 运行中显示进度圆环和百分比；暂停保留状态文本，避免从图2突然变成图1。
+    const plainStatus = ['paused', 'interrupted', 'failed', 'cancelled'].includes(current.status);
     if (noteTaskMetaWrap) {
-      if (current.running) {
+      if (current.running || plainStatus) {
         noteTaskMetaWrap.classList.remove('hidden');
         noteTaskMetaWrap.classList.add('inline-flex');
       } else {
@@ -1530,11 +1546,13 @@
         noteTaskMetaWrap.classList.remove('inline-flex');
       }
     }
-    if (current.running) {
+    if (current.running || plainStatus) {
       const percent = Math.max(0, Math.min(100, Number(current.progress) || 0));
       if (noteTaskMeta) noteTaskMeta.textContent = versionStatusText(current);
       if (noteTaskRing) {
-        noteTaskRing.style.background = `conic-gradient(#BE185D ${percent}%, #FBCFE8 0)`;
+        noteTaskRing.style.background = current.running
+          ? `conic-gradient(#BE185D ${percent}%, #FBCFE8 0)`
+          : 'conic-gradient(#FBCFE8 100%, #FBCFE8 0)';
       }
     }
   }
@@ -1561,6 +1579,7 @@
       pawreadLog('versions_failed', { book: currentReference, error: String(e && e.message || e) });
     }
     renderNoteTaskMenu();
+    renderSide();
   }
 
   function closeNoteSelectionMenus() {

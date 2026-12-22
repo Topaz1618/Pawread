@@ -26,11 +26,17 @@
   const uploadFileInput = document.getElementById('uploadFileInput');
   const uploadVisibility = document.getElementById('uploadVisibility');
   const uploadLanguage = document.getElementById('uploadLanguage');
+  const noteModeInput = document.getElementById('noteModeInput');
   const uploadStatus = document.getElementById('uploadStatus');
   const uploadProgressBar = document.getElementById('uploadProgressBar');
   const uploadProgressText = document.getElementById('uploadProgressText');
   const uploadStartBtn = document.getElementById('uploadStartBtn');
   const uploadCloseBtn = document.getElementById('uploadCloseBtn');
+
+  /** 当前笔记详细程度；隐藏字段由下拉框写入。 */
+  function currentNoteDepth() {
+    return noteModeInput && noteModeInput.value === 'full' ? 'full' : 'key';
+  }
 
   /** 是否已登录：未登录不发起提交（后端同样返回 401）。 */
   function isLoggedIn() {
@@ -455,6 +461,7 @@
           upload_id: item.uploadId,
           visibility: uploadVisibility ? uploadVisibility.value : 'private',
           note_language: uploadLanguage ? uploadLanguage.value : '',
+          note_depth: currentNoteDepth(),
         },
       });
       item.state = 'done';
@@ -518,6 +525,7 @@
           })),
           visibility: uploadVisibility ? uploadVisibility.value : 'private',
           note_language: uploadLanguage ? uploadLanguage.value : '',
+          note_depth: currentNoteDepth(),
         },
       });
     } catch (e) {

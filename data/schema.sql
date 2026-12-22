@@ -92,6 +92,7 @@ CREATE TABLE IF NOT EXISTS `usage_log` (
   -- 书名快照：书籍被删之后明细仍然可读。
   `title` varchar(255) NOT NULL DEFAULT '',
   `language` varchar(16) NOT NULL DEFAULT 'cn',
+  `note_depth` varchar(16) NOT NULL DEFAULT 'key' COMMENT '用量对应的笔记详细程度：key / full',
   `models` varchar(512) NOT NULL DEFAULT '',
   `prompt_tokens` int NOT NULL DEFAULT 0,
   `completion_tokens` int NOT NULL DEFAULT 0,
@@ -266,6 +267,7 @@ CREATE TABLE IF NOT EXISTS `note` (
   `chunk_total` int NOT NULL DEFAULT 0 COMMENT '总块数',
   `chunk_done` int NOT NULL DEFAULT 0 COMMENT '已完成块数',
   `prompt_version` varchar(16) NOT NULL DEFAULT 'v3' COMMENT '生成用的提示词版本',
+  `note_depth` varchar(16) NOT NULL DEFAULT 'key' COMMENT '笔记详细程度：key / full',
   `contributor_id` int DEFAULT NULL COMMENT '笔记贡献者 id',
   `created_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '笔记开始生成的时间',
   `completed_time` datetime DEFAULT NULL COMMENT '笔记完成时间',
@@ -336,6 +338,7 @@ CREATE TABLE IF NOT EXISTS `reading_task` (
   `title` varchar(255) NOT NULL DEFAULT '' COMMENT '书名',
   `author` varchar(255) NOT NULL DEFAULT '' COMMENT '作者',
   `note_language` varchar(16) NOT NULL DEFAULT 'cn' COMMENT '笔记输出语言',
+  `note_depth` varchar(16) NOT NULL DEFAULT 'key' COMMENT '笔记详细程度：key / full',
   `visibility` varchar(16) NOT NULL DEFAULT 'private' COMMENT '提交时的可见性',
   `book_id` int DEFAULT NULL COMMENT '关联的书籍 id',
   `book_version_id` int DEFAULT NULL COMMENT '关联的版本 id',

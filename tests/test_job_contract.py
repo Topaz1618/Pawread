@@ -21,7 +21,8 @@ import unittest
 from unittest import mock
 
 from pawread.web import db, task_state
-from pawread.web.jobs import Job, JobRunner
+from pawread.web.jobs import (Job, JobRunner, normalize_note_depth,
+                              note_depth_prompt, note_prompt_file)
 
 
 class JobToDictTest(unittest.TestCase):
@@ -38,7 +39,7 @@ class JobToDictTest(unittest.TestCase):
 
         required = {
             "task_id", "owner_id", "title", "author", "note_language",
-            "visibility", "state", "detail", "error", "progress",
+            "note_depth", "visibility", "state", "detail", "error", "progress",
             "source", "source_url", "license", "bytes",
             "book_id", "version_id", "note_id",
             "upload_filename", "upload_bytes", "created_at",
@@ -107,6 +108,36 @@ class JobToDictTest(unittest.TestCase):
         self.assertEqual(data["source_url"], "")
         self.assertEqual(data["license"], "")
         self.assertEqual(data["bytes"], 0)
+
+
+class NoteDepthTest(unittest.TestCase):
+    """笔记详细程度到提示词的映射。"""
+
+    def test_key_uses_default_prompt(self):
+        """Key notes 保持原来的默认提示词。"""
+        self.assertEqual(note_depth_prompt("key"), "generate_note")
+        self.assertEqual(
+            note_prompt_file("generate_note"),
+            "pawread/prompts/reader/generate_note.txt")
+
+    def test_full_uses_full_prompt(self):
+        """Full notes 切到完整提示词。"""
+        self.assertEqual(note_depth_prompt("full"), "generate_note_full")
+        self.assertEqual(
+            note_prompt_file("generate_note_full"),
+            "pawread/prompts/reader/generate_note_full.txt")
+
+    def test_invalid_depth_falls_back_to_key(self):
+        """未知值回退到 key，不让任务落到未经验证的提示词。"""
+        for raw in ("", None, "FULLER", "key notes", 7):
+            self.assertEqual(normalize_note_depth(raw), "key")
+            self.assertEqual(note_depth_prompt(raw), "generate_note")
+
+    def test_job_keeps_note_depth(self):
+        """任务字典把详细程度带给前端和日志核查。"""
+        job = Job("task-depth", "测试书", note_depth="full")
+        self.assertEqual(job.note_depth, "full")
+        self.assertEqual(job.to_dict()["note_depth"], "full")
 
 
 class JobStateProgressTest(unittest.IsolatedAsyncioTestCase):

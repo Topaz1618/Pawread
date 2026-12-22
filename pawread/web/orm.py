@@ -474,6 +474,9 @@ class Note(Base):
     #: 生成用的提示词版本。提示词升级后旧笔记要标记失效。
     prompt_version: Mapped[str] = mapped_column(String(16), default="v3",
                                                  nullable=False)
+    #: 笔记详细程度：key / full。
+    note_depth: Mapped[str] = mapped_column(String(16), default="key",
+                                            nullable=False)
     #: 笔记贡献者。与版本的上传者可能是两个人。
     contributor_id: Mapped[Optional[int]] = mapped_column(Integer,
                                                           nullable=True)
@@ -517,6 +520,7 @@ class Note(Base):
             "chunk_total": self.chunk_total,
             "chunk_done": self.chunk_done,
             "prompt_version": self.prompt_version,
+            "note_depth": self.note_depth,
             "contributor_id": self.contributor_id,
             "created_time": str(self.created_time or ""),
             "completed_time": str(self.completed_time or ""),
@@ -595,6 +599,9 @@ class UsageLog(Base):
     #: 笔记语言。
     language: Mapped[str] = mapped_column(String(16), default="cn",
                                           nullable=False)
+    #: 笔记详细程度：key / full。
+    note_depth: Mapped[str] = mapped_column(String(16), default="key",
+                                            nullable=False)
     #: 这次任务用到的模型，逗号分隔。
     models: Mapped[str] = mapped_column(String(512), default="",
                                         nullable=False)
@@ -627,6 +634,7 @@ class UsageLog(Base):
             "book_id": self.book_id,
             "title": self.title,
             "language": self.language,
+            "note_depth": self.note_depth,
             "models": self.models,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
@@ -743,6 +751,9 @@ class ReadingTask(Base):
                                        nullable=False)
     note_language: Mapped[str] = mapped_column(String(16), default="cn",
                                               nullable=False)
+    #: 笔记详细程度：key / full。重启与断点续传靠它固定提示词。
+    note_depth: Mapped[str] = mapped_column(String(16), default="key",
+                                            nullable=False)
     visibility: Mapped[str] = mapped_column(String(16), default="private",
                                             nullable=False)
     book_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -805,6 +816,7 @@ class ReadingTask(Base):
             "title": self.title,
             "author": self.author,
             "note_language": self.note_language,
+            "note_depth": self.note_depth,
             "visibility": self.visibility,
             "book_id": self.book_id,
             "book_version_id": self.book_version_id,

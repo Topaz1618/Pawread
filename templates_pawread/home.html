@@ -299,11 +299,6 @@
                     <span data-i18n="t5.uploadBtn"></span>
                   </button>
 
-                  <button id="visibilityBtn" type="button" data-value="private" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/70 hover:bg-white border border-neutral-200/60 text-neutral-600 font-label-sm text-label-sm transition-colors cursor-pointer">
-                    <span id="visibilityIcon" class="material-symbols-outlined text-[14px]">lock</span>
-                    <span id="visibilityLabel" data-i18n="t5.visibilityPrivate"></span>
-                  </button>
-
                   <!-- 自定义笔记语言下拉框。
                        **默认英语** —— 与界面默认语言一致。
                        隐藏域的值是提交时真正发出去的 `note_language`。 -->
@@ -320,6 +315,38 @@
                       <div id="langOptions" class="flex flex-col gap-0.5 max-h-60 overflow-y-auto"></div>
                     </div>
                   </div>
+
+                  <!-- Note Depth Dropdown -->
+                  <div class="relative" id="noteModeDropdown">
+                    <input type="hidden" id="noteModeInput" value="key">
+                    <button id="noteModeTriggerBtn" type="button" aria-haspopup="listbox" aria-expanded="false" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/75 hover:bg-white border border-neutral-200/70 text-neutral-700 font-label-sm text-label-sm font-medium transition-all cursor-pointer">
+                      <span class="material-symbols-outlined text-[14.5px] text-[#9d5b74]">tune</span>
+                      <span id="noteModeSelectedLabel">Key notes</span>
+                      <span id="noteModeChevron" class="material-symbols-outlined text-[15px] text-neutral-400 transition-transform duration-200">expand_more</span>
+                    </button>
+                    <div id="noteModeMenu" role="listbox" class="hidden absolute left-0 top-full mt-2 w-[292px] rounded-2xl bg-white/95 backdrop-blur-2xl border border-pink-100/90 shadow-[0_18px_42px_-10px_rgba(244,114,182,0.22),0_4px_16px_rgba(0,0,0,0.08)] p-1.5 z-50 flex-col gap-0.5">
+                      <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400">Note depth</div>
+                      <button type="button" role="option" data-mode="full" data-label="Full notes" aria-selected="false" class="note-mode-option w-full px-2.5 py-2 rounded-xl hover:bg-pink-50/70 text-left transition-colors flex items-center justify-between gap-3 cursor-pointer">
+                        <span class="font-label-sm text-[12px] font-medium text-neutral-700 leading-tight whitespace-nowrap shrink-0">Full notes</span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <span class="text-[11px] text-neutral-500 whitespace-nowrap">Maximum detail</span>
+                          <span class="mode-check material-symbols-outlined text-[15px] text-[#9d5b74] opacity-0">check</span>
+                        </div>
+                      </button>
+                      <button type="button" role="option" data-mode="key" data-label="Key notes" aria-selected="true" class="note-mode-option w-full px-2.5 py-2 rounded-xl bg-[#fdf2f8]/90 hover:bg-pink-50 text-left transition-colors flex items-center justify-between gap-3 cursor-pointer">
+                        <span class="font-label-sm text-[12px] font-medium text-neutral-700 leading-tight whitespace-nowrap shrink-0">Key notes</span>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <span class="text-[11px] text-[#9d5b74] font-medium whitespace-nowrap">80% less reading time</span>
+                          <span class="mode-check material-symbols-outlined text-[15px] text-[#9d5b74] opacity-100">check</span>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  <button id="visibilityBtn" type="button" data-value="private" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/70 hover:bg-white border border-neutral-200/60 text-neutral-600 font-label-sm text-label-sm transition-colors cursor-pointer">
+                    <span id="visibilityIcon" class="material-symbols-outlined text-[14px]">lock</span>
+                    <span id="visibilityLabel" data-i18n="t5.visibilityPrivate"></span>
+                  </button>
 
                   <span class="font-label-sm text-label-sm text-neutral-400 hidden sm:inline" data-i18n="t5.formats"></span>
                 </div>

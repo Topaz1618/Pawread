@@ -49,7 +49,7 @@ from .base import BaseHandler
 from .errors import ApiErrorCode, resolve_code
 from .jobs import (MAX_BATCH, JOB_RUNNER, MissingLLMCredentials,
                    VideoNoteAlreadyExists, VideoTaskAlreadyExists,
-                   has_llm_credentials_async)
+                   has_llm_credentials_async, normalize_note_depth)
 from .quota import (free_token_expire_at, free_token_expired, quota_gate,
                     user_key as quota_user_key)
 from . import welcome as welcome_service
@@ -380,6 +380,7 @@ class IngestHandler(BaseHandler):
         if note_language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
             note_language = pipeline.negotiate_language(
                 self.request.headers.get("Accept-Language", ""))
+        note_depth = normalize_note_depth(body.get("note_depth"))
 
         visibility = body.get("visibility") or "private"
         if visibility not in ("private", "public"):
@@ -391,13 +392,15 @@ class IngestHandler(BaseHandler):
         skipped: List[Dict[str, Any]] = []
         jobs = JOB_RUNNER.submit(cleaned, authors, owner_id=owner_id,
                             note_language=note_language,
+                            note_depth=note_depth,
                             visibility=visibility, skipped=skipped,
                             submitted_by=login_owner_id)
         # 新任务登记进 MySQL —— 任务状态以它为准。
         for job in jobs:
             await JOB_RUNNER.register_task(job)
             self.affected("task", job.task_id, action="created",
-                          title=job.title, note_language=job.note_language)
+                          title=job.title, note_language=job.note_language,
+                          note_depth=job.note_depth)
         # 资源信息在 Redis —— 逐个读回来拼进响应。
         payloads = []
         for job in jobs:
@@ -407,6 +410,7 @@ class IngestHandler(BaseHandler):
             "ok": True,
             "count": len(jobs),
             "note_language": note_language,
+            "note_depth": note_depth,
             "jobs": payloads,
             # 同一本书同一语言已有任务时跳过不建新任务。
             # 每项含 `title`、`task_id`（已有任务）、`state`。
@@ -747,6 +751,7 @@ class UploadTasksHandler(BaseHandler):
         if note_language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
             note_language = pipeline.negotiate_language(
                 self.request.headers.get("Accept-Language", ""))
+        note_depth = normalize_note_depth(body.get("note_depth"))
 
         owner_id = login_owner_id
         if visibility == "public":
@@ -755,6 +760,7 @@ class UploadTasksHandler(BaseHandler):
         skipped: List[Dict[str, Any]] = []
         jobs = JOB_RUNNER.submit_uploads(files, owner_id=owner_id,
                                     note_language=note_language,
+                                    note_depth=note_depth,
                                     visibility=visibility, skipped=skipped,
                                     submitted_by=login_owner_id)
 
@@ -762,7 +768,8 @@ class UploadTasksHandler(BaseHandler):
         for job in jobs:
             await JOB_RUNNER.register_task(job)
             self.affected("task", job.task_id, action="created",
-                          origin=task_state.ORIGIN_UPLOAD)
+                          origin=task_state.ORIGIN_UPLOAD,
+                          note_depth=job.note_depth)
             await task_state.write_task(job.task_id, {
                 "id": job.task_id,
                 "owner_id": job.owner_id,
@@ -770,6 +777,7 @@ class UploadTasksHandler(BaseHandler):
                 "title": job.title,
                 "author": job.author,
                 "note_language": job.note_language,
+                "note_depth": job.note_depth,
                 "visibility": job.visibility,
                 "state": job.state,
                 "stage": task_state.STAGE_ACQUIRE,
@@ -986,6 +994,7 @@ class UploadCompleteHandler(BaseHandler):
         if note_language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
             note_language = pipeline.negotiate_language(
                 self.request.headers.get("Accept-Language", ""))
+        note_depth = normalize_note_depth(body.get("note_depth"))
 
         owner_id = login_owner_id
         if visibility == "public":
@@ -1006,7 +1015,8 @@ class UploadCompleteHandler(BaseHandler):
 
         result = await complete_upload(upload_id, owner_id=owner_id,
                                        visibility=visibility,
-                                       note_language=note_language)
+                                       note_language=note_language,
+                                       note_depth=note_depth)
         if result is None:
             self.write_error(ApiErrorCode.CHUNKS_INCOMPLETE)
             return
@@ -1488,7 +1498,9 @@ class BookNoteHandler(BaseHandler):
         if not book_id.isdigit():
             self.write_json({"error_code": str(ApiErrorCode.BOOK_NOT_FOUND)}, 404)
             return
-        language = (self.json_body().get("language") or "").strip()
+        body = self.json_body()
+        language = (body.get("language") or "").strip()
+        note_depth = normalize_note_depth(body.get("note_depth"))
         if language not in pipeline.SUPPORTED_NOTE_LANGUAGES:
             self.write_error(ApiErrorCode.UNSUPPORTED_NOTE_LANGUAGE)
             return
@@ -1522,6 +1534,7 @@ class BookNoteHandler(BaseHandler):
             version_id=int(version["id"]),
             title=book.get("title") or "",
             note_language=language,
+            note_depth=note_depth,
             owner_id=int(user["id"]),
             author=book.get("author") or "",
             book_slug=pipeline.book_reference(book),
@@ -1531,9 +1544,11 @@ class BookNoteHandler(BaseHandler):
             self.write_error(ApiErrorCode.NOTE_LANGUAGE_GENERATING)
             return
         self.affected("task", job.task_id, action="created",
-                      book_id=int(book_id), language=language)
+                      book_id=int(book_id), language=language,
+                      note_depth=job.note_depth)
         self.write_json({"ok": True, "task_id": job.task_id,
-                         "language": language})
+                         "language": language,
+                         "note_depth": job.note_depth})
 
 
 class NoteHandler(BaseHandler):

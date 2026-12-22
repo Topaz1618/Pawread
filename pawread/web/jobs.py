@@ -66,6 +66,33 @@ NOTES_DIR = ROOT / "notes"
 #: 单次提交的最大书数。
 MAX_BATCH = 100
 
+#: 用户可选的笔记详细程度 → 生成笔记的提示词版本。
+NOTE_DEPTH_PROMPTS = {
+    "key": "generate_note",
+    "full": "generate_note_full",
+}
+DEFAULT_NOTE_DEPTH = "key"
+
+
+def normalize_note_depth(raw: Any) -> str:
+    """把前端传来的笔记详细程度收敛到受支持的值。
+
+    非法值一律回退到 `key`，避免用户请求落到未经验证的提示词。
+    """
+    value = str(raw or "").strip().lower()
+    return value if value in NOTE_DEPTH_PROMPTS else DEFAULT_NOTE_DEPTH
+
+
+def note_depth_prompt(note_depth: Any) -> str:
+    """取笔记详细程度对应的生成提示词版本。"""
+    return NOTE_DEPTH_PROMPTS[normalize_note_depth(note_depth)]
+
+
+def note_prompt_file(prompt_version: str) -> str:
+    """返回提示词的仓库相对路径，供日志核查。"""
+    return f"pawread/prompts/reader/{prompt_version}.txt"
+
+
 # ★ 日志的实现搬到了 `pawread/logging_util.py` ——
 # ★ `reader.py` 与 `llm.py` 也要写日志，而它们不能导入 `jobs`
 # ★ （`jobs` 已经导入 `reader`，会成环）。
@@ -340,6 +367,7 @@ class Job:
         title: 原书名。
         author: 作者。
         note_language: 笔记输出语言。
+        note_depth: 笔记详细程度，`key` 或 `full`。
         visibility: 可见性。
         state: 当前状态。
         detail: 状态说明（失败原因等）。
@@ -356,13 +384,15 @@ class Job:
                  author: str = "", note_language: str = "zh",
                  visibility: str = "private",
                  origin: str = task_state.ORIGIN_SEARCH,
-                 submitted_by: int = 0) -> None:
+                 submitted_by: int = 0,
+                 note_depth: str = DEFAULT_NOTE_DEPTH) -> None:
         self.task_id = task_id
         self.owner_id = owner_id
         self.submitted_by = int(submitted_by or owner_id or 0)
         self.title = title
         self.note_language = ("zh" if str(note_language).lower() == "cn"
                               else note_language)
+        self.note_depth = normalize_note_depth(note_depth)
         self.author = author
         self.visibility = visibility
         # ★ 任务来源 —— 决定走上传路径还是检索路径。
@@ -484,6 +514,7 @@ class Job:
             "title": self.title,
             "author": self.author,
             "note_language": self.note_language,
+            "note_depth": self.note_depth,
             "visibility": self.visibility,
             "state": self.state,
             "detail": self.detail,
@@ -870,7 +901,8 @@ class JobRunner:
 
         **一个用户一本书一种语言只允许一个任务**，已终结的也算：
         同一份笔记只有一个文件、一行 `note` 记录，两个任务同时跑
-        就是两个线程写同一份笔记。
+        就是两个线程写同一份笔记。笔记详细程度只决定生成时用哪个
+        prompt，不参与判重。
 
         重复提交时这里返回已有的那个，由调用方跳过并提示用户：
         「已有处理中的任务（暂停中的也算），请先删除或继续」。
@@ -880,6 +912,7 @@ class JobRunner:
             title: 书名。
             owner_id: 发起者 id。
             note_language: 笔记语言。
+            submitted_by: 实际提交人。
 
         Returns:
             已有任务；没有时返回 None。
@@ -910,7 +943,8 @@ class JobRunner:
                note_language: str = "zh",
                visibility: str = "private",
                skipped: Optional[List[Dict[str, Any]]] = None,
-               submitted_by: int = 0) -> List[Job]:
+               submitted_by: int = 0,
+               note_depth: str = DEFAULT_NOTE_DEPTH) -> List[Job]:
         """提交一批书名。
 
         Args:
@@ -918,6 +952,7 @@ class JobRunner:
             authors: 与书名一一对应的作者，可缺省。
             owner_id: 发起者 id。
             note_language: 笔记输出语言。
+            note_depth: 笔记详细程度，`key` 或 `full`。
             visibility: 可见性。
             skipped: 可选。重复被跳过的条目会追加到这里，
                 每项含 `title`、`task_id`、`state`。
@@ -933,21 +968,26 @@ class JobRunner:
             author = authors[i] if authors and i < len(authors) else ""
             # 同一用户同一本书同一语言只留一个任务。
             # 有进行中的就是「正在处理」，有已完成的版本就是「已有版本」。
-            duplicate = self.find_duplicate(title, owner_id, note_language, submitted_by=submitted_by or None)
+            note_depth = normalize_note_depth(note_depth)
+            duplicate = self.find_duplicate(
+                title, owner_id, note_language,
+                submitted_by=submitted_by or None)
             if duplicate is not None:
                 _log("task_duplicate", task_id="", title=title,
                      owner=owner_id, note_language=note_language,
+                     note_depth=note_depth,
                      existing=duplicate.task_id, state=duplicate.state)
                 if skipped is not None:
                     skipped.append({"title": title,
                                     "task_id": duplicate.task_id,
                                     "state": duplicate.state,
-                                    "note_language": note_language})
+                                    "note_language": note_language,
+                                    "note_depth": note_depth})
                 continue
             task_id = task_state.new_task_id()
             job = Job(task_id, title, owner_id=owner_id, author=author,
                       note_language=note_language, visibility=visibility,
-                      submitted_by=submitted_by)
+                      submitted_by=submitted_by, note_depth=note_depth)
             with self._lock:
                 self._jobs[task_id] = job
                 self._order.append(task_id)
@@ -976,6 +1016,7 @@ class JobRunner:
             title=job.title,
             author=job.author,
             note_language=job.note_language,
+            note_depth=job.note_depth,
             visibility=job.visibility,
             upload_filename=job.upload_filename or "",
             upload_bytes=job.upload_bytes or 0,
@@ -1022,15 +1063,19 @@ class JobRunner:
         self._queue.put_nowait(task_id)
         with self._lock:
             self._enqueued_at[task_id] = time.monotonic()
+        prompt_version = note_depth_prompt(job.note_depth)
         _log("enqueue", task_id, title=job.title, owner=job.owner_id,
-             source=source, **fields)
+             source=source, note_depth=job.note_depth,
+             prompt_version=prompt_version,
+             prompt_file=note_prompt_file(prompt_version), **fields)
 
     def submit_uploads(self, files: List[Dict[str, Any]],
                        owner_id: int = 0,
                        note_language: str = "cn",
                        visibility: str = "private",
                        skipped: Optional[List[Dict[str, Any]]] = None,
-                       submitted_by: int = 0) -> List[Job]:
+                       submitted_by: int = 0,
+                       note_depth: str = DEFAULT_NOTE_DEPTH) -> List[Job]:
         """为一批待上传的文件创建任务。
 
         **任务先建，文件后传** —— 用户点「确认开始」的那一刻
@@ -1045,6 +1090,7 @@ class JobRunner:
             files: 每项含 `filename` 与 `file_bytes` 的字典列表。
             owner_id: 发起者 id。
             note_language: 笔记输出语言。
+            note_depth: 笔记详细程度，`key` 或 `full`。
             visibility: 可见性。
 
         Returns:
@@ -1064,21 +1110,26 @@ class JobRunner:
             title = Path(filename).stem
             # 同一用户同一本书同一语言只留一个任务 —— 已有任务就跳过
             # 这个文件，不新建。否则同一份笔记会有两个任务在写。
-            duplicate = self.find_duplicate(title, owner_id, note_language, submitted_by=submitted_by or None)
+            note_depth = normalize_note_depth(note_depth)
+            duplicate = self.find_duplicate(
+                title, owner_id, note_language,
+                submitted_by=submitted_by or None)
             if duplicate is not None:
                 _log("task_duplicate", task_id, title=title, owner=owner_id,
-                     note_language=note_language, filename=filename,
+                     note_language=note_language, note_depth=note_depth,
+                     filename=filename,
                      existing=duplicate.task_id, state=duplicate.state)
                 if skipped is not None:
                     skipped.append({"title": title,
                                     "task_id": duplicate.task_id,
                                     "state": duplicate.state,
-                                    "note_language": note_language})
+                                    "note_language": note_language,
+                                    "note_depth": note_depth})
                 continue
             job = Job(task_id, title, owner_id=owner_id,
                       note_language=note_language, visibility=visibility,
                       origin=task_state.ORIGIN_UPLOAD,
-                      submitted_by=submitted_by)
+                      submitted_by=submitted_by, note_depth=note_depth)
             job.upload_filename = filename
             job.upload_bytes = file_bytes
             job.state = task_state.STATE_UPLOADING
@@ -1088,6 +1139,8 @@ class JobRunner:
             created.append(job)
             _log("task_created", task_id, title=job.title, owner=owner_id,
                  filename=filename, bytes=file_bytes,
+                 note_language=job.note_language,
+                 note_depth=job.note_depth,
                  state=job.state)
         return created
 
@@ -1168,6 +1221,7 @@ class JobRunner:
             "title": job.title,
             "author": job.author,
             "note_language": job.note_language,
+            "note_depth": job.note_depth,
             "visibility": job.visibility,
             "state": job.state,
             "stage": task_state.STAGE_ACQUIRE,
@@ -1604,6 +1658,7 @@ class JobRunner:
             submitted_by=int(record.get("submitted_by") or 0),
             author=record.get("author") or "",
             note_language=record.get("note_language") or "cn",
+            note_depth=record.get("note_depth") or DEFAULT_NOTE_DEPTH,
             visibility=record.get("visibility") or "private",
             # ★ 来源要读回来 —— 重启后内存里的全没了。
             # ★ 不读的话上传的任务会被当成检索任务，
@@ -1710,7 +1765,8 @@ class JobRunner:
                                    title: str, note_language: str,
                                    owner_id: int = 0, author: str = "",
                                    book_slug: str = "",
-                                   file_path: str = "") -> Optional[Job]:
+                                   file_path: str = "",
+                                   note_depth: str = DEFAULT_NOTE_DEPTH) -> Optional[Job]:
         """为一本已在库里的书生成指定语言的笔记。
 
         **不检索、不下载** —— 文件已经在 `book_version` 里，
@@ -1725,6 +1781,7 @@ class JobRunner:
             version_id: MySQL `book_version.id`。
             title: 书名。
             note_language: 笔记输出语言。
+            note_depth: 笔记详细程度，`key` 或 `full`。
             owner_id: 发起者 id。
             author: 作者。
             book_slug: 阅读页标识。
@@ -1735,6 +1792,7 @@ class JobRunner:
         """
         # **按用户判断**：不同用户的笔记互相独立，同一本书同一语言
         # 也应当能并行。只有同一用户同一本书同一语言需要串行。
+        note_depth = normalize_note_depth(note_depth)
         for existing in self._jobs.values():
             if (existing.book_id == book_id
                     and existing.owner_id == owner_id
@@ -1745,7 +1803,7 @@ class JobRunner:
         # 先写资源信息，再入队 —— 顺序不能反。
         await task_state.write_resource(task_id, file=file_path)
         job = Job(task_id, title, owner_id=owner_id, author=author,
-                  note_language=note_language)
+                  note_language=note_language, note_depth=note_depth)
         job.book_id = book_id
         job.version_id = version_id
         job.book_slug = book_slug
@@ -1754,7 +1812,8 @@ class JobRunner:
             self._order.append(task_id)
         await self.register_task(job)
         self._enqueue(task_id, job, "为已有书籍生成笔记",
-                      book_id=book_id, language=note_language)
+                      book_id=book_id, language=note_language,
+                      note_depth=job.note_depth)
         return job
 
     async def submit_video_transcription(self, video: Dict[str, Any],
@@ -2277,6 +2336,7 @@ class JobRunner:
                 title=job.title,
                 author=job.author,
                 note_language=job.note_language,
+                note_depth=job.note_depth,
                 visibility=job.visibility,
                 book_id=job.book_id,
                 book_version_id=job.version_id,
@@ -2513,7 +2573,8 @@ class JobRunner:
                      owner=job.owner_id, lock_key=lock_key)
             _log("process_start", job.task_id, title=job.title,
                  owner=job.owner_id, state=job.state,
-                 note_language=job.note_language)
+                 note_language=job.note_language,
+                 note_depth=job.note_depth)
             await self._process_locked(job, loop)
 
     async def _process_locked(self, job: Job, loop: asyncio.AbstractEventLoop) -> None:
@@ -2533,6 +2594,7 @@ class JobRunner:
                 "title": job.title,
                 "author": job.author,
                 "note_language": job.note_language,
+                "note_depth": job.note_depth,
                 "visibility": job.visibility,
                 "state": job.state,
                 "stage": task_state.STAGE_ACQUIRE,
@@ -2766,6 +2828,7 @@ class JobRunner:
             book_version_id=job.version_id,
             book_id=job.book_id,
             language=job.note_language,
+            note_depth=job.note_depth,
             contributor_id=job.owner_id or None,
         )
         job.note_id = note["id"]
@@ -2895,6 +2958,7 @@ class JobRunner:
             book_version_id=version["id"],
             book_id=book["id"],
             language=job.note_language,
+            note_depth=job.note_depth,
             contributor_id=job.owner_id or None,
         )
         job.note_id = note["id"]
@@ -4305,9 +4369,14 @@ class JobRunner:
                 asyncio.ensure_future(task_state.write_stage_progress(
                     job.task_id, task_state.STAGE_NOTE, percent))
 
+        prompt_version = note_depth_prompt(job.note_depth)
+        _log("note_prompt_selected", job.task_id, title=job.title,
+             note_depth=job.note_depth, prompt_version=prompt_version,
+             prompt_file=note_prompt_file(prompt_version))
         notes = await read_chunks_resumable(
             client, job.title, chunks, job.task_id,
             on_progress=report_progress,
+            prompt_version=prompt_version,
             # ★ 笔记语言由用户在界面上选 ——
             # ★ 提示词里的 `{note_language}` 靠它填。
             # ★ 原文语言不传，由 `reader` 按块自动识别。
@@ -4466,6 +4535,9 @@ class JobRunner:
                               detail_key="job.detail.completed")
         _log("finished", job.task_id, title=job.title, owner=job.owner_id,
              note_id=job.note_id, book_id=job.book_id,
+             note_depth=job.note_depth,
+             prompt_version=note_depth_prompt(job.note_depth),
+             prompt_file=note_prompt_file(note_depth_prompt(job.note_depth)),
              chunks=f"{finished}/{total}",
              tokens=client.summary()["pool"]["total_tokens"])
 
@@ -4506,6 +4578,7 @@ class JobRunner:
             "task_id": job.task_id,
             "title": job.title,
             "language": job.note_language,
+            "note_depth": job.note_depth,
             "models": ",".join(models),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
